@@ -1,0 +1,469 @@
+import { readFile } from "node:fs/promises";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { AppServerClient } from "./app-server-client.mjs";
+import { BleHelperSupervisor } from "./ble-helper-supervisor.mjs";
+import { toDevicePayload } from "./device-payload.mjs";
+import { buildDeviceJsonResponse } from "./device-response.mjs";
+import {
+  defaultStateDirectory,
+  loadOrCreateHostIdentity,
+} from "./host-identity.mjs";
+import {
+  MDNS_SERVICE_TYPE,
+  startMdnsAdvertiser,
+} from "./mdns-advertiser.mjs";
+import { readUsage } from "./read-usage.mjs";
+import { normalizePlanLabelOverride } from "./plan-label.mjs";
+import {
+  DEFAULT_POLL_INTERVAL_MS,
+  nextPollSchedule,
+  validatePollInterval,
+} from "./poll-schedule.mjs";
+import {
+  createNonceRegistry,
+  deviceRequestAllowed,
+  isAllowedLoopbackHost,
+  isLoopbackAddress,
+  localRequestAllowed,
+} from "./request-access.mjs";
+import { resolveCodexCommand } from "./resolve-codex.mjs";
+import { acquireSingleInstanceLock } from "./single-instance-lock.mjs";
+import {
+  resolveTransportBind,
+  transportCapabilities,
+} from "./transport-options.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const packageRoot = path.resolve(here, "..");
+const publicRoot = path.join(packageRoot, "public");
+
+function readOption(name, fallback) {
+  const prefix = `--${name}=`;
+  const argument = process.argv.slice(2).find((item) => item.startsWith(prefix));
+  return argument ? argument.slice(prefix.length) : fallback;
+}
+
+const requestedBind = readOption(
+  "bind",
+  process.env.METER_BIND ?? "127.0.0.1",
+);
+const port = Number(readOption("port", process.env.METER_PORT ?? "8787"));
+const pollIntervalMs = Number(
+  readOption(
+    "interval-ms",
+    process.env.METER_INTERVAL_MS ?? String(DEFAULT_POLL_INTERVAL_MS),
+  ),
+);
+const transport = transportCapabilities(
+  readOption("transport", process.env.METER_TRANSPORT ?? "wifi"),
+);
+const planLabelOverride = normalizePlanLabelOverride(
+  readOption("plan-label", process.env.METER_PLAN_LABEL ?? null),
+);
+const bind = resolveTransportBind(transport.mode, requestedBind);
+const defaultBlePython = path.join(
+  packageRoot,
+  ".runtime",
+  "ble-venv",
+  process.platform === "win32" ? "Scripts" : "bin",
+  process.platform === "win32" ? "python.exe" : "python",
+);
+const blePython = readOption(
+  "ble-python",
+  process.env.METER_BLE_PYTHON ?? defaultBlePython,
+);
+
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error(`Invalid port: ${port}`);
+}
+validatePollInterval(pollIntervalMs);
+
+const state = {
+  status: "starting",
+  snapshot: null,
+  lastError: null,
+  lastPollAt: null,
+  nextPollAt: null,
+  pollIntervalMs,
+  consecutiveFailures: 0,
+  lastPollDelayMs: null,
+};
+let pollPromise = null;
+let timer = null;
+let shuttingDown = false;
+let mdnsAdvertiser = null;
+let bleSupervisor = null;
+const nonceRegistry = createNonceRegistry();
+
+const wifiTransportState = {
+  enabled: transport.wifi,
+  state: transport.wifi ? "starting" : "disabled",
+  bind,
+  mdns: "disabled",
+};
+
+function transportDiagnostics() {
+  return {
+    mode: transport.mode,
+    wifi: { ...wifiTransportState },
+    ble: bleSupervisor
+      ? bleSupervisor.getStatus()
+      : {
+          enabled: transport.ble,
+          state: transport.ble ? "starting" : "disabled",
+        },
+  };
+}
+
+const stateDirectory = defaultStateDirectory();
+const daemonLock = await acquireSingleInstanceLock({ stateDirectory });
+const identity = await loadOrCreateHostIdentity({ stateDirectory });
+const client = new AppServerClient({ command: await resolveCodexCommand() });
+
+function serviceState() {
+  return {
+    status: state.status,
+    lastPollAt: state.lastPollAt,
+    nextPollAt: state.nextPollAt,
+    pollIntervalMs: state.pollIntervalMs,
+    consecutiveFailures: state.consecutiveFailures,
+    lastPollDelayMs: state.lastPollDelayMs,
+    lastError: state.lastError,
+    transports: transportDiagnostics(),
+  };
+}
+
+function devicePayload() {
+  return toDevicePayload(state.snapshot, serviceState(), Date.now(), {
+    planLabel: planLabelOverride,
+  });
+}
+
+async function poll() {
+  if (pollPromise) return pollPromise;
+
+  pollPromise = (async () => {
+    let succeeded = false;
+    state.status = state.snapshot ? "refreshing" : "starting";
+    state.lastPollAt = new Date().toISOString();
+    try {
+      state.snapshot = await readUsage(client);
+      state.status = "ok";
+      state.lastError = null;
+      state.consecutiveFailures = 0;
+      succeeded = true;
+    } catch (error) {
+      state.status = state.snapshot ? "stale" : "error";
+      state.lastError = error.message;
+      state.consecutiveFailures += 1;
+    } finally {
+      const schedule = nextPollSchedule({
+        baseIntervalMs: pollIntervalMs,
+        succeeded,
+        consecutiveFailures: state.consecutiveFailures,
+      });
+      state.lastPollDelayMs = schedule.delayMs;
+      state.nextPollAt = schedule.nextPollAt;
+      pollPromise = null;
+      if (!shuttingDown) {
+        timer = setTimeout(() => {
+          timer = null;
+          void poll();
+        }, schedule.delayMs);
+      }
+    }
+  })();
+
+  return pollPromise;
+}
+
+function jsonBody(value) {
+  return Buffer.from(`${JSON.stringify(value)}\n`);
+}
+
+function sendJsonBuffer(response, statusCode, body, extraHeaders = {}) {
+  response.writeHead(statusCode, {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": body.length,
+    "X-Content-Type-Options": "nosniff",
+    ...extraHeaders,
+  });
+  response.end(body);
+}
+
+function sendJson(response, statusCode, value) {
+  sendJsonBuffer(response, statusCode, jsonBody(value));
+}
+
+function sendDeviceJson(
+  response,
+  statusCode,
+  value,
+  { nonce, remote, headers = {} },
+) {
+  const deviceResponse = buildDeviceJsonResponse({
+    statusCode,
+    value,
+    nonce,
+    pairingToken: identity.pairingToken,
+    remote,
+    headers,
+  });
+  sendJsonBuffer(
+    response,
+    statusCode,
+    deviceResponse.body,
+    deviceResponse.headers,
+  );
+}
+
+function sendLocalOnly(response) {
+  sendJson(response, 403, { error: "local_only" });
+}
+
+function sendUnauthorized(response, context) {
+  sendDeviceJson(response, 401, { error: "unauthorized" }, {
+    ...context,
+    headers: {
+      "WWW-Authenticate": 'Meter-HMAC realm="codex-meter"',
+    },
+  });
+}
+
+async function sendStatic(response, fileName, contentType) {
+  try {
+    const body = await readFile(path.join(publicRoot, fileName));
+    response.writeHead(200, {
+      "Cache-Control": "no-store",
+      "Content-Security-Policy":
+        "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'",
+      "Content-Type": contentType,
+      "Content-Length": body.length,
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+    });
+    response.end(body);
+  } catch {
+    response.writeHead(404);
+    response.end();
+  }
+}
+
+const server = http.createServer(async (request, response) => {
+  let url;
+  try {
+    url = new URL(request.url ?? "/", "http://localhost");
+  } catch {
+    sendJson(response, 400, { error: "bad_request" });
+    return;
+  }
+  const remoteAddress = request.socket.remoteAddress;
+  const isLoopback = isLoopbackAddress(remoteAddress);
+  const isTrustedLocalRequest = localRequestAllowed({
+    remoteAddress,
+    host: request.headers.host,
+    origin: request.headers.origin,
+  });
+
+  if (url.pathname === "/api/device" && request.method !== "GET") {
+    sendDeviceJson(response, 405, { error: "method_not_allowed" }, {
+      nonce: request.headers["x-meter-nonce"],
+      remote: !isLoopback,
+      headers: { Allow: "GET" },
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/device" && url.search !== "") {
+    sendDeviceJson(response, 400, { error: "query_not_allowed" }, {
+      nonce: request.headers["x-meter-nonce"],
+      remote: !isLoopback,
+    });
+    return;
+  }
+
+  if (request.method !== "GET") {
+    response.writeHead(405, { Allow: "GET" });
+    response.end();
+    return;
+  }
+
+  if (url.pathname === "/api/device") {
+    const nonce = request.headers["x-meter-nonce"];
+    if (
+      !deviceRequestAllowed({
+        remoteAddress,
+        host: request.headers.host,
+        origin: request.headers.origin,
+        authorization: request.headers.authorization,
+        nonce,
+        pairingToken: identity.pairingToken,
+        consumeNonce: (value) => nonceRegistry.consume(value),
+      })
+    ) {
+      sendUnauthorized(response, {
+        nonce,
+        remote: !isLoopback,
+      });
+      return;
+    }
+    const statusCode = state.snapshot ? 200 : 503;
+    const payload = devicePayload();
+    if (isTrustedLocalRequest) {
+      sendJson(response, statusCode, payload);
+    } else {
+      sendDeviceJson(response, statusCode, payload, {
+        nonce,
+        remote: !isLoopback,
+      });
+    }
+    return;
+  }
+
+  if (url.pathname === "/healthz") {
+    sendJson(response, state.status === "error" ? 503 : 200, {
+      v: 1,
+      status: state.status,
+      transport: {
+        mode: transport.mode,
+        wifi: wifiTransportState.state,
+        ble: bleSupervisor?.getStatus().state ??
+          (transport.ble ? "starting" : "disabled"),
+      },
+    });
+    return;
+  }
+
+  if (!isLoopback || !isTrustedLocalRequest) {
+    sendLocalOnly(response);
+    return;
+  }
+
+  if (url.pathname === "/api/usage") {
+    sendJson(response, state.snapshot ? 200 : 503, {
+      service: serviceState(),
+      usage: state.snapshot,
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/transports") {
+    sendJson(response, 200, {
+      v: 1,
+      ...transportDiagnostics(),
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/host") {
+    sendJson(response, 200, {
+      v: 2,
+      hostId: identity.hostId,
+      pairingToken: identity.pairingToken,
+      devicePath: "/api/device",
+      auth: "hmac-sha256",
+      mdnsService: MDNS_SERVICE_TYPE,
+      planLabel: devicePayload().planLabel,
+    });
+    return;
+  }
+
+  if (url.pathname === "/app.js") {
+    await sendStatic(response, "app.js", "text/javascript; charset=utf-8");
+    return;
+  }
+  if (url.pathname === "/styles.css") {
+    await sendStatic(response, "styles.css", "text/css; charset=utf-8");
+    return;
+  }
+  if (url.pathname === "/" || url.pathname === "/index.html") {
+    await sendStatic(response, "index.html", "text/html; charset=utf-8");
+    return;
+  }
+
+  response.writeHead(404);
+  response.end();
+});
+
+async function shutdown() {
+  shuttingDown = true;
+  if (timer) clearTimeout(timer);
+  if (bleSupervisor) await bleSupervisor.stop();
+  if (mdnsAdvertiser) await mdnsAdvertiser.stop();
+  await new Promise((resolve) => server.close(resolve));
+  await client.stop();
+  await daemonLock.release();
+}
+
+process.once("SIGINT", () => {
+  shutdown().finally(() => process.exit(0));
+});
+process.once("SIGTERM", () => {
+  shutdown().finally(() => process.exit(0));
+});
+
+await new Promise((resolve, reject) => {
+  server.once("error", reject);
+  server.listen(port, bind, () => {
+    server.off("error", reject);
+    resolve();
+  });
+});
+
+// Acquire the local port before touching the Codex runtime. A duplicate
+// launcher now fails with EADDRINUSE without performing an extra usage read.
+await client.start();
+await poll();
+
+wifiTransportState.state = transport.wifi ? "listening" : "disabled";
+
+process.stdout.write(`Usage Meter listening on http://${bind}:${port}\n`);
+process.stdout.write(`Host ID: ${identity.hostId}\n`);
+process.stdout.write(`Transport mode: ${transport.mode}\n`);
+
+if (transport.ble) {
+  bleSupervisor = new BleHelperSupervisor({
+    pythonCommand: blePython,
+    scriptPath: path.join(packageRoot, "ble", "bridge.py"),
+    baseUrl: `http://127.0.0.1:${port}`,
+    cwd: packageRoot,
+    onStatus: (status) => {
+      if (["error", "unavailable"].includes(status.state) && status.lastError) {
+        process.stderr.write(`BLE ${status.state}: ${status.lastError}\n`);
+      }
+    },
+  });
+  bleSupervisor.start();
+}
+
+if (
+  transport.wifi &&
+  !isLoopbackAddress(bind) &&
+  !isAllowedLoopbackHost(bind)
+) {
+  try {
+    mdnsAdvertiser = await startMdnsAdvertiser({
+      hostId: identity.hostId,
+      port,
+      bindAddress: bind,
+      interfaceName: process.env.METER_MDNS_INTERFACE,
+      onWarning: (error) => {
+        process.stderr.write(`mDNS warning: ${error.message}\n`);
+      },
+    });
+    const addresses = mdnsAdvertiser.addresses;
+    wifiTransportState.mdns = "advertising";
+    process.stdout.write(
+      addresses.length > 0
+        ? `mDNS ${MDNS_SERVICE_TYPE} advertised on ${addresses.join(", ")}\n`
+        : `mDNS ${MDNS_SERVICE_TYPE} started; waiting for a suitable IPv4 interface\n`,
+    );
+  } catch (error) {
+    wifiTransportState.mdns = "unavailable";
+    process.stderr.write(`mDNS unavailable: ${error.message}\n`);
+  }
+}

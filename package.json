@@ -1,0 +1,25 @@
+{
+  "name": "codex-meter-host",
+  "private": true,
+  "type": "module",
+  "description": "Windows host service for the CodexMeter host-and-device project",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/waveshareteam/codex-meter.git"
+  },
+  "bugs": {
+    "url": "https://github.com/waveshareteam/codex-meter/issues"
+  },
+  "homepage": "https://github.com/waveshareteam/codex-meter#readme",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/daemon.mjs",
+    "probe": "node src/probe-usage.mjs",
+    "test": "node --test",
+    "test:docs": "node scripts/check-docs.mjs",
+    "test:ble": "python -m unittest discover -s ble/tests -p test_*.py"
+  }
+}

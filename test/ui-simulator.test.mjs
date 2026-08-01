@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { access, readFile } from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const read = (relativePath) => readFile(path.join(root, relativePath), "utf8");
+
+test("SDL simulator compiles the firmware UI source of truth", async () => {
+  const [cmake, source, header, config] = await Promise.all([
+    read("ui-simulator/CMakeLists.txt"),
+    read("firmware/main/meter_ui.c"),
+    read("firmware/main/meter_ui.h"),
+    read("ui-simulator/compat/sdkconfig.h"),
+  ]);
+
+  assert.match(cmake, /pkg_check_modules\(SDL2 REQUIRED IMPORTED_TARGET sdl2\)/);
+  assert.match(cmake, /\.\.\/firmware\/main\/meter_ui\.c/);
+  assert.match(cmake, /\.\.\/firmware\/main\/meter_battery_policy\.c/);
+  assert.match(cmake, /METER_UI_SIMULATOR/);
+  assert.match(source, /void meter_ui_create/);
+  assert.match(source, /void meter_ui_render/);
+  assert.match(header, /meter_ui_render/);
+  assert.match(config, /CONFIG_METER_WARNING_REMAINING 35/);
+});
+
+test("simulator exposes every baseline scenario and both pages", async () => {
+  const source = await read("ui-simulator/main.c");
+  for (const scenario of [
+    "healthy",
+    "attention",
+    "critical",
+    "cached",
+    "offline",
+    "five-hour",
+    "model-low",
+    "battery-low",
+    "no-secondary",
+    "five-hour-zero",
+    "weekly-zero",
+    "syncing",
+    "finding",
+    "pairing",
+  ]) {
+    assert.match(source, new RegExp(`\\"${scenario}\\"`));
+  }
+  assert.match(source, /--scenario/);
+  assert.match(source, /--page/);
+  assert.match(source, /--screenshot/);
+  assert.match(source, /SDL_ShowWindow\(simulator_window\)/);
+  assert.match(source, /SDL_RaiseWindow\(simulator_window\)/);
+  assert.match(source, /meter_ui_simulator_set_page\(0\)/);
+  assert.match(source, /meter_ui_simulator_set_page\(1\)/);
+  assert.match(
+    source,
+    /meter_ui_simulator_set_page\(initial_page\);\s*lv_refr_now\(display\);/,
+  );
+});
+
+test("baseline firmware UI remains a single-ring layout", async () => {
+  const source = await read("firmware/main/meter_ui.c");
+
+  assert.match(source, /lv_obj_set_pos\(s_ui\.ring, 108, 72\)/);
+  assert.match(source, /"REMAINING"/);
+  assert.match(source, /"%d-DAY LIMIT"/);
+  assert.match(source, /"ALMOST OUT"/);
+  assert.doesNotMatch(source, /secondary_ring|MOOD_STATE|Coffee break/);
+});
+
+test("firmware UI keeps the shared status header and quota hierarchy consistent", async () => {
+  const source = await read("firmware/main/meter_ui.c");
+  const layoutValue = (name) => {
+    const match = source.match(new RegExp(`#define\\s+${name}\\s+(\\d+)`));
+    assert.ok(match, `missing ${name}`);
+    return Number(match[1]);
+  };
+
+  assert.match(source, /static void create_header\(lv_obj_t \*screen\)/);
+  assert.equal(
+    layoutValue("METER_HEADER_X") + layoutValue("METER_HEADER_WIDTH"),
+    layoutValue("METER_SCREEN_WIDTH") - layoutValue("METER_HEADER_RIGHT_MARGIN"),
+  );
+  assert.ok(
+    layoutValue("METER_HEADER_BORDER_WIDTH") +
+      layoutValue("METER_HEADER_STATUS_X") +
+      layoutValue("METER_HEADER_STATUS_WIDTH") <=
+      layoutValue("METER_HEADER_WIDTH") -
+        layoutValue("METER_HEADER_RIGHT_GUTTER"),
+  );
+  assert.match(source, /lv_obj_set_pos\(s_ui\.header, METER_HEADER_X, METER_HEADER_Y\)/);
+  assert.match(source, /lv_obj_set_size\(s_ui\.header, METER_HEADER_WIDTH, METER_HEADER_HEIGHT\)/);
+  assert.match(source, /status_opa_cb/);
+  assert.match(source, /lv_anim_delete\(object, status_opa_cb\)/);
+  assert.match(source, /LV_ANIM_REPEAT_INFINITE/);
+  assert.match(source, /lv_anim_path_ease_in_out/);
+  assert.match(source, /lv_obj_set_style_text_color\(s_ui\.extra_remaining, quota_value_color\(level\), 0\)/);
+  assert.match(source, /lv_obj_t \*extra_used/);
+  assert.match(source, /lv_obj_set_pos\(s_ui\.extra_used, 21, 78\)/);
+  assert.match(source, /set_label_text\(s_ui\.extra_name, "MODEL LIMIT"\)/);
+  assert.match(source, /set_label_text\(s_ui\.extra_reset, "Not separately metered"\)/);
+  assert.doesNotMatch(source, /s_ui\.overview_battery|s_ui\.details_battery|s_ui\.status_dot/);
+});
+
+test("details transport follows the same snapshot source as the overview", async () => {
+  const source = await read("firmware/main/meter_ui.c");
+
+  assert.match(source, /static const char \*transport_source_name/);
+  assert.match(source, /s_ui\.transport = make_label/);
+  assert.match(source, /set_label_text\(s_ui\.transport, source\)/);
+  assert.match(source, /snapshot->source/);
+  assert.doesNotMatch(source, /lv_obj_t \*transport = make_label\(link_card, "Wi-Fi"/);
+});
+
+test("cached and offline simulator actions preserve the current usage snapshot", async () => {
+  const source = await read("ui-simulator/main.c");
+  const cached = source.match(/case ACTION_CACHED:([\s\S]*?)break;/)?.[1] ?? "";
+  const offline = source.match(/case ACTION_OFFLINE:([\s\S]*?)break;/)?.[1] ?? "";
+
+  assert.doesNotMatch(cached, /healthy_state\s*\(/);
+  assert.doesNotMatch(offline, /healthy_state\s*\(/);
+  assert.match(cached, /METER_LINK_STALE/);
+  assert.match(offline, /METER_LINK_OFFLINE/);
+});
+
+test("obsolete duplicate shared view and browser simulator are not active", async () => {
+  const cmake = await read("ui-simulator/CMakeLists.txt");
+  assert.doesNotMatch(cmake, /meter_ui_view/);
+
+  for (const file of [
+    "ui/meter_ui_view.c",
+    "ui/meter_ui_view.h",
+    "ui-simulator/index.html",
+    "ui-simulator/styles.css",
+    "ui-simulator/app.js",
+  ]) {
+    await assert.rejects(access(path.join(root, file)));
+  }
+});

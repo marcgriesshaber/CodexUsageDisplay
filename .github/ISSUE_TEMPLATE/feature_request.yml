@@ -1,0 +1,55 @@
+name: Feature request
+description: Propose a device, transport, host, or UI improvement
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Start with the problem to solve. Keep the overview UI simple and glanceable; detailed information belongs on the details page.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use case and problem
+      description: Who encounters which limitation, and under what conditions?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the interaction, data flow, or desired result. A complete implementation is not required.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Primary area
+      options:
+        - Windows host
+        - Wi-Fi / HTTP
+        - BLE
+        - Device firmware / Hardware port
+        - UI / SDL simulator
+        - Documentation / Developer experience
+        - Other / Cross-cutting
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and trade-offs
+      description: Describe alternatives considered and any security, power, polling, or compatibility impact.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checklist
+      options:
+        - label: I searched existing issues and the roadmap.
+          required: true
+        - label: This request contains no passwords, pairing tokens, account information, or unredacted logs.
+          required: true

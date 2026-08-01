@@ -1,0 +1,104 @@
+# 🤝 Contributing
+
+**English** | [简体中文](CONTRIBUTING.zh-CN.md)
+
+Thank you for helping improve CodexMeter. The project spans a Windows host service,
+a Python BLE helper, shared firmware policies and UI, and hardware-specific device
+integration. Keep contributions focused, reviewable, and verifiable.
+
+## 🧰 Development environment
+
+- Windows 10/11 and Node.js 20+
+- Native Windows Python 3.11+ for BLE changes
+- CMake, a compiler, and SDL2 for the UI simulator
+- ESP-IDF 5.5+ for complete firmware builds
+
+Run `scripts/prepare-windows.ps1` first to prepare the local Codex runtime. For
+BLE development, also run `scripts/prepare-ble-windows.ps1`. Both scripts create
+machine-local files under `.runtime/`; never commit that directory.
+
+## 🔌 Adding hardware support
+
+The Waveshare ESP32-S3-Touch-AMOLED-2.16 is the current supported reference target.
+New hardware support must not overwrite or silently weaken that target's defaults.
+A hardware-port contribution should:
+
+- introduce an explicit board target or profile and isolate BSP, display, touch, power,
+  sensor, and provisioning adapters;
+- reuse the shared usage snapshot, activity policy, UI model, and transport contracts
+  where the hardware permits;
+- document feature differences, build and flashing steps, and known limitations in both
+  English and Simplified Chinese;
+- add host/build tests where practical and record physical validation for every feature
+  claimed as supported; and
+- remain marked experimental until its build, protocol behavior, UI output, and
+  physical-device results are added to the README support matrix.
+
+## 🌿 Branches and commits
+
+- Branch from the latest `main` using `feat/<topic>`, `fix/<topic>`, or
+  `docs/<topic>`.
+- Keep each commit focused on one clear concern. Recommended prefixes are
+  `feat:`, `fix:`, `docs:`, `test:`, and `refactor:`.
+- Do not copy the project into another versioned directory. Maintainers create
+  checkpoint tags when a rollback point is useful.
+- When a host-protocol change requires a matching firmware change, include both
+  in the same pull request and document the compatibility impact.
+
+## ✅ Test matrix
+
+Run the checks that match your changes and record the results in the pull
+request:
+
+| Area changed | Minimum check |
+| --- | --- |
+| Node.js host, protocol, or polling | `npm test` |
+| BLE helper | `.\.runtime\ble-venv\Scripts\python.exe -m unittest discover -s ble\tests -p "test_*.py"` |
+| Orientation, battery, or pure firmware logic | `cmake` + `ctest`; see the firmware host tests in the README |
+| LVGL UI | Build and run the SDL simulator; inspect the overview, details, and every affected state |
+| BSP, Kconfig, or device transport | Complete target build; add physical verification for every affected hardware target |
+| Documentation | `npm run test:docs` and `git diff --check` |
+
+For UI changes, include simulator screenshots. For hardware bugs, state the
+board, ESP-IDF version, transport mode, and minimal reproduction steps.
+
+## 🔐 Credentials and privacy
+
+Never commit Wi-Fi passwords, pairing tokens, `host.json`, OAuth credentials,
+cookies, personal quota JSON, unredacted logs, or a local Codex runtime. Pay
+special attention to these ignored paths and artifacts:
+
+- `.runtime/`
+- `.env` and `.env.*`
+- `host.json`
+- `firmware/sdkconfig` and `firmware/sdkconfig.local`
+- `%LOCALAPPDATA%\CodexUsageMeter\`
+- Logs and screenshots containing LAN addresses, host IDs, or device identifiers
+
+Do not publish a ZIP of a development working directory or reuse an existing
+`firmware/build` binary as a public release artifact. Public firmware must come from a
+clean build with empty compile-time Wi-Fi and pairing secrets, followed by a fresh
+artifact scan.
+
+Do not open a public issue for a vulnerability. Follow [SECURITY.md](SECURITY.md)
+to report it privately.
+
+## 🔎 Pull request checklist
+
+Before submitting, confirm that the code, documentation, and defaults agree;
+that you have not introduced rapid retries, unauthenticated control surfaces, or
+plaintext credentials; and that no generated artifacts were added accidentally.
+A passing CI run does not replace on-device testing for display, touch, BLE, or
+power-management changes.
+
+## 🌱 Community standards
+
+Participation in this project is governed by the
+[Code of Conduct](CODE_OF_CONDUCT.md). Report sensitive conduct concerns
+privately rather than placing personal information in a public issue.
+
+## ⚖️ License
+
+This project is distributed under the [MIT License](LICENSE). By contributing,
+you agree to provide your changes under that license. Third-party components and
+dependencies remain subject to their respective licenses.

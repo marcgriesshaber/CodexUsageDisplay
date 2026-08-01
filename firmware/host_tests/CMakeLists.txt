@@ -1,0 +1,93 @@
+cmake_minimum_required(VERSION 3.16)
+project(meter_firmware_host_tests C)
+
+enable_testing()
+
+add_executable(
+    orientation_policy_test
+    orientation_policy_test.c
+    ../main/meter_orientation_policy.c
+    ../main/meter_rotation.c
+)
+target_include_directories(orientation_policy_test PRIVATE ../main)
+target_compile_features(orientation_policy_test PRIVATE c_std_11)
+
+if(MSVC)
+    target_compile_options(orientation_policy_test PRIVATE /W4 /WX)
+else()
+    target_compile_options(orientation_policy_test PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_test(NAME orientation_policy COMMAND orientation_policy_test)
+
+add_executable(
+    battery_policy_test
+    battery_policy_test.c
+    ../main/meter_battery_policy.c
+)
+target_include_directories(battery_policy_test PRIVATE ../main)
+target_compile_features(battery_policy_test PRIVATE c_std_11)
+
+if(MSVC)
+    target_compile_options(battery_policy_test PRIVATE /W4 /WX)
+else()
+    target_compile_options(battery_policy_test PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_test(NAME battery_policy COMMAND battery_policy_test)
+
+add_executable(
+    transport_manager_policy_test
+    transport_manager_policy_test.c
+    ../main/transport_manager_policy.c
+)
+target_include_directories(
+    transport_manager_policy_test PRIVATE ../main stubs
+)
+target_compile_features(transport_manager_policy_test PRIVATE c_std_11)
+
+add_executable(
+    meter_config_requirements_test
+    meter_config_requirements_test.c
+    ../main/meter_config_requirements.c
+)
+target_include_directories(meter_config_requirements_test PRIVATE ../main)
+target_compile_features(meter_config_requirements_test PRIVATE c_std_11)
+
+if(MSVC)
+    target_compile_options(transport_manager_policy_test PRIVATE /W4 /WX)
+    target_compile_options(meter_config_requirements_test PRIVATE /W4 /WX)
+else()
+    target_compile_options(transport_manager_policy_test PRIVATE -Wall -Wextra -Werror)
+    target_compile_options(meter_config_requirements_test PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_test(NAME transport_manager_policy COMMAND transport_manager_policy_test)
+add_test(NAME meter_config_requirements COMMAND meter_config_requirements_test)
+
+add_executable(
+    activity_policy_test
+    activity_policy_test.c
+    ../main/meter_activity_policy.c
+)
+target_include_directories(activity_policy_test PRIVATE ../main)
+target_compile_features(activity_policy_test PRIVATE c_std_11)
+
+add_executable(
+    motion_policy_test
+    motion_policy_test.c
+    ../main/meter_motion_policy.c
+)
+target_include_directories(motion_policy_test PRIVATE ../main)
+target_compile_features(motion_policy_test PRIVATE c_std_11)
+
+if(MSVC)
+    target_compile_options(activity_policy_test PRIVATE /W4 /WX)
+    target_compile_options(motion_policy_test PRIVATE /W4 /WX)
+else()
+    target_compile_options(activity_policy_test PRIVATE -Wall -Wextra -Werror)
+    target_compile_options(motion_policy_test PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_test(NAME activity_policy COMMAND activity_policy_test)
+add_test(NAME motion_policy COMMAND motion_policy_test)

@@ -1,0 +1,448 @@
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define SDL_MAIN_HANDLED
+#include <SDL2/SDL.h>
+
+#include "lvgl.h"
+#include "src/drivers/sdl/lv_sdl_mouse.h"
+#include "src/drivers/sdl/lv_sdl_window.h"
+#include "meter_battery_model.h"
+#include "meter_ui.h"
+#include "usage_model.h"
+
+#define SIMULATOR_WIDTH 480
+#define SIMULATOR_HEIGHT 480
+#define SCREENSHOT_SETTLE_MS 250
+
+void meter_ui_simulator_set_page(uint8_t page);
+
+typedef enum {
+    ACTION_NONE = 0,
+    ACTION_HEALTHY,
+    ACTION_ATTENTION,
+    ACTION_CRITICAL,
+    ACTION_CACHED,
+    ACTION_OFFLINE,
+    ACTION_FIVE_HOUR,
+    ACTION_MODEL_LOW,
+    ACTION_BATTERY_LOW,
+    ACTION_NO_SECONDARY,
+    ACTION_FIVE_HOUR_ZERO,
+    ACTION_WEEKLY_ZERO,
+    ACTION_TOGGLE_CHARGING,
+    ACTION_SYNCING,
+    ACTION_FINDING,
+    ACTION_PAIRING,
+    ACTION_PAGE_OVERVIEW,
+    ACTION_PAGE_DETAILS,
+} simulator_action_t;
+
+typedef struct {
+    usage_snapshot_t usage;
+    meter_battery_snapshot_t battery;
+} simulator_state_t;
+
+static volatile simulator_action_t s_pending_action = ACTION_NONE;
+
+static uint32_t simulator_now(void)
+{
+    return SDL_GetTicks();
+}
+
+static void set_usage_timestamps(simulator_state_t *state, uint32_t age_ms)
+{
+    const uint32_t now = simulator_now();
+    if (state->usage.received_tick == 0) {
+        state->usage.received_tick = now;
+    }
+    state->usage.freshness_tick = now >= age_ms ? now - age_ms : 0;
+    state->usage.captured_at = (int64_t)now * 1000;
+    state->battery.sampled_at_ms = now;
+}
+
+static simulator_state_t healthy_state(void)
+{
+    simulator_state_t state;
+    memset(&state, 0, sizeof(state));
+
+    state.usage.valid = true;
+    state.usage.link_state = METER_LINK_LIVE;
+    state.usage.source = METER_SOURCE_BLE;
+    state.usage.used = 27;
+    state.usage.remaining = 73;
+    state.usage.window_mins = 10080;
+    state.usage.resets_in = 6 * 86400 + 3 * 3600;
+    state.usage.extra_remaining = 100;
+    state.usage.extra_resets_in = 6 * 86400 + 3 * 3600;
+    state.usage.next_poll_in = 42;
+    snprintf(state.usage.plan, sizeof(state.usage.plan), "Pro");
+    snprintf(state.usage.extra_name, sizeof(state.usage.extra_name),
+             "GPT-5.3 Codex Spark");
+
+    state.battery.valid = true;
+    state.battery.battery_present = true;
+    state.battery.charging = true;
+    state.battery.vbus_present = true;
+    state.battery.percent = 84;
+    state.battery.voltage_mv = 4100;
+    set_usage_timestamps(&state, 0);
+    return state;
+}
+
+static void apply_action(simulator_action_t action, simulator_state_t *state)
+{
+    if (!state) {
+        return;
+    }
+
+    switch (action) {
+    case ACTION_HEALTHY:
+        *state = healthy_state();
+        break;
+    case ACTION_ATTENTION:
+        *state = healthy_state();
+        state->usage.used = 80;
+        state->usage.remaining = 20;
+        state->usage.resets_in = 3 * 3600 + 18 * 60;
+        state->usage.extra_remaining = 32;
+        state->usage.extra_resets_in = 1 * 3600 + 40 * 60;
+        break;
+    case ACTION_CRITICAL:
+        *state = healthy_state();
+        state->usage.used = 92;
+        state->usage.remaining = 8;
+        state->usage.resets_in = 48 * 60;
+        state->usage.extra_remaining = 12;
+        state->usage.extra_resets_in = 35 * 60;
+        break;
+    case ACTION_CACHED:
+        state->usage.link_state = METER_LINK_STALE;
+        set_usage_timestamps(state, 75 * 1000U);
+        break;
+    case ACTION_OFFLINE:
+        state->usage.link_state = METER_LINK_OFFLINE;
+        set_usage_timestamps(state, 185 * 1000U);
+        break;
+    case ACTION_FIVE_HOUR:
+        *state = healthy_state();
+        state->usage.used = 42;
+        state->usage.remaining = 58;
+        state->usage.window_mins = 300;
+        state->usage.resets_in = 2 * 3600 + 11 * 60;
+        break;
+    case ACTION_MODEL_LOW:
+        *state = healthy_state();
+        state->usage.extra_remaining = 7;
+        state->usage.extra_resets_in = 36 * 60;
+        break;
+    case ACTION_BATTERY_LOW:
+        *state = healthy_state();
+        state->battery.charging = false;
+        state->battery.vbus_present = false;
+        state->battery.percent = 9;
+        set_usage_timestamps(state, 0);
+        break;
+    case ACTION_NO_SECONDARY:
+        *state = healthy_state();
+        state->usage.extra_remaining = -1;
+        state->usage.extra_resets_in = -1;
+        snprintf(state->usage.extra_name, sizeof(state->usage.extra_name),
+                 "No separate model limit");
+        break;
+    case ACTION_FIVE_HOUR_ZERO:
+        *state = healthy_state();
+        state->usage.used = 100;
+        state->usage.remaining = 0;
+        state->usage.window_mins = 300;
+        state->usage.resets_in = 32 * 60;
+        break;
+    case ACTION_WEEKLY_ZERO:
+        *state = healthy_state();
+        state->usage.used = 100;
+        state->usage.remaining = 0;
+        state->usage.window_mins = 10080;
+        state->usage.resets_in = 19 * 3600 + 24 * 60;
+        break;
+    case ACTION_TOGGLE_CHARGING:
+        state->battery.charging = !state->battery.charging;
+        state->battery.vbus_present = state->battery.charging;
+        state->battery.sampled_at_ms = simulator_now();
+        break;
+    case ACTION_SYNCING:
+        *state = healthy_state();
+        state->usage.link_state = METER_LINK_CONNECTING;
+        break;
+    case ACTION_FINDING:
+        *state = healthy_state();
+        state->usage.link_state = METER_LINK_DISCOVERING;
+        break;
+    case ACTION_PAIRING:
+        *state = healthy_state();
+        state->usage.link_state = METER_LINK_AUTH_REQUIRED;
+        break;
+    case ACTION_PAGE_OVERVIEW:
+        meter_ui_simulator_set_page(0);
+        break;
+    case ACTION_PAGE_DETAILS:
+        meter_ui_simulator_set_page(1);
+        break;
+    case ACTION_NONE:
+    default:
+        break;
+    }
+}
+
+static int event_watch(void *context, SDL_Event *event)
+{
+    (void)context;
+    if (event->type != SDL_KEYDOWN || event->key.repeat) {
+        return 1;
+    }
+
+    switch (event->key.keysym.sym) {
+    case SDLK_1:
+        s_pending_action = ACTION_HEALTHY;
+        break;
+    case SDLK_2:
+        s_pending_action = ACTION_ATTENTION;
+        break;
+    case SDLK_3:
+        s_pending_action = ACTION_CRITICAL;
+        break;
+    case SDLK_4:
+        s_pending_action = ACTION_OFFLINE;
+        break;
+    case SDLK_s:
+        s_pending_action = ACTION_CACHED;
+        break;
+    case SDLK_5:
+        s_pending_action = ACTION_FIVE_HOUR;
+        break;
+    case SDLK_6:
+        s_pending_action = ACTION_MODEL_LOW;
+        break;
+    case SDLK_7:
+        s_pending_action = ACTION_BATTERY_LOW;
+        break;
+    case SDLK_8:
+        s_pending_action = ACTION_NO_SECONDARY;
+        break;
+    case SDLK_9:
+        s_pending_action = ACTION_FIVE_HOUR_ZERO;
+        break;
+    case SDLK_0:
+        s_pending_action = ACTION_WEEKLY_ZERO;
+        break;
+    case SDLK_c:
+        s_pending_action = ACTION_TOGGLE_CHARGING;
+        break;
+    case SDLK_y:
+        s_pending_action = ACTION_SYNCING;
+        break;
+    case SDLK_f:
+        s_pending_action = ACTION_FINDING;
+        break;
+    case SDLK_p:
+        s_pending_action = ACTION_PAIRING;
+        break;
+    case SDLK_LEFT:
+        s_pending_action = ACTION_PAGE_OVERVIEW;
+        break;
+    case SDLK_RIGHT:
+        s_pending_action = ACTION_PAGE_DETAILS;
+        break;
+    default:
+        break;
+    }
+    return 1;
+}
+
+static simulator_action_t action_from_name(const char *name)
+{
+    if (!name || strcmp(name, "healthy") == 0) {
+        return ACTION_HEALTHY;
+    }
+    if (strcmp(name, "attention") == 0) {
+        return ACTION_ATTENTION;
+    }
+    if (strcmp(name, "critical") == 0) {
+        return ACTION_CRITICAL;
+    }
+    if (strcmp(name, "cached") == 0) {
+        return ACTION_CACHED;
+    }
+    if (strcmp(name, "offline") == 0) {
+        return ACTION_OFFLINE;
+    }
+    if (strcmp(name, "five-hour") == 0) {
+        return ACTION_FIVE_HOUR;
+    }
+    if (strcmp(name, "model-low") == 0) {
+        return ACTION_MODEL_LOW;
+    }
+    if (strcmp(name, "battery-low") == 0) {
+        return ACTION_BATTERY_LOW;
+    }
+    if (strcmp(name, "no-secondary") == 0) {
+        return ACTION_NO_SECONDARY;
+    }
+    if (strcmp(name, "five-hour-zero") == 0) {
+        return ACTION_FIVE_HOUR_ZERO;
+    }
+    if (strcmp(name, "weekly-zero") == 0) {
+        return ACTION_WEEKLY_ZERO;
+    }
+    if (strcmp(name, "syncing") == 0) {
+        return ACTION_SYNCING;
+    }
+    if (strcmp(name, "finding") == 0) {
+        return ACTION_FINDING;
+    }
+    if (strcmp(name, "pairing") == 0) {
+        return ACTION_PAIRING;
+    }
+    return ACTION_NONE;
+}
+
+static bool page_from_name(const char *name, uint8_t *page)
+{
+    if (!name || !page) {
+        return false;
+    }
+    if (strcmp(name, "overview") == 0) {
+        *page = 0;
+        return true;
+    }
+    if (strcmp(name, "details") == 0) {
+        *page = 1;
+        return true;
+    }
+    return false;
+}
+
+static bool save_screenshot(lv_display_t *display, const char *path)
+{
+    SDL_Window *window = lv_sdl_window_get_window(display);
+    SDL_Renderer *renderer = window ? SDL_GetRenderer(window) : NULL;
+    if (!renderer) {
+        fprintf(stderr, "Could not access SDL renderer: %s\n", SDL_GetError());
+        return false;
+    }
+
+    SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(
+        0, SIMULATOR_WIDTH, SIMULATOR_HEIGHT, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) {
+        fprintf(stderr, "Could not allocate screenshot surface: %s\n", SDL_GetError());
+        return false;
+    }
+
+    bool success = SDL_RenderReadPixels(
+                       renderer, NULL, SDL_PIXELFORMAT_ARGB8888,
+                       surface->pixels, surface->pitch) == 0 &&
+                   SDL_SaveBMP(surface, path) == 0;
+    if (!success) {
+        fprintf(stderr, "Could not save screenshot: %s\n", SDL_GetError());
+    }
+    SDL_FreeSurface(surface);
+    return success;
+}
+
+int main(int argc, char **argv)
+{
+    const char *scenario_name = "healthy";
+    const char *page_name = "overview";
+    const char *screenshot_path = NULL;
+    for (int index = 1; index < argc; ++index) {
+        if (strcmp(argv[index], "--scenario") == 0 && index + 1 < argc) {
+            scenario_name = argv[++index];
+        } else if (strcmp(argv[index], "--page") == 0 && index + 1 < argc) {
+            page_name = argv[++index];
+        } else if (strcmp(argv[index], "--screenshot") == 0 && index + 1 < argc) {
+            screenshot_path = argv[++index];
+        } else {
+            fprintf(stderr, "Unknown or incomplete argument: %s\n", argv[index]);
+            return EXIT_FAILURE;
+        }
+    }
+
+    simulator_action_t initial_action = action_from_name(scenario_name);
+    if (initial_action == ACTION_NONE) {
+        fprintf(stderr, "Unknown scenario: %s\n", scenario_name);
+        return EXIT_FAILURE;
+    }
+    uint8_t initial_page;
+    if (!page_from_name(page_name, &initial_page)) {
+        fprintf(stderr, "Unknown page: %s\n", page_name);
+        return EXIT_FAILURE;
+    }
+
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
+        fprintf(stderr, "Could not initialize SDL: %s\n", SDL_GetError());
+        return EXIT_FAILURE;
+    }
+    lv_init();
+    lv_display_t *display = lv_sdl_window_create(SIMULATOR_WIDTH, SIMULATOR_HEIGHT);
+    if (!display) {
+        fprintf(stderr, "Could not create LVGL SDL display\n");
+        SDL_Quit();
+        return EXIT_FAILURE;
+    }
+    SDL_Window *simulator_window = lv_sdl_window_get_window(display);
+    if (simulator_window) {
+        SDL_ShowWindow(simulator_window);
+        SDL_RaiseWindow(simulator_window);
+    }
+    lv_sdl_window_set_title(display, "Codex Meter UI Simulator");
+    lv_indev_t *mouse = lv_sdl_mouse_create();
+    if (mouse) {
+        lv_indev_set_display(mouse, display);
+    }
+
+    meter_ui_create(display);
+    simulator_state_t state = healthy_state();
+    apply_action(initial_action, &state);
+    meter_ui_render(&state.usage, &state.battery);
+    meter_ui_simulator_set_page(initial_page);
+    lv_refr_now(display);
+    SDL_AddEventWatch(event_watch, NULL);
+
+    puts("Codex Meter UI Simulator (firmware UI)");
+    puts("1 Healthy  2 Attention  3 Critical  4 Offline");
+    puts("5 Five-hour primary  6 Model-low  7 Battery-low  8 No-model-limit");
+    puts("9 Five-hour-zero  0 Weekly-zero");
+    puts("S Cached  C Charging  Y Syncing  F Finding  P Pairing");
+    puts("Left/Right changes pages; click either page also works.");
+
+    uint32_t screenshot_deadline = screenshot_path
+                                       ? SDL_GetTicks() + SCREENSHOT_SETTLE_MS
+                                       : 0;
+    uint32_t next_render_ms = SDL_GetTicks() + 1000;
+    while (true) {
+        uint32_t delay_ms = lv_timer_handler();
+        simulator_action_t action = s_pending_action;
+        if (action != ACTION_NONE) {
+            s_pending_action = ACTION_NONE;
+            apply_action(action, &state);
+            if (action != ACTION_PAGE_OVERVIEW && action != ACTION_PAGE_DETAILS) {
+                meter_ui_render(&state.usage, &state.battery);
+            }
+            next_render_ms = SDL_GetTicks() + 1000;
+        } else if (SDL_TICKS_PASSED(SDL_GetTicks(), next_render_ms)) {
+            /* Keep countdown and link freshness in step with the firmware timer. */
+            meter_ui_render(&state.usage, &state.battery);
+            next_render_ms = SDL_GetTicks() + 1000;
+        }
+
+        if (screenshot_path && SDL_TICKS_PASSED(SDL_GetTicks(), screenshot_deadline)) {
+            lv_refr_now(display);
+            return save_screenshot(display, screenshot_path)
+                       ? EXIT_SUCCESS
+                       : EXIT_FAILURE;
+        }
+        SDL_Delay(delay_ms > 0 && delay_ms < 16 ? delay_ms : 5);
+    }
+}

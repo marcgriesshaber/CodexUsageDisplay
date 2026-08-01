@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host-and-policy-tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          package-manager-cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Run host tests
+        shell: pwsh
+        run: npm test
+
+      - name: Check bilingual documentation
+        shell: pwsh
+        run: npm run test:docs
+
+      - name: Run BLE protocol tests
+        shell: pwsh
+        run: python -m unittest discover -s ble/tests -p "test_*.py"
+
+      - name: Configure firmware policy tests
+        shell: pwsh
+        run: cmake -S firmware/host_tests -B firmware/host_tests/build-ci -G Ninja
+
+      - name: Build firmware policy tests
+        shell: pwsh
+        run: cmake --build firmware/host_tests/build-ci
+
+      - name: Run firmware policy tests
+        shell: pwsh
+        run: ctest --test-dir firmware/host_tests/build-ci --output-on-failure
