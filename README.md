@@ -173,7 +173,7 @@ the host's processor topology.
 | Disk item | Measured size | Included in normal background operation? |
 | --- | ---: | --- |
 | Project `.runtime` | 358.2 MiB | Yes: 341.6 MiB Codex runtime + 16.6 MiB BLE venv |
-| Repository files | ≈2.30 MiB | Yes; includes source, docs, and reference images; excludes `.git`, `.runtime`, and build output |
+| Repository files | ≈2.88 MiB | Yes; includes source, docs, and reference images; excludes `.git`, `.runtime`, and build output |
 | `firmware/build` | 264.8 MiB | No; rebuildable developer output |
 
 The external Node installation is shared and is not counted
