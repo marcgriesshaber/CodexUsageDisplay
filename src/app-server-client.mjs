@@ -4,9 +4,18 @@ import { createInterface } from "node:readline";
 const DEFAULT_TIMEOUT_MS = 20_000;
 
 export class AppServerClient {
-  constructor({ command, args = ["app-server", "--listen", "stdio://"] }) {
+  constructor({
+    command,
+    args = ["app-server", "--listen", "stdio://"],
+    env = {},
+    unsetEnv = [],
+    spawnImpl = spawn,
+  }) {
     this.command = command;
     this.args = args;
+    this.env = { ...env };
+    this.unsetEnv = [...unsetEnv];
+    this.spawnImpl = spawnImpl;
     this.process = null;
     this.pending = new Map();
     this.nextId = 1;
@@ -19,10 +28,15 @@ export class AppServerClient {
       throw new Error("app-server is already running");
     }
 
-    const child = spawn(this.command, this.args, {
+    const childEnv = { ...process.env, ...this.env };
+    const unsetNames = new Set(this.unsetEnv.map((name) => name.toLowerCase()));
+    for (const name of Object.keys(childEnv)) {
+      if (unsetNames.has(name.toLowerCase())) delete childEnv[name];
+    }
+    const child = this.spawnImpl(this.command, this.args, {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
-      env: process.env,
+      env: childEnv,
     });
     this.process = child;
 

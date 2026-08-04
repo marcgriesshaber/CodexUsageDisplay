@@ -61,6 +61,12 @@ CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=256
 CONFIG_BT_NIMBLE_GATT_MAX_PROCS=2
 # CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT is not set
 # CONFIG_BT_NIMBLE_DTM_MODE_TEST is not set
+# The display and multi-account snapshots leave less contiguous internal DRAM
+# at transport startup. The ESP32-S3 board has octal PSRAM, and ESP-IDF's
+# NimBLE port supports placing host-stack dynamic allocations there while the
+# controller keeps using the capabilities it requires internally.
+# CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL is not set
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
 CONFIG_BT_NIMBLE_MEM_OPTIMIZATION=y
 CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=y
 CONFIG_BT_CTRL_BLE_MAX_ACT=2

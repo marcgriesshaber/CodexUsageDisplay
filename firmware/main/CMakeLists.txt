@@ -1,9 +1,11 @@
 idf_component_register(
     SRCS
         "main.c"
+        "meter_account_selection.c"
         "meter_activity_policy.c"
         "meter_battery.c"
         "meter_battery_policy.c"
+        "meter_buttons.c"
         "meter_config.c"
         "meter_config_requirements.c"
         "meter_display.c"

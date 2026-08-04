@@ -4,6 +4,8 @@ bin/
 node_modules/
 *.log
 host.json
+auth.json
+accounts/
 .env
 .env.*
 !.env.example

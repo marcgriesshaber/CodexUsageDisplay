@@ -115,6 +115,29 @@ config METER_HOST_RETRY_LIMIT
 
 endmenu
 
+menu "Account selection"
+
+config METER_ACCOUNT_BUTTON_GPIO18
+    bool "Use onboard GPIO18 Key3 for account selection"
+    default y
+    help
+        Uses the board's normal user key as an active-low account selector.
+        A short press selects the next account and a press held for at least
+        700 ms selects the previous account. Both gestures are ignored when
+        the host provides only one account.
+
+config METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0
+    bool "Enable an independent external GPIO0 previous-account button"
+    default n
+    help
+        Advanced hardware option only. It expects a separate active-low
+        external button wired directly from GPIO0 to ground. The onboard Key2
+        is NOT suitable: its mechanically linked second pole also pulls
+        CHIP_PU low, resetting the ESP32-S3 and potentially selecting the ROM
+        download mode. Leave this disabled for the supported reference board.
+
+endmenu
+
 menu "Display and appearance"
 
 config METER_AUTO_ROTATE

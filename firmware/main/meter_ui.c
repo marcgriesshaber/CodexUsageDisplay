@@ -80,6 +80,7 @@ typedef struct {
     lv_obj_t *header_status;
 
     lv_obj_t *plan;
+    lv_obj_t *overview_account;
     lv_obj_t *ring;
     lv_obj_t *remaining;
     lv_obj_t *remaining_caption;
@@ -90,6 +91,7 @@ typedef struct {
     lv_obj_t *overview_page_dot;
 
     lv_obj_t *detail_window;
+    lv_obj_t *details_account;
     lv_obj_t *detail_remaining;
     lv_obj_t *detail_used;
     lv_obj_t *detail_reset;
@@ -137,6 +139,30 @@ static void set_label_text_fmt(lv_obj_t *label, const char *format, ...)
     vsnprintf(text, sizeof(text), format, arguments);
     va_end(arguments);
     set_label_text(label, text);
+}
+
+static void render_account_identity(const usage_snapshot_t *snapshot)
+{
+    const char *label = "";
+    unsigned selected = 0;
+    unsigned count = 0;
+    if (snapshot->account_count > 0 &&
+        snapshot->account_count <= METER_MAX_ACCOUNTS &&
+        snapshot->selected_account < snapshot->account_count) {
+        selected = (unsigned)snapshot->selected_account + 1U;
+        count = snapshot->account_count;
+        label = snapshot->accounts[snapshot->selected_account].label;
+    }
+
+    if (count > 1) {
+        set_label_text_fmt(s_ui.overview_account, "%s  |  %u/%u", label, selected,
+                           count);
+        set_label_text_fmt(s_ui.details_account, "%s  |  %u/%u", label, selected,
+                           count);
+    } else {
+        set_label_text(s_ui.overview_account, label);
+        set_label_text(s_ui.details_account, label);
+    }
 }
 
 static void format_duration(int seconds, char *target, size_t size)
@@ -548,6 +574,38 @@ static void apply_extra_level(quota_level_t level)
     s_applied_extra_level = (int)level;
 }
 
+static void clear_quota_presentation(void)
+{
+    s_primary_level = QUOTA_LEVEL_UNKNOWN;
+    s_extra_level = QUOTA_LEVEL_UNKNOWN;
+    apply_primary_level(s_primary_level);
+    apply_extra_level(s_extra_level);
+
+    if (lv_arc_get_value(s_ui.ring) != 0) {
+        lv_arc_set_value(s_ui.ring, 0);
+    }
+    if (lv_bar_get_value(s_ui.detail_bar) != 0) {
+        lv_bar_set_value(s_ui.detail_bar, 0, LV_ANIM_OFF);
+    }
+    if (lv_bar_get_value(s_ui.extra_bar) != 0) {
+        lv_bar_set_value(s_ui.extra_bar, 0, LV_ANIM_OFF);
+    }
+
+    set_label_text(s_ui.remaining, "--%");
+    set_label_text(s_ui.detail_remaining, "--%");
+    set_label_text(s_ui.detail_used, "-- used");
+    set_label_text(s_ui.health, "WAITING FOR DATA");
+    set_label_text(s_ui.window, "CODEX LIMIT");
+    set_label_text(s_ui.detail_window, "CODEX LIMIT");
+    set_label_text(s_ui.reset, "Waiting for usage data");
+    set_label_text(s_ui.detail_reset, "Resets in --");
+    set_label_text(s_ui.plan, "");
+    set_label_text(s_ui.extra_name, "MODEL LIMIT");
+    set_label_text(s_ui.extra_remaining, "--%");
+    set_label_text(s_ui.extra_used, "-- used");
+    set_label_text(s_ui.extra_reset, "Waiting for usage data");
+}
+
 static void apply_link_state(meter_link_state_t state)
 {
     if (s_applied_link_state == (int)state) {
@@ -742,8 +800,17 @@ static void create_overview_page(lv_obj_t *screen)
     lv_obj_set_pos(title, 28, 23);
 
     s_ui.plan = make_label(s_ui.overview_page, "", &lv_font_montserrat_12,
-                           lv_color_hex(COLOR_SECONDARY_TEXT));
+                            lv_color_hex(COLOR_SECONDARY_TEXT));
     lv_obj_set_pos(s_ui.plan, 110, 32);
+    lv_obj_set_width(s_ui.plan, 126);
+    lv_label_set_long_mode(s_ui.plan, LV_LABEL_LONG_DOT);
+
+    s_ui.overview_account =
+        make_label(s_ui.overview_page, "", &lv_font_montserrat_12,
+                   lv_color_hex(COLOR_SECONDARY_TEXT));
+    lv_obj_set_pos(s_ui.overview_account, 28, 54);
+    lv_obj_set_width(s_ui.overview_account, 424);
+    lv_label_set_long_mode(s_ui.overview_account, LV_LABEL_LONG_SCROLL_CIRCULAR);
 
     s_ui.ring = lv_arc_create(s_ui.overview_page);
     lv_obj_set_pos(s_ui.ring, 108, 72);
@@ -809,8 +876,15 @@ static void create_details_page(lv_obj_t *screen)
     lv_obj_add_event_cb(s_ui.details_page, page_event_cb, LV_EVENT_LONG_PRESSED, NULL);
 
     lv_obj_t *title = make_label(s_ui.details_page, "Usage details", &lv_font_montserrat_24,
-                                 lv_color_hex(COLOR_PRIMARY_TEXT));
+                                  lv_color_hex(COLOR_PRIMARY_TEXT));
     lv_obj_set_pos(title, 28, 23);
+
+    s_ui.details_account =
+        make_label(s_ui.details_page, "", &lv_font_montserrat_12,
+                   lv_color_hex(COLOR_SECONDARY_TEXT));
+    lv_obj_set_pos(s_ui.details_account, 28, 54);
+    lv_obj_set_width(s_ui.details_account, 424);
+    lv_label_set_long_mode(s_ui.details_account, LV_LABEL_LONG_SCROLL_CIRCULAR);
 
     lv_obj_t *main_card = make_card(s_ui.details_page, 24, 70, 432, 132);
     s_ui.detail_window = make_label(main_card, "CODEX LIMIT", &lv_font_montserrat_14,
@@ -927,6 +1001,7 @@ void meter_ui_render(
         return;
     }
 
+    render_account_identity(snapshot);
     apply_link_state(snapshot->link_state);
 
     const char *source = transport_source_name(snapshot->source);
@@ -949,6 +1024,7 @@ void meter_ui_render(
     }
 
     if (!snapshot->valid) {
+        clear_quota_presentation();
         if (snapshot->link_state == METER_LINK_SETUP && snapshot->setup_ssid[0] != '\0') {
             set_label_text(s_ui.transport, "Wi-Fi setup");
             set_label_text_fmt(s_ui.sync, "Join %s  /  SETUP", snapshot->setup_ssid);

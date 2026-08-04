@@ -33,3 +33,27 @@ test("routine usage reads never proactively refresh the OAuth token", async () =
     { method: "account/rateLimits/read", params: undefined },
   ]);
 });
+
+test("steady-state reads reuse sanitized identity and request only rate limits", async () => {
+  const calls = [];
+  const client = {
+    async request(method, params) {
+      calls.push({ method, params });
+      return { rateLimits: null };
+    },
+  };
+  const account = {
+    type: "chatgpt",
+    planType: "pro",
+    emailPresent: true,
+    email: "user@example.com",
+    label: "user@example.com",
+  };
+
+  const result = await readUsage(client, { account });
+
+  assert.deepEqual(result.account, account);
+  assert.deepEqual(calls, [
+    { method: "account/rateLimits/read", params: undefined },
+  ]);
+});

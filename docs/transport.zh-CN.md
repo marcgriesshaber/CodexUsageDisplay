@@ -2,23 +2,25 @@
 
 [English](transport.md) | **简体中文**
 
-主机始终只从本机 Codex app-server 读取额度，并形成一份精简缓存。Wi-Fi
-和 BLE 只是把同一代缓存送到设备，不会各自查询 OpenAI：
+主机始终只从本机 Codex app-server 进程读取额度，并形成精简的账号列表缓存。
+最多 4 个隔离账号 profile 可以进入该列表。Wi-Fi 和 BLE 只是把同一代完整列表
+送到设备，不会各自查询 OpenAI：
 
 ```text
-Codex app-server ── 60 s default poll ── Windows local cache
-                                      │
-                    ┌─────────────────┴─────────────────┐
-                    │                                   │
-             Wi-Fi HTTP pull                    BLE GATT push
-             mDNS + HMAC v2              Bleak central/client
-                    │                                   │
-                    └──────── transport manager ────────┘
-                                      │
-                               usage_snapshot_t
-                                      │
-                                      ▼
-                                      UI
+isolated CODEX_HOME ─┐
+isolated CODEX_HOME ─┤── serial global scheduler ── Windows account-list cache
+isolated CODEX_HOME ─┤                                      │
+isolated CODEX_HOME ─┘                     ┌─────────────┴─────────────┐
+                                          │                           │
+                                   Wi-Fi HTTP pull                BLE GATT push
+                                   mDNS + HMAC v2          Bleak central/client
+                                          │                           │
+                                          └──── transport manager ────┘
+                                                       │
+                                                usage_snapshot_t
+                                                       │
+                                                       ▼
+                                                       UI
 ```
 
 固件的 transport manager 只接受完整、校验通过的快照，并按主机生成的
@@ -26,20 +28,19 @@ Codex app-server ── 60 s default poll ── Windows local cache
 Wi-Fi/BLE 之间无意义跳动。任一来源仍为 `LIVE` 时总链路保持在线；全部
 中断后保留最后快照并显示 `STALE`。
 
-主机启动时立即读取一次；成功后下一次读取为配置间隔（默认 60 秒、允许
-60 秒至 24 小时）再加 0–5 秒随机抖动。默认配置下，连续失败后依次等待
-2 / 4 / 8 / 15 分钟，达到 15 分钟后不再继续放大。自定义间隔时仍按倍数
-退避，上限是配置间隔与 15 分钟中的较大值。失败退避本身不附加抖动，也不
-解析 `Retry-After`，而是对所有 app-server 读取失败采用同一策略。ESP32
-Wi-Fi 默认每 5 秒读取主机缓存，BLE helper 每 2 秒检查 loopback 缓存；
-后两者都不会增加 OpenAI 请求。
+`-IntervalMs` 控制一个全局调度 tick：默认 60 秒，允许 60 秒至 24 小时，
+再加 0–5 秒随机抖动。首次、新添加或发生变化的 profile 会串行预热。稳态下每个
+tick 最多按 round-robin 轮询一个到期账号，不会并行请求所有账号。成功的账号
+至少经过配置间隔后才会再次到期。默认配置下，某个账号连续失败后依次等待
+2 / 4 / 8 / 15 分钟，与健康账号互不影响。ESP32 Wi-Fi 默认每 5 秒读取主机缓存，
+BLE helper 每 2 秒检查 loopback 缓存；后两者都不会增加 OpenAI 请求。
 
 `account/rateLimits/read` 是 OpenAI 文档化的本机 app-server RPC，不是公开
 给 ChatGPT 用户直接调用的独立 REST 配额接口。当前官方 app-server 实现会
 并行获取主要 usage 和详细 reset-credit 信息，所以一次本机 RPC 也可能对应
-多于一次后端 GET。OpenAI 未公布适用于周期轮询的安全频率或免限流保证，
-因此项目不能承诺“绝不会出现 429”；最小间隔、单飞和失败
-退避用来限制请求放大。OpenAI 的 Pro 使用说明还提醒，滥用性地自动或
+多于一次后端 GET。OpenAI 未公布适用于周期或多账号轮询的安全频率，也没有免限流/免风控保证，
+因此项目不能承诺“绝不会出现 429”，也不能保证不会出现自动限制或其他管控。
+最小间隔、串行请求和按账号退避用来限制请求放大。OpenAI 的 Pro 使用说明还提醒，滥用性地自动或
 程序化提取数据可能触发防滥用保护；本项目的个人额度展示没有获得官方
 例外。本项目按当前需求采用 60 秒默认值，同时以 60 秒硬下限、成功抖动、
 单飞和失败退避限制请求放大；这只是工程取舍，不代表官方认可的安全频率。
@@ -52,12 +53,58 @@ main 还通过 `/v1/messages` 的 `max_tokens:1` 模型请求读取响应头。�
 [PR #29 讨论](https://github.com/HermannBjorgvin/Clawdmeter/pull/29#issuecomment-4529772728)
 对另一种 API 查询方案有公开限流记录，随后定位到失败后的
 [5 秒重试会放大问题](https://github.com/HermannBjorgvin/Clawdmeter/pull/29#issuecomment-4529796805)；
-但未查到因轮询而封号的公开报告。该记录也不能直接推导 OpenAI RPC
-的阈值。
+但未查到因轮询而封号的公开报告。该结果也不能确立这个 RPC 或多账号的
+安全阈值。
 
 本文描述当前代码中的 BLE v1 字节协议和运行方式；该组合已在 Windows 与
 Waveshare ESP32-S3-Touch-AMOLED-2.16 上完成发现、双向持钥证明、分片、
 解析和 ACK 的真机端到端验证。
+
+## 👥 隔离账号注册表
+
+每个显式 profile 都应通过注册脚本创建：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\add-account.ps1 `
+  -Name work -Label "WORK" -PlanLabel "PRO 20X"
+```
+
+`-Name` 必填，必须是 1–32 字符的非邮箱 ASCII slug，并作为稳定账号 ID。`-Label` 可选，接受
+1–32 个设备内置字体支持的可打印 ASCII 字符，是用于覆盖显示身份的安全别名。
+不填时，发送到设备的身份默认为 `account/read` 返回的完整邮箱，例如 `user@example.com`。
+`-PlanLabel` 是该账号的
+可选套餐覆盖值。默认目录为：
+
+```text
+%LOCALAPPDATA%\CodexUsageMeter\accounts\<Name>\
+├── profile.json       仅包含显示标签和可选套餐标签
+└── codex-home\       隔离 CODEX_HOME 与文件凭据存储
+```
+
+脚本先创建临时 profile，在隔离目录里强制使用文件凭据，并运行官方
+`codex login`；只有登录成功后才发布 profile。它不会复制默认/全局 `auth.json`、
+ChatGPT 桌面应用的认证状态或其他 profile 的凭据。注册脚本会拒绝第 5 个
+profile；运行时也只接受前 4 个有效 profile，其余有效目录会被报告并忽略。
+
+每个全局调度 tick，主机都会重新协调注册表。它会读取 `profile.json`，但对
+`auth.json` 和 `config.toml` 只读文件元数据；不会解析、复制或记录凭据内容。
+新 profile 会自动加入请求列表。元数据、凭据或配置指纹变化时，只会重建该 profile
+的 app-server，并安排一次新的串行读取。因此，已注册隔离 `CODEX_HOME` 内的变化可以
+自动检测；不相关的全局登录切换绝不会被静默复制到显式列表。没有任何有效显式
+profile 目录（账号注册表为空）时，保留旧的默认 `CODEX_HOME` 作为单账号读取；
+如果显式 profile 已存在但无效，则安全失败并报告，不会静默回退到全局凭据。
+
+显式安全标签优先。如果不填，主机会保存并发送 `account/read` 返回的完整邮箱，
+例如 `user@example.com`。认证令牌、Cookie 和 auth 文件内容绝不会被标准化为显示身份，
+也不会发送到设备。每个 `accounts[]` 条目会携带稳定 slug、显示身份、状态、采集时间、
+套餐标签、主限额与 extras。失败账号可以保留
+最后一份正常用量并标记为 `stale`，其他健康账号继续刷新。
+
+固件会在两个页面标题下显示该账号身份。多账号会增加 `WORK | 2/3` 这样的位置；
+单账号只显示标签，并关闭列表切换。GPIO18/板载 Key3 短按选下一个，长按至少
+700 ms 选上一个。板载 Key2 也会拉低 `CHIP_PU` 并复位芯片，不能当作 GPIO0 输入键。
+默认关闭的 `CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0` 仅供独立外接按键直接在 GPIO0
+与地之间拉低使用。
 
 ## 🔀 传输模式
 
@@ -298,7 +345,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start-host.ps1 `
 
 `-PlanLabel` 优先；自动启动脚本同样接受该参数。覆盖值最多 20 个 ASCII
 字符，开头和结尾必须是字母或数字，并会转为大写，通过 `/api/device` 的
-`planLabel` 字段送到设备。
+`planLabel` 字段送到设备。对于显式 profile，`add-account.ps1 -PlanLabel` 会存入安全的
+profile 元数据，并只对该账号优先于主机级默认值。
 
 ## 🗺️ 后续优先级
 
