@@ -4,6 +4,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { AppServerClient } from "./app-server-client.mjs";
+import {
+  defaultAccountsDirectory,
+  defaultCodexHome,
+  discoverAccountProfiles,
+} from "./account-registry.mjs";
 import { BleHelperSupervisor } from "./ble-helper-supervisor.mjs";
 import { toDevicePayload } from "./device-payload.mjs";
 import { buildDeviceJsonResponse } from "./device-response.mjs";
@@ -15,6 +20,7 @@ import {
   MDNS_SERVICE_TYPE,
   startMdnsAdvertiser,
 } from "./mdns-advertiser.mjs";
+import { MultiAccountMeter } from "./multi-account-meter.mjs";
 import { readUsage } from "./read-usage.mjs";
 import { normalizePlanLabelOverride } from "./plan-label.mjs";
 import {
@@ -84,6 +90,10 @@ validatePollInterval(pollIntervalMs);
 const state = {
   status: "starting",
   snapshot: null,
+  accounts: [],
+  explicitProfiles: false,
+  ignoredProfileIds: [],
+  invalidProfileIds: [],
   lastError: null,
   lastPollAt: null,
   nextPollAt: null,
@@ -121,7 +131,23 @@ function transportDiagnostics() {
 const stateDirectory = defaultStateDirectory();
 const daemonLock = await acquireSingleInstanceLock({ stateDirectory });
 const identity = await loadOrCreateHostIdentity({ stateDirectory });
-const client = new AppServerClient({ command: await resolveCodexCommand() });
+const codexCommand = await resolveCodexCommand();
+const accountsDirectory = defaultAccountsDirectory({ stateDirectory });
+const accountMeter = new MultiAccountMeter({
+  discoverProfiles: () => discoverAccountProfiles({
+    accountsDirectory,
+    fallbackCodexHome: defaultCodexHome(),
+  }),
+  createClient: (profile) => new AppServerClient({
+    command: codexCommand,
+    env: profile.inheritEnvironment ? {} : { CODEX_HOME: profile.codexHome },
+    unsetEnv: profile.inheritEnvironment
+      ? []
+      : ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"],
+  }),
+  readUsage,
+  pollIntervalMs,
+});
 
 function serviceState() {
   return {
@@ -132,13 +158,24 @@ function serviceState() {
     consecutiveFailures: state.consecutiveFailures,
     lastPollDelayMs: state.lastPollDelayMs,
     lastError: state.lastError,
+    accountCount: state.accounts.length,
+    explicitProfiles: state.explicitProfiles,
+    ignoredProfileIds: state.ignoredProfileIds,
+    invalidProfileIds: state.invalidProfileIds,
     transports: transportDiagnostics(),
   };
 }
 
 function devicePayload() {
-  return toDevicePayload(state.snapshot, serviceState(), Date.now(), {
+  const compatibleAccount = state.accounts.find(
+    (account) => account.usage === state.snapshot,
+  );
+  return toDevicePayload(state.snapshot, {
+    ...serviceState(),
+    status: compatibleAccount?.status ?? state.status,
+  }, Date.now(), {
     planLabel: planLabelOverride,
+    accounts: state.accounts,
   });
 }
 
@@ -146,15 +183,23 @@ async function poll() {
   if (pollPromise) return pollPromise;
 
   pollPromise = (async () => {
-    let succeeded = false;
     state.status = state.snapshot ? "refreshing" : "starting";
     state.lastPollAt = new Date().toISOString();
     try {
-      state.snapshot = await readUsage(client);
-      state.status = "ok";
-      state.lastError = null;
-      state.consecutiveFailures = 0;
-      succeeded = true;
+      const meterState = await accountMeter.poll();
+      state.snapshot = meterState.snapshot;
+      state.accounts = meterState.accounts;
+      state.explicitProfiles = meterState.explicitProfiles;
+      state.ignoredProfileIds = meterState.ignoredProfileIds;
+      state.invalidProfileIds = meterState.invalidProfileIds;
+      state.status = meterState.status;
+      const failedAccount = meterState.accounts.find((account) => account.lastError);
+      state.lastError = failedAccount
+        ? `${failedAccount.id}: ${failedAccount.lastError}`
+        : null;
+      state.consecutiveFailures = state.status === "error"
+        ? state.consecutiveFailures + 1
+        : 0;
     } catch (error) {
       state.status = state.snapshot ? "stale" : "error";
       state.lastError = error.message;
@@ -162,7 +207,9 @@ async function poll() {
     } finally {
       const schedule = nextPollSchedule({
         baseIntervalMs: pollIntervalMs,
-        succeeded,
+        // Account failures have independent backoff. Keep the global discovery
+        // and round-robin scheduler running at the configured total cadence.
+        succeeded: true,
         consecutiveFailures: state.consecutiveFailures,
       });
       state.lastPollDelayMs = schedule.delayMs;
@@ -311,8 +358,25 @@ const server = http.createServer(async (request, response) => {
       });
       return;
     }
-    const statusCode = state.snapshot ? 200 : 503;
-    const payload = devicePayload();
+    // A discovered account list remains useful even when every account is
+    // awaiting authentication or has no renderable quota yet. New firmware can
+    // show those identities/states; legacy firmware safely rejects no-data v1.
+    const statusCode = state.snapshot || state.accounts.length > 0 ? 200 : 503;
+    let payload;
+    try {
+      payload = devicePayload();
+    } catch (error) {
+      const value = { v: 1, status: "error", error: error.message };
+      if (isTrustedLocalRequest) {
+        sendJson(response, 503, value);
+      } else {
+        sendDeviceJson(response, 503, value, {
+          nonce,
+          remote: !isLoopback,
+        });
+      }
+      return;
+    }
     if (isTrustedLocalRequest) {
       sendJson(response, statusCode, payload);
     } else {
@@ -347,6 +411,7 @@ const server = http.createServer(async (request, response) => {
     sendJson(response, state.snapshot ? 200 : 503, {
       service: serviceState(),
       usage: state.snapshot,
+      accounts: state.accounts,
     });
     return;
   }
@@ -367,7 +432,12 @@ const server = http.createServer(async (request, response) => {
       devicePath: "/api/device",
       auth: "hmac-sha256",
       mdnsService: MDNS_SERVICE_TYPE,
-      planLabel: devicePayload().planLabel,
+      planLabel: toDevicePayload(
+        state.snapshot,
+        serviceState(),
+        Date.now(),
+        { planLabel: planLabelOverride },
+      ).planLabel,
     });
     return;
   }
@@ -395,7 +465,7 @@ async function shutdown() {
   if (bleSupervisor) await bleSupervisor.stop();
   if (mdnsAdvertiser) await mdnsAdvertiser.stop();
   await new Promise((resolve) => server.close(resolve));
-  await client.stop();
+  await accountMeter.stop();
   await daemonLock.release();
 }
 
@@ -416,7 +486,6 @@ await new Promise((resolve, reject) => {
 
 // Acquire the local port before touching the Codex runtime. A duplicate
 // launcher now fails with EADDRINUSE without performing an extra usage read.
-await client.start();
 await poll();
 
 wifiTransportState.state = transport.wifi ? "listening" : "disabled";

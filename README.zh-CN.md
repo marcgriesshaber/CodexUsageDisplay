@@ -266,6 +266,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start-host.ps1
 - 完整数据：`http://127.0.0.1:8787/api/usage`
 - ESP32 数据：`http://127.0.0.1:8787/api/device`
 
+注册多个账号后，仪表盘会显示当前账号身份（默认完整邮箱或显式 `-Label`）、profile ID 和 `n/N`
+位置；可用“上一个/下一个”按钮切换。页面刷新时会按稳定 profile ID 保持
+选择，只有账号被删除时才回退到列表首项。
+
 确认正常后按 `Ctrl+C` 停止，再改为局域网监听：
 
 ```powershell
@@ -274,6 +278,42 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start-host.ps1 -Bind 0.0.0.0
 
 Windows 防火墙首次提示时，只允许“专用网络”。不要在公网或不受信任网络
 暴露 8787 端口。
+
+### 👥 添加隔离账号
+
+主机最多可轮询 4 个显式注册的账号。每个账号必须使用独立
+`CODEX_HOME`，不会复制当前全局 Codex 登录态，也不会让多个账号 worker
+共用同一份 `auth.json`：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\add-account.ps1 `
+  -Name personal -Label "PERSONAL" -PlanLabel "PRO 20X"
+```
+
+`-Name` 是必填的 1–32 字符稳定 ASCII 本地注册 slug，不能是邮箱。可选 `-Label` 是 1–32 字符的
+可打印 ASCII 安全别名（与设备内置字体一致），用于覆盖显示身份；不填时，
+主机默认使用 `account/read` 返回的完整邮箱，例如 `user@example.com`。可选
+`-PlanLabel` 只覆盖该账号的套餐标签。profile 默认保存在
+`%LOCALAPPDATA%\CodexUsageMeter\accounts\<Name>\`，其中 `profile.json` 只放元数据，
+凭据位于隔离的 `codex-home\` 中。
+
+注册流程会在该新账号目录下运行官方 `codex login`；请用目标账号完成登录。
+脚本**不会**复制全局 `CODEX_HOME`、ChatGPT 桌面应用的认证文件或其他账号的
+凭据。使用新的 `-Name` 重复执行即可添加账号。如果不希望设备默认显示完整邮箱，
+可使用 `PERSONAL`、`WORK`、`TEAM` 等安全短别名覆盖。认证令牌、Cookie 和 auth 文件内容
+绝不会作为标签或发送到设备。账号注册目录中
+完全没有显式 profile 目录时，主机为向后兼容仍会把普通默认 `CODEX_HOME` 作为单账号读取；
+如果显式 profile 已存在但无效，则会安全失败并在诊断中报告，不会静默使用全局凭据。
+
+服务会监视账号注册表与各自隔离的账号目录。完成新注册，或之后在某个
+账号目录里切换登录时，服务会加载变化，但不会把凭据合并到服务自身状态。
+daemon 为每个账号保留一个 app-server，所有账号在同一个全局请求节拍下串行
+轮询，并按账号分别退避。首次出现或发生变化的 profile 会串行预热；稳态下每个
+全局调度 tick 最多按 round-robin 轮询一个到期账号。因此添加账号不会产生 4 个同时
+请求，稳态总轮询速率仍不超过每个 tick 一个账号；代价是 N 个账号时，每个账号约
+每 N 个 tick 才刷新一次。只有启动、注册或凭据变化会增加一次有上限的串行预热。
+OpenAI 并未公布可保证不触发限流或风控的多账号
+轮询频率；请仅添加自己有权使用的账号，并选择保守的轮询间隔。
 
 ### 📡 选择 Wi-Fi、BLE 或双链路
 
@@ -353,7 +393,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start-host.ps1 `
 
 标签最多 20 个 ASCII 字符，开头和结尾必须是字母或数字，中间允许字母、
 数字、空格、`+`、`_`、`-`；发送前统一转为大写。未来只有在 app-server
-明确返回可靠 entitlement 字段时，才应增加自动识别。
+明确返回可靠 entitlement 字段时，才应增加自动识别。多账号模式下，
+传给 `add-account.ps1` 的 `-PlanLabel` 只属于对应账号，并优先于主机级默认值。
 
 ### 🔐 主机身份与传输安全
 
@@ -473,6 +514,17 @@ powershell -ExecutionPolicy Bypass -File .\scripts\configure-firmware.ps1 `
 报告的电池百分比。闪电符号表示正在充电；
 没有接电池但 USB 供电正常时显示 `USB`；读数不可用，或超过六个采样周期
 没有有效样本时显示 `--%`，不会把通信错误误报为 0%。
+
+两个页面都会在标题下显示账号身份：默认为 `account/read` 返回的完整邮箱，
+或显式设置的安全 `-Label` 覆盖值。有多个账号时，
+还会显示 `WORK  |  2/3` 这样的当前位置。短按 GPIO18/板载 Key3 切换到下一个
+账号，长按则切换到上一个。只有一个账号时不显示位置，两种按键动作都会
+忽略。
+
+不要把板载 Key2 当作“上一个账号”键。该键在这块参考板上会机械联动同时拉低
+GPIO0 和 `CHIP_PU`，因此按下会复位 ESP32-S3，也可能进入下载流程。可选的
+`CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0` 默认关闭，仅供独立外接按键直接在
+GPIO0 与地之间拉低使用；未开启该选项时，固件绝不会把 GPIO0 初始化为运行时按键。
 
 默认 60 秒无触摸且未检测到运动后，亮度从 65% 降到 30%。QMI8658 同时使用
 三轴加速度、自适应重力基线和默认 80 mg 阈值。移动已降亮度的设备会恢复
@@ -687,22 +739,47 @@ ESP32 使用 mDNS 找到主机后，以 nonce/HMAC 认证读取
   "plan": "pro",
   "planLabel": "PRO 20X",
   "preferred": {
-    "id": "codex",
-    "name": null,
     "primary": {
       "used": 31,
       "remaining": 69,
       "windowMins": 10080,
-      "resetsAt": 1785813196,
       "resetsIn": 529996
-    },
-    "secondary": null
+    }
   },
-  "extras": []
+  "extras": [],
+  "accounts": [
+    {
+      "id": "personal",
+      "label": "user@example.com",
+      "status": "ok",
+      "capturedAt": 1785283200,
+      "planLabel": "PRO 20X",
+      "preferred": {
+        "primary": {
+          "remaining": 69,
+          "windowMins": 10080,
+          "resetsIn": 529996
+        }
+      },
+      "extras": []
+    },
+    {
+      "id": "work",
+      "label": "WORK",
+      "status": "ok",
+      "capturedAt": 1785283140,
+      "planLabel": "PLUS",
+      "preferred": null,
+      "extras": []
+    }
+  ]
 }
 ```
 
-主机计算 `resetsIn`，因此 ESP32 不需要 NTP 也能显示重置倒计时。
+顶层额度字段为兼容性保留，优先镜像第一个健康且有可显示缓存用量的账号；当前固件
+会读取最多 4 个的完整 `accounts` 数组。顶层 `capturedAt` 使用最新的安全轮询/账号代次，
+因此任意账号更新和注册表删除都能单调推进传输。主机计算 `resetsIn`，因此 ESP32
+不需要 NTP 也能显示重置倒计时。
 ESP32 默认每 5 秒读取一次局域网缓存，而 Windows 主机默认每 60 秒向本地
 Codex 运行时获取一次新额度；两者互不冲突。界面不显示逐秒主机倒计时，
 避免无意义的每秒 AMOLED 重绘。
@@ -719,16 +796,17 @@ ACK。广播本身不携带额度。BLE v1 的 UUID、分片和认证约定见
 
 ## ⏱️ 轮询频率与限流风险
 
-这里有三层互不相同的频率：只有主机的 app-server poll 会触及本机 Codex
-运行时。主机启动时立即读取一次；成功后下一次读取为配置间隔（默认 60 秒、
-允许 60 秒至 24 小时）再加 0–5 秒随机抖动。默认配置下，连续失败会按
-2 / 4 / 8 / 15 分钟退避；达到 15 分钟后不再继续放大。ESP32 的 5 秒 Wi-Fi
-pull 与 BLE helper 的 2 秒检查都只读取这份本地缓存，不会追加 OpenAI 请求。
+这里有三层互不相同的频率：只有主机 app-server scheduler 会触及本机 Codex 运行时。
+首次、新增或发生变化的 profile 会串行读取。稳态下，默认 60 秒的配置间隔是一个全局
+tick，每个 tick 最多按 round-robin 轮询一个到期账号。默认下，某个账号连续失败会
+独立按 2 / 4 / 8 / 15 分钟退避，所以一个失效登录不会产生并行重试，也不会阻塞健康
+账号。ESP32 的 5 秒 Wi-Fi pull 与 BLE helper 的 2 秒检查都只读本地列表缓存，
+不会追加 OpenAI 请求。
 
 `account/rateLimits/read` 是 OpenAI 文档化的本机 app-server RPC，不是面向
 ChatGPT 用户公开的独立 REST 配额接口。当前 app-server 实现会并行获取主要
 usage 和详细 reset-credit 信息，因此一次本机 RPC 也不应简单理解为恰好一次
-后端 HTTP 请求；OpenAI 没有公布周期轮询的安全频率或免限流保证。OpenAI
+后端 HTTP 请求；OpenAI 没有公布周期或多账号轮询的安全频率，也没有免限流或其他风控保证。OpenAI
 的 Pro 使用说明还提醒，滥用性地自动或程序化提取数据可能
 触发防滥用保护；本项目的个人额度展示并没有获得官方例外或安全承诺。
 Clawdmeter 也以 60 秒为名义周期，但审计到的 Windows 实现会
@@ -737,8 +815,8 @@ Clawdmeter 也以 60 秒为名义周期，但审计到的 Windows 实现会
 Clawdmeter 的 [PR #29 讨论](https://github.com/HermannBjorgvin/Clawdmeter/pull/29#issuecomment-4529772728)
 对另一种 API 查询方案有公开限流记录，随后定位到失败后的
 [5 秒重试会放大问题](https://github.com/HermannBjorgvin/Clawdmeter/pull/29#issuecomment-4529796805)；
-但没有公开封号证据。这也不能直接推导 OpenAI RPC 的阈值，两者都不
-构成官方安全频率保证。
+但没有公开封号证据。这也不能得出 OpenAI RPC 或多账号的安全阈值，两者都不
+构成官方安全保证。
 
 固件把界面使用的数据模型与 Wi‑Fi/HTTP、BLE GATT 实现分开。后续 USB
 CDC 只需提供同一组 snapshot/link 回调，不需要重写 UI。设计取舍见

@@ -49,6 +49,8 @@ test("machine-local identity files remain ignored", async () => {
   const ignore = await read(".gitignore");
 
   assert.match(ignore, /^host\.json$/mu);
+  assert.match(ignore, /^auth\.json$/mu);
+  assert.match(ignore, /^accounts\/$/mu);
   assert.match(ignore, /^\.env$/mu);
   assert.match(ignore, /^firmware\/sdkconfig$/mu);
   assert.match(ignore, /^firmware\/build\/$/mu);

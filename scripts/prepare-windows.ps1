@@ -8,6 +8,15 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $runtimeDir = Join-Path $projectRoot ".runtime"
 $destination = Join-Path $runtimeDir "codex.exe"
 
+# PowerShell 7 prepends its own modules to PSModulePath. A Windows PowerShell
+# child launched from that environment can otherwise discover the incompatible
+# PowerShell 7 Security module before its in-box module and fail before startup.
+$securityModule = Join-Path $PSHOME "Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1"
+if (-not (Test-Path -LiteralPath $securityModule -PathType Leaf)) {
+    throw "Could not locate the PowerShell Security module used to verify the Codex runtime."
+}
+Import-Module -Name $securityModule -ErrorAction Stop
+
 function Test-OpenAIRuntime([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         return $false

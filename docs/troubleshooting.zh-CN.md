@@ -72,16 +72,59 @@ Get-Content "$env:LOCALAPPDATA\CodexUsageMeter\host.log" -Tail 100
 
 | 行为 | 默认间隔 | 是否访问 Codex 运行时 |
 | --- | ---: | --- |
-| 主机成功后的额度读取 | 60 秒，再增加 0–5 秒随机抖动 | 是 |
+| 主机全局调度 tick；最多读取一个到期账号 | 60 秒，再增加 0–5 秒随机抖动 | 是 |
 | ESP32 读取 `/api/device` 的 Wi‑Fi 缓存 | 5 秒 | 否，只读主机缓存 |
 | BLE helper 检查 `/api/device` | 2 秒 | 否，只读主机缓存 |
 | AXP2101 电量采样 | 5 秒 | 否，仅访问板载 I²C |
 
-Wi‑Fi 间隔可在 2–60 秒内配置，但不会改变主机的额度读取频率。BLE 只推送快照
+N 个健康账号时，每个账号通常约每 N 个主机 tick 刷新一次；启动和新变化的 profile
+会串行预热。Wi‑Fi 间隔可在 2–60 秒内配置，但不会改变主机的额度读取频率。BLE 只推送快照
 代次发生变化的数据，因此倒计时或快速本地检查不会产生额外 OpenAI/Codex 请求。
 
 主机允许的查询间隔为 60 秒到 24 小时。不要把进程重启当成“立即刷新”按钮，因为
 每次新启动都会立刻读取一次。
+
+## 👥 账号注册与设备切换
+
+每个附加账号都应通过独立登录注册：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\add-account.ps1 `
+  -Name work -Label "WORK" -PlanLabel "PRO 20X"
+```
+
+账号缺失时，不要通过复制 `%USERPROFILE%\.codex\auth.json` 或其他 profile 的认证
+文件来“修复”。每个 profile 都有独立 `CODEX_HOME`；meter 只读取文件元数据来检测
+凭据/配置变化，不会解析、复制或记录凭据。显式账号列表最多 4 个；超出的有效
+profile 目录会被忽略，不会只发送半截数据。
+
+如果账号缺失或已过期，检查仅限 loopback 的响应：
+
+```powershell
+curl.exe http://127.0.0.1:8787/api/usage
+curl.exe http://127.0.0.1:8787/api/device
+```
+
+先在 `accounts` 中确认预期的稳定 ID 与显示标签，再检查该账号的 `status`、
+`lastError`、`lastPollAt`、`nextPollAt` 和失败次数。登录失效或变化时，只会
+重建对应账号的 app-server，并把它最后一份正常快照保留为 stale；其他账号继续
+工作。连续失败会按该账号自身的正常退避等待，不要反复重启整个 daemon 绕过退避。
+无效 profile 目录或第 5 个 profile 会出现在主机诊断中，不会发送到设备。
+
+如果所有注册账号都在等待认证或暂时没有额度，新固件仍会收到各自的 ID、标签与状态，
+可以显示账号列表而不会套用其他账号的数字。旧版单账号固件无法理解无数据账号列表，
+因此会继续保留最后一份正常快照。
+
+设备默认显示 `account/read` 返回的完整邮箱；显式设置安全 `-Label` 时，屏幕用该别名
+覆盖邮箱。认证令牌、Cookie 和 auth 文件内容绝不会显示或发送。当有两个或以上
+账号时，短按 GPIO18/板载 Key3 切换到下一个，长按则切换到上一个。列表两端
+都会循环；收到新列表后，固件通过稳定账号 ID 保留选中项。只有一个账号时，两种
+动作都会被刻意忽略。
+
+板载 Key2 不能作为 GPIO0 选择键：它会同时拉低 GPIO0 与 `CHIP_PU`，导致
+ESP32-S3 复位，也可能进入下载流程。除非使用一个独立外接按键直接在 GPIO0 与地之间
+拉低，否则应保持 `CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0` 关闭。固件默认不会把 GPIO0
+初始化为运行时输入。
 
 ## 🧵 重复实例或端口被占用
 
@@ -330,11 +373,12 @@ monitor 首先应出现 `AXP2101 detected; sampling every 5 seconds`，状态变
 - `firmware/sdkconfig`、`firmware/sdkconfig.local` 或 `firmware/sdkconfig.old`
 - 显示临时设置热点密码的设备截图
 
-这些内容可能包含 HMAC pairing token、Wi‑Fi 凭据或其他设备配置。
-`/api/usage` 不包含邮箱原文，但会泄露套餐和额度，应按隐私数据处理；
-`/api/transports` 可能包含 BLE 地址，日志也可能带有本机用户名、路径、IP、SSID 或错误
+这些内容可能包含 HMAC pairing token、Wi-Fi 凭据或其他设备配置。
+没有显式 `-Label` 覆盖时，`/api/usage` 和 `/api/device` 可能包含完整账号邮箱，
+并会泄露套餐与额度，两者都应按隐私数据处理。这两个接口不应包含认证令牌、Cookie
+或 auth 文件内容。`/api/transports` 可能包含 BLE 地址，日志也可能带有本机用户名、路径、IP、SSID 或错误
 上下文。
 
-公开 issue 首选只附 `/healthz`。确实需要更多信息时，先把用户名、本地路径、host ID、
+公开 issue 首选只附 `/healthz`。确实需要更多信息时，先把账号邮箱、用户名、本地路径、host ID、
 pairing token、Wi‑Fi 名称和密码、IP、BLE 地址、额度数值及设置热点密码替换成明确占位符；
 与问题时序相关的时间戳和状态名可以保留。

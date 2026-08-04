@@ -91,3 +91,19 @@ endif()
 
 add_test(NAME activity_policy COMMAND activity_policy_test)
 add_test(NAME motion_policy COMMAND motion_policy_test)
+
+add_executable(
+    account_selection_test
+    account_selection_test.c
+    ../main/meter_account_selection.c
+)
+target_include_directories(account_selection_test PRIVATE ../main stubs)
+target_compile_features(account_selection_test PRIVATE c_std_11)
+
+if(MSVC)
+    target_compile_options(account_selection_test PRIVATE /W4 /WX)
+else()
+    target_compile_options(account_selection_test PRIVATE -Wall -Wextra -Werror)
+endif()
+
+add_test(NAME account_selection COMMAND account_selection_test)

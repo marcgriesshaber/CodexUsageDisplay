@@ -2,24 +2,26 @@
 
 **English** | [简体中文](transport.zh-CN.md)
 
-The host reads quota data only from the local Codex app-server and stores a
-minimized snapshot in a local cache. Wi-Fi and BLE deliver the same snapshot
-generation to the device; neither transport queries OpenAI independently:
+The host reads quota data only from local Codex app-server processes and stores
+a minimized account-list snapshot in a local cache. Up to four isolated account
+profiles feed that list. Wi-Fi and BLE deliver the same complete generation to
+the device; neither transport queries OpenAI independently:
 
 ```text
-Codex app-server ── 60 s default poll ── Windows local cache
-                                      │
-                    ┌─────────────────┴─────────────────┐
-                    │                                   │
-             Wi-Fi HTTP pull                    BLE GATT push
-             mDNS + HMAC v2              Bleak central/client
-                    │                                   │
-                    └──────── transport manager ────────┘
-                                      │
-                               usage_snapshot_t
-                                      │
-                                      ▼
-                                      UI
+isolated CODEX_HOME ─┐
+isolated CODEX_HOME ─┤── serial global scheduler ── Windows account-list cache
+isolated CODEX_HOME ─┤                                      │
+isolated CODEX_HOME ─┘                     ┌─────────────┴─────────────┐
+                                          │                           │
+                                   Wi-Fi HTTP pull                BLE GATT push
+                                   mDNS + HMAC v2          Bleak central/client
+                                          │                           │
+                                          └──── transport manager ────┘
+                                                       │
+                                                usage_snapshot_t
+                                                       │
+                                                       ▼
+                                                       UI
 ```
 
 The firmware transport manager accepts only complete, authenticated snapshots
@@ -29,26 +31,26 @@ the UI does not switch needlessly between Wi-Fi and BLE. The overall connection
 remains `LIVE` while either source is live. If both sources fail, the device
 retains the last snapshot and displays `STALE`.
 
-The host reads once immediately after startup. Following a successful read, the
-next one is scheduled after the configured interval—60 seconds by default, with
-an allowed range from 60 seconds to 24 hours—plus 0–5 seconds of random jitter.
-With the default configuration, consecutive failures wait 2, 4, 8, then 15
-minutes; the delay does not grow beyond 15 minutes. With a custom interval,
-backoff still grows by multiples and is capped at the larger of the configured
-interval and 15 minutes. Failure backoff has no additional jitter and does not
-parse `Retry-After`; every app-server read failure follows the same policy. The
-ESP32 polls the host cache over Wi-Fi every 5 seconds by default, while the BLE
-helper checks the loopback cache every 2 seconds. Neither local read increases
-the number of OpenAI requests.
+`-IntervalMs` controls one global scheduling tick—60 seconds by default, with an
+allowed range from 60 seconds to 24 hours—plus 0–5 seconds of random jitter.
+Initial, newly added, or changed profiles are warmed serially. In steady state,
+one tick polls at most one due account in round-robin order, never every account
+in parallel. A successful account becomes eligible again after at least the
+configured interval. Consecutive failures for that account wait 2, 4, 8, then
+15 minutes under the default configuration, independently of healthy accounts.
+The ESP32 polls the host cache over Wi-Fi every 5 seconds by default, while the
+BLE helper checks the loopback cache every 2 seconds. Neither local read
+increases the number of OpenAI requests.
 
 `account/rateLimits/read` is a documented local Codex app-server RPC, not a
 standalone public REST quota endpoint for ChatGPT users. The current official
 app-server implementation fetches primary usage and detailed reset-credit data
 in parallel, so one local RPC may correspond to more than one backend GET.
-OpenAI publishes neither a safe cadence for periodic polling nor a guarantee
-against rate limiting; this project therefore cannot promise that a `429` will
-never occur. A hard minimum interval, single-flight execution, and failure
-backoff limit request amplification. OpenAI's Pro usage guidance also warns that
+OpenAI publishes neither a safe cadence for periodic or multi-account polling
+nor a guarantee against rate limiting or abuse safeguards; this project therefore
+cannot promise that a `429`, automated restriction, or other control will never
+occur. A hard minimum interval, serial execution, and per-account failure backoff
+limit request amplification. OpenAI's Pro usage guidance also warns that
 abusive automated or programmatic data extraction may trigger abuse controls;
 this personal quota display has no official exception. The 60-second default,
 60-second hard floor, success jitter, single-flight behavior, and backoff are an
@@ -65,12 +67,69 @@ neither behavior. A
 records public rate limiting with another API query approach and later identifies
 [5-second retries as an amplifier](https://github.com/HermannBjorgvin/Clawdmeter/pull/29#issuecomment-4529796805).
 No public report of an account ban caused by polling was found, but that absence
-does not establish the threshold for the OpenAI RPC.
+does not establish a safe threshold for this RPC or for multiple accounts.
 
 This document describes the BLE v1 byte protocol and runtime behavior in the
 current code. Discovery, mutual proof of key possession, fragmentation, parsing,
 and acknowledgement have been verified end to end on Windows with a Waveshare
 ESP32-S3-Touch-AMOLED-2.16.
+
+## 👥 Isolated account registry
+
+Create each explicit profile through the registration script:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\add-account.ps1 `
+  -Name work -Label "WORK" -PlanLabel "PRO 20X"
+```
+
+`-Name` is required, must be a 1–32-character non-email ASCII slug, and becomes
+the stable account ID. `-Label` is optional, accepts 1–32 printable ASCII
+characters supported by the device font, and is a privacy-safe display override.
+Without it, the identity sent to the device is the complete email returned by
+`account/read`, for example `user@example.com`. `-PlanLabel` is an optional
+per-account plan override. The default layout is:
+
+```text
+%LOCALAPPDATA%\CodexUsageMeter\accounts\<Name>\
+├── profile.json       display label and optional plan label only
+└── codex-home\       isolated CODEX_HOME and file credential store
+```
+
+The script builds a temporary profile, forces file-backed credentials in that
+isolated home, and runs the official `codex login`. It publishes the profile only
+after login succeeds. It never copies the default/global `auth.json`, the ChatGPT
+desktop application's authentication state, or another profile's credentials.
+The registration script rejects a fifth profile. At runtime, only the first four
+valid profiles are accepted; additional valid directories are reported and
+ignored.
+
+On every global scheduling tick, the host reconciles the registry. It reads
+`profile.json` but only stats `auth.json` and `config.toml`; credential contents
+are not parsed, copied, or logged. A new profile joins the request list
+automatically. A metadata, credential, or configuration fingerprint change
+restarts only that profile's app-server and schedules a fresh serial read. This
+means changes inside a registered isolated `CODEX_HOME` are detected, while a
+switch in the unrelated global login is never silently copied into the explicit
+list. Only an empty account registry uses the legacy default `CODEX_HOME` as one
+account. A present but invalid explicit profile fails closed and is reported
+instead of silently falling back to global credentials.
+
+An explicit privacy-safe label takes precedence. Without one, the host stores and
+sends the complete email returned by `account/read`, such as `user@example.com`.
+Authentication tokens, cookies, and auth-file contents are never normalized as
+display identity or sent to the device. The stable slug, display identity, status,
+captured time, plan label, preferred limit, and extras are carried in each
+`accounts[]` entry. A failed account may remain `stale` with its last good usage
+while healthy accounts continue to refresh.
+
+Firmware shows that account identity below both page titles. Multiple accounts add a
+position such as `WORK | 2/3`; one account shows only the label and disables list
+switching. GPIO18/the onboard Key3 selects next on a short press and previous on
+a long press of at least 700 ms. The onboard Key2 cannot serve as a GPIO0 input
+because it also pulls `CHIP_PU` low and resets the chip. The default-disabled
+`CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0` option is only for a separate
+external button wired directly from GPIO0 to ground.
 
 ## 🔀 Transport modes
 
@@ -355,7 +414,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start-host.ps1 `
 `-PlanLabel` takes precedence, and the autostart script accepts the same option.
 The override is uppercased, limited to 20 ASCII characters, must begin and end
 with a letter or digit, and is sent to the device in the `/api/device`
-`planLabel` field.
+`planLabel` field. For an explicit profile, `add-account.ps1 -PlanLabel` is
+stored in safe profile metadata and takes precedence over this host-wide
+fallback only for that account.
 
 ## 🗺️ Roadmap priorities
 

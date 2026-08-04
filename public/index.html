@@ -16,6 +16,19 @@
         <span id="status" class="status">连接中</span>
       </header>
 
+      <section class="account-switcher" aria-label="账号切换">
+        <button id="account-prev" type="button" aria-label="上一个账号">←</button>
+        <div id="account-identity" class="account-identity">
+          <strong id="account-label">当前账号</strong>
+          <span>
+            <code id="account-id">--</code>
+            <b id="account-position" hidden></b>
+          </span>
+        </div>
+        <button id="account-next" type="button" aria-label="下一个账号">→</button>
+      </section>
+      <p id="account-message" class="account-message" role="status" hidden></p>
+
       <section class="hero">
         <div class="ring" id="ring">
           <div class="ring-inner">

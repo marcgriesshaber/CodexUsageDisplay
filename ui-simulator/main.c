@@ -82,6 +82,16 @@ static simulator_state_t healthy_state(void)
     snprintf(state.usage.plan, sizeof(state.usage.plan), "Pro");
     snprintf(state.usage.extra_name, sizeof(state.usage.extra_name),
              "GPT-5.3 Codex Spark");
+    state.usage.account_count = 2;
+    state.usage.selected_account = 0;
+    snprintf(state.usage.accounts[0].id,
+             sizeof(state.usage.accounts[0].id), "personal");
+    snprintf(state.usage.accounts[0].label,
+             sizeof(state.usage.accounts[0].label), "personal.owner@example.com");
+    snprintf(state.usage.accounts[1].id,
+             sizeof(state.usage.accounts[1].id), "work");
+    snprintf(state.usage.accounts[1].label,
+             sizeof(state.usage.accounts[1].label), "work.account@example.org");
 
     state.battery.valid = true;
     state.battery.battery_present = true;

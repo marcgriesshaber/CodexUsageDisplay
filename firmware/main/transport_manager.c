@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -15,11 +16,12 @@
 
 /*
  * These objects are created before NimBLE reserves controller memory. The
- * callbacks only copy small snapshots into the app model, so a short queue
- * and stack preserve ordering without starving BLE's internal-RAM pool.
+ * callbacks copy bounded snapshots into the app model. Multi-account snapshots
+ * are roughly 1 KiB, so keep both the queue storage and the dispatch receive
+ * buffer in PSRAM instead of permanently inflating the task's internal stack.
  */
 #define MANAGER_EVENT_QUEUE_LENGTH 4
-#define MANAGER_EVENT_TASK_STACK 2560
+#define MANAGER_EVENT_TASK_STACK 3072
 #define MANAGER_EVENT_TASK_PRIORITY 6
 
 static const char *TAG = "meter_transport";
@@ -50,6 +52,9 @@ static const source_context_t s_wifi_context = {.source = METER_SOURCE_WIFI};
 static const source_context_t s_ble_context = {.source = METER_SOURCE_BLE};
 static SemaphoreHandle_t s_lock;
 static QueueHandle_t s_event_queue;
+static StaticQueue_t s_event_queue_control;
+static uint8_t *s_event_queue_storage;
+static manager_event_t *s_dispatch_event;
 static meter_transport_callbacks_t s_callbacks;
 static meter_transport_policy_t s_policy = {
     .source_state = {
@@ -69,22 +74,23 @@ static char s_setup_password[sizeof(((usage_snapshot_t *)0)->setup_psk)];
 static void dispatch_task(void *argument)
 {
     (void)argument;
-    manager_event_t event;
     for (;;) {
-        if (xQueueReceive(s_event_queue, &event, portMAX_DELAY) != pdTRUE) {
+        if (xQueueReceive(s_event_queue, s_dispatch_event, portMAX_DELAY) != pdTRUE) {
             continue;
         }
 
-        switch (event.type) {
+        switch (s_dispatch_event->type) {
         case MANAGER_EVENT_SNAPSHOT:
-            s_callbacks.on_snapshot(&event.data.snapshot, s_callbacks.context);
+            s_callbacks.on_snapshot(&s_dispatch_event->data.snapshot,
+                                    s_callbacks.context);
             break;
         case MANAGER_EVENT_LINK:
-            s_callbacks.on_link(event.data.link, s_callbacks.context);
+            s_callbacks.on_link(s_dispatch_event->data.link, s_callbacks.context);
             break;
         case MANAGER_EVENT_SETUP:
             if (s_callbacks.on_setup) {
-                s_callbacks.on_setup(event.data.setup.ssid, event.data.setup.password,
+                s_callbacks.on_setup(s_dispatch_event->data.setup.ssid,
+                                     s_dispatch_event->data.setup.password,
                                      s_callbacks.context);
             }
             break;
@@ -299,8 +305,40 @@ esp_err_t meter_transport_start(const meter_transport_callbacks_t *callbacks)
     if (!s_lock) {
         return ESP_ERR_NO_MEM;
     }
-    s_event_queue = xQueueCreate(MANAGER_EVENT_QUEUE_LENGTH, sizeof(manager_event_t));
+    const size_t event_queue_bytes =
+        MANAGER_EVENT_QUEUE_LENGTH * sizeof(manager_event_t);
+    /* Multi-account snapshots are intentionally copied through the queue. Put
+     * that bounded data storage in byte-addressable PSRAM so display startup
+     * does not leave NimBLE without a large enough internal-RAM block. Queue
+     * control and the dispatch task remain in internal RAM. */
+    s_event_queue_storage = heap_caps_malloc(
+        event_queue_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_event_queue_storage) {
+        ESP_LOGE(TAG, "Unable to allocate %u-byte event queue in PSRAM",
+                 (unsigned)event_queue_bytes);
+        vSemaphoreDelete(s_lock);
+        s_lock = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+    s_dispatch_event = heap_caps_malloc(sizeof(*s_dispatch_event),
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_dispatch_event) {
+        ESP_LOGE(TAG, "Unable to allocate %u-byte dispatch buffer in PSRAM",
+                 (unsigned)sizeof(*s_dispatch_event));
+        heap_caps_free(s_event_queue_storage);
+        s_event_queue_storage = NULL;
+        vSemaphoreDelete(s_lock);
+        s_lock = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+    s_event_queue = xQueueCreateStatic(
+        MANAGER_EVENT_QUEUE_LENGTH, sizeof(manager_event_t),
+        s_event_queue_storage, &s_event_queue_control);
     if (!s_event_queue) {
+        heap_caps_free(s_dispatch_event);
+        s_dispatch_event = NULL;
+        heap_caps_free(s_event_queue_storage);
+        s_event_queue_storage = NULL;
         vSemaphoreDelete(s_lock);
         s_lock = NULL;
         return ESP_ERR_NO_MEM;
@@ -310,6 +348,10 @@ esp_err_t meter_transport_start(const meter_transport_callbacks_t *callbacks)
                     MANAGER_EVENT_TASK_PRIORITY, NULL) != pdPASS) {
         vQueueDelete(s_event_queue);
         s_event_queue = NULL;
+        heap_caps_free(s_dispatch_event);
+        s_dispatch_event = NULL;
+        heap_caps_free(s_event_queue_storage);
+        s_event_queue_storage = NULL;
         vSemaphoreDelete(s_lock);
         s_lock = NULL;
         return ESP_ERR_NO_MEM;

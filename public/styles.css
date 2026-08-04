@@ -65,6 +65,89 @@ header {
   align-items: flex-start;
 }
 
+.account-switcher {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 38px;
+  gap: 10px;
+  align-items: center;
+  margin-top: 15px;
+  padding: 10px 12px;
+  border: 1px solid rgb(255 255 255 / 7%);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 3%);
+}
+
+.account-switcher button {
+  width: 38px;
+  height: 34px;
+  padding: 0;
+  color: #8de8b9;
+  font: inherit;
+  font-size: 17px;
+  cursor: pointer;
+  border: 1px solid rgb(69 231 146 / 20%);
+  border-radius: 11px;
+  background: rgb(26 156 92 / 10%);
+}
+
+.account-switcher button:hover {
+  background: rgb(26 156 92 / 19%);
+}
+
+.account-switcher button:focus-visible {
+  outline: 2px solid #66ecaa;
+  outline-offset: 2px;
+}
+
+.account-switcher button[hidden] {
+  visibility: hidden;
+}
+
+.account-identity {
+  min-width: 0;
+  text-align: center;
+}
+
+.account-identity span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-identity strong {
+  display: block;
+  color: #e8fff3;
+  font-size: 13px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.account-identity span {
+  margin-top: 3px;
+  color: #68756f;
+  font-size: 10px;
+}
+
+.account-identity code {
+  color: inherit;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+.account-identity b {
+  margin-left: 7px;
+  color: #52dfa0;
+  font-weight: 650;
+}
+
+.account-message {
+  margin: 8px 4px -12px;
+  color: #d99a7b;
+  font-size: 10px;
+  line-height: 1.45;
+  text-align: center;
+}
+
 .eyebrow,
 h1,
 .hero-copy p,
@@ -106,10 +189,20 @@ h1 {
   border-color: rgb(255 128 94 / 25%);
 }
 
+.status.stale {
+  color: #f2c66d;
+  border-color: rgb(242 198 109 / 25%);
+  background: rgb(190 132 30 / 10%);
+}
+
+.status.pending {
+  color: #a7bbb3;
+}
+
 .hero {
   justify-content: flex-start;
   gap: 26px;
-  margin: 27px 0 24px;
+  margin: 20px 0 24px;
 }
 
 .ring {

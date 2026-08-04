@@ -76,18 +76,69 @@ There are separate timers by design:
 
 | Activity | Default | Contacts the Codex runtime? |
 | --- | ---: | --- |
-| Host quota read after success | 60 seconds plus 0–5 seconds of jitter | Yes |
+| Host global scheduling tick; at most one due account | 60 seconds plus 0–5 seconds of jitter | Yes |
 | ESP32 Wi-Fi read of `/api/device` | 5 seconds | No; reads the host cache |
 | BLE helper check of `/api/device` | 2 seconds | No; reads the host cache |
 | AXP2101 battery sample | 5 seconds | No; board-local I²C |
 
-The Wi-Fi interval is configurable from 2–60 seconds, but it does not alter the host
-quota-read interval. BLE pushes only a changed snapshot generation. A countdown or a
+With N healthy accounts, each account is normally refreshed about every N host ticks;
+startup and newly changed profiles are warmed serially. The Wi-Fi interval is
+configurable from 2–60 seconds, but it does not alter the host quota-read interval.
+BLE pushes only a changed snapshot generation. A countdown or a
 fast local check therefore does not create another OpenAI/Codex request.
 
 The supported host interval is 60 seconds through 24 hours. Avoid using process
 restarts as a manual refresh button because each new host start performs an immediate
 read.
+
+## 👥 Account registration and device selection
+
+Register each additional account through its own isolated login:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\add-account.ps1 `
+  -Name work -Label "WORK" -PlanLabel "PRO 20X"
+```
+
+Do not repair a missing account by copying `%USERPROFILE%\.codex\auth.json` or
+another profile's authentication file. Each profile has a separate `CODEX_HOME`, and
+the meter reads only file metadata to detect a credential/configuration change; it
+does not parse, copy, or log the credential. The explicit account list is capped at
+four. Extra valid profile directories are ignored rather than partially transmitted.
+
+If an account is missing or stale, inspect the loopback-only responses:
+
+```powershell
+curl.exe http://127.0.0.1:8787/api/usage
+curl.exe http://127.0.0.1:8787/api/device
+```
+
+Check the expected stable ID and display label under `accounts`, then inspect that
+account's `status`, `lastError`, `lastPollAt`, `nextPollAt`, and failure count. An
+invalid or changed login restarts only that account's app-server and keeps its last
+good snapshot as stale while the other accounts continue. Repeated failures follow
+that account's normal backoff; do not repeatedly restart the whole daemon to bypass
+it. An invalid profile directory or a fifth profile is reported in the host
+diagnostics and is not sent to the device.
+
+If all registered accounts are awaiting authentication or have no quota yet, the new
+firmware still receives their IDs, labels, and states and can display the list without
+reusing another account's numbers. Legacy single-account firmware keeps its last good
+snapshot because it cannot interpret a no-data account list.
+
+The device shows the complete email returned by `account/read` by default. An explicit
+privacy-safe `-Label` replaces that email on the display. Authentication tokens,
+cookies, and auth-file contents are never displayed or sent. With two or more accounts,
+short-press GPIO18/the onboard Key3 for the next
+account and long-press it for the previous account. The selection wraps at both ends
+and is preserved by stable account ID when a new list arrives. With one account, both
+actions are intentionally ignored.
+
+The onboard Key2 is not a usable GPIO0 selector: it pulls GPIO0 and `CHIP_PU` low
+together, resets the ESP32-S3, and may enter the download path. Leave
+`CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0` disabled unless a separate external
+button is wired directly from GPIO0 to ground. The firmware does not initialize GPIO0
+as a runtime input by default.
 
 ## 🧵 Duplicate host instance or occupied port
 
@@ -364,11 +415,13 @@ Never publish these files or raw responses:
 - a setup-screen screenshot that shows the temporary AP key
 
 They may contain the HMAC pairing token, Wi-Fi credentials, or other device setup
-values. `/api/usage` omits the email address but still reveals plan and quota data;
-treat it as private. `/api/transports` may reveal a BLE address, and logs may contain
+values. `/api/usage` and `/api/device` may contain the complete account email when no
+explicit `-Label` overrides it, as well as plan and quota data; treat both as private.
+Neither endpoint should contain authentication tokens, cookies, or auth-file contents.
+`/api/transports` may reveal a BLE address, and logs may contain
 local usernames, paths, IP addresses, SSIDs, or error context.
 
 For a public issue, the `/healthz` response is the safest starting point. Before adding
-other output, replace usernames, local paths, host IDs, pairing tokens, Wi-Fi names and
-passwords, IP addresses, BLE addresses, quota values, and setup keys with clear
+other output, replace account emails, usernames, local paths, host IDs, pairing tokens,
+Wi-Fi names and passwords, IP addresses, BLE addresses, quota values, and setup keys with clear
 placeholders. Keep timestamps and state names when they are relevant to ordering.

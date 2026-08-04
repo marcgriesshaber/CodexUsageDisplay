@@ -10,7 +10,9 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "meter_account_selection.h"
 #include "meter_battery.h"
+#include "meter_buttons.h"
 #include "meter_display.h"
 #include "meter_orientation.h"
 #include "meter_ui.h"
@@ -27,6 +29,8 @@
 static const char *TAG = "usage_meter";
 
 static SemaphoreHandle_t s_snapshot_mutex;
+static meter_account_selection_t s_account_selection;
+static meter_link_state_t s_transport_link_state = METER_LINK_CONNECTING;
 static usage_snapshot_t s_snapshot = {
     .valid = false,
     .link_state = METER_LINK_CONNECTING,
@@ -56,7 +60,11 @@ static void on_transport_snapshot(const usage_snapshot_t *snapshot, void *contex
 {
     (void)context;
     xSemaphoreTake(s_snapshot_mutex, portMAX_DELAY);
+    s_transport_link_state = snapshot->link_state;
     s_snapshot = *snapshot;
+    meter_account_selection_reconcile(&s_account_selection, &s_snapshot);
+    meter_account_selection_apply_transport_link(
+        &s_snapshot, s_transport_link_state);
     xSemaphoreGive(s_snapshot_mutex);
 }
 
@@ -64,7 +72,9 @@ static void on_transport_link(meter_link_state_t state, void *context)
 {
     (void)context;
     xSemaphoreTake(s_snapshot_mutex, portMAX_DELAY);
-    s_snapshot.link_state = state;
+    s_transport_link_state = state;
+    meter_account_selection_apply_transport_link(
+        &s_snapshot, s_transport_link_state);
     xSemaphoreGive(s_snapshot_mutex);
 }
 
@@ -72,13 +82,43 @@ static void on_transport_setup(const char *ssid, const char *password, void *con
 {
     (void)context;
     xSemaphoreTake(s_snapshot_mutex, portMAX_DELAY);
+    s_transport_link_state = METER_LINK_SETUP;
     s_snapshot.valid = false;
     s_snapshot.link_state = METER_LINK_SETUP;
+    s_snapshot.account_count = 0;
+    s_snapshot.selected_account = 0;
     snprintf(s_snapshot.setup_ssid, sizeof(s_snapshot.setup_ssid), "%s", ssid ? ssid : "");
     snprintf(s_snapshot.setup_psk, sizeof(s_snapshot.setup_psk), "%s",
              password ? password : "");
     xSemaphoreGive(s_snapshot_mutex);
 }
+
+#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18 || CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0
+static void on_account_button(meter_account_button_action_t action, void *context)
+{
+    (void)context;
+    unsigned selected = 0;
+    unsigned count = 0;
+
+    xSemaphoreTake(s_snapshot_mutex, portMAX_DELAY);
+    bool changed = meter_account_selection_step(
+        &s_account_selection, &s_snapshot,
+        action == METER_ACCOUNT_BUTTON_PREVIOUS ? -1 : 1);
+    if (changed) {
+        meter_account_selection_apply_transport_link(
+            &s_snapshot, s_transport_link_state);
+        selected = (unsigned)s_snapshot.selected_account + 1U;
+        count = s_snapshot.account_count;
+    }
+    xSemaphoreGive(s_snapshot_mutex);
+
+    if (changed) {
+        /* The display already presents the requested identity. Keep email
+         * addresses and aliases out of persistent serial logs. */
+        ESP_LOGI(TAG, "Selected account %u/%u", selected, count);
+    }
+}
+#endif
 
 static void on_battery_snapshot(
     const meter_battery_snapshot_t *snapshot,
@@ -170,6 +210,7 @@ void app_main(void)
 
     s_snapshot_mutex = xSemaphoreCreateMutex();
     ESP_ERROR_CHECK(s_snapshot_mutex ? ESP_OK : ESP_ERR_NO_MEM);
+    meter_account_selection_init(&s_account_selection);
 
     vTaskDelay(pdMS_TO_TICKS(DISPLAY_POWER_SETTLE_MS));
     lv_display_t *display = meter_display_start();
@@ -219,6 +260,14 @@ void app_main(void)
             TAG, "Battery monitor unavailable; quota display continues: %s",
             esp_err_to_name(battery_result));
     }
+
+#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18 || CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0
+    esp_err_t buttons_result = meter_buttons_start(on_account_button, NULL);
+    if (buttons_result != ESP_OK) {
+        ESP_LOGW(TAG, "Account buttons unavailable: %s",
+                 esp_err_to_name(buttons_result));
+    }
+#endif
 
     const meter_transport_callbacks_t callbacks = {
         .on_snapshot = on_transport_snapshot,

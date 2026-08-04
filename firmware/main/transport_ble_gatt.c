@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_random.h"
@@ -97,6 +98,17 @@ static uint32_t s_in_flight_connection_epoch;
 static bool s_has_snapshot;
 static uint8_t s_own_address_type;
 static char s_device_name[20];
+
+static void log_heap_state(const char *stage)
+{
+    ESP_LOGI(TAG, "%s: internal free=%u largest=%u, PSRAM free=%u", stage,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL |
+                                               MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL |
+                                                        MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM |
+                                               MALLOC_CAP_8BIT));
+}
 
 static int gatt_access(uint16_t connection_handle, uint16_t attribute_handle,
                        struct ble_gatt_access_ctxt *context, void *argument);
@@ -740,6 +752,7 @@ static void host_sync(void)
 static void host_task(void *argument)
 {
     (void)argument;
+    ESP_LOGI(TAG, "NimBLE host task started");
     nimble_port_run();
     nimble_port_freertos_deinit();
 }
@@ -771,8 +784,11 @@ esp_err_t meter_ble_transport_start(const meter_transport_callbacks_t *callbacks
     }
     s_callbacks = *callbacks;
 
+    log_heap_state("BLE start");
     s_connection_mutex = xSemaphoreCreateMutex();
     if (!s_connection_mutex) {
+        ESP_LOGE(TAG, "Connection mutex allocation failed");
+        log_heap_state("BLE mutex failure");
         return ESP_ERR_NO_MEM;
     }
 
@@ -786,16 +802,23 @@ esp_err_t meter_ble_transport_start(const meter_transport_callbacks_t *callbacks
     snprintf(s_device_name, sizeof(s_device_name), "Codex Meter-%02X%02X", mac[4], mac[5]);
     rotate_challenge();
 
+    log_heap_state("Before NimBLE init");
     result = nimble_port_init();
     if (result != ESP_OK) {
+        ESP_LOGE(TAG, "NimBLE init failed: %s", esp_err_to_name(result));
+        log_heap_state("NimBLE init failure");
         vSemaphoreDelete(s_connection_mutex);
         s_connection_mutex = NULL;
         return result;
     }
+    log_heap_state("After NimBLE init");
     ble_hs_cfg.reset_cb = host_reset;
     ble_hs_cfg.sync_cb = host_sync;
     result = register_services();
     if (result != ESP_OK) {
+        ESP_LOGE(TAG, "GATT service registration failed: %s",
+                 esp_err_to_name(result));
+        log_heap_state("GATT registration failure");
         (void)nimble_port_deinit();
         vSemaphoreDelete(s_connection_mutex);
         s_connection_mutex = NULL;
@@ -804,12 +827,16 @@ esp_err_t meter_ble_transport_start(const meter_transport_callbacks_t *callbacks
 
     s_message_queue = xQueueCreate(1, sizeof(ble_message_t));
     if (!s_message_queue) {
+        ESP_LOGE(TAG, "BLE message queue allocation failed");
+        log_heap_state("BLE queue failure");
         (void)nimble_port_deinit();
         vSemaphoreDelete(s_connection_mutex);
         s_connection_mutex = NULL;
         return ESP_ERR_NO_MEM;
     }
     if (xTaskCreate(message_task, "ble_usage", 8192, NULL, 5, NULL) != pdPASS) {
+        ESP_LOGE(TAG, "BLE message task allocation failed");
+        log_heap_state("BLE task failure");
         vQueueDelete(s_message_queue);
         s_message_queue = NULL;
         (void)nimble_port_deinit();
@@ -818,6 +845,8 @@ esp_err_t meter_ble_transport_start(const meter_transport_callbacks_t *callbacks
         return ESP_ERR_NO_MEM;
     }
 
+    log_heap_state("Before NimBLE host task");
     nimble_port_freertos_init(host_task);
+    log_heap_state("BLE transport ready");
     return ESP_OK;
 }

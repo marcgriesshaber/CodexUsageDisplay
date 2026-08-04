@@ -26,12 +26,22 @@ if ($null -ne $PlanLabel -and $PlanLabel.Length -gt 0) {
         throw "PlanLabel must be 1-20 ASCII letters, numbers, spaces, +, _, or -."
     }
 }
-# Prefer Windows PowerShell because its in-box path remains stable across Store updates.
-$shell = Get-Command powershell -CommandType Application -ErrorAction SilentlyContinue
-if (-not $shell) {
-    $shell = Get-Command pwsh -CommandType Application -ErrorAction Stop
+# Prefer the explicit in-box Windows PowerShell path because it remains stable
+# across Store updates. Get-Command can return multiple application matches
+# (for example, the packaged pwsh.exe and its WindowsApps alias), so the
+# fallback must deliberately select exactly one executable.
+$inboxPowerShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+if (Test-Path -LiteralPath $inboxPowerShell -PathType Leaf) {
+    $shellPath = $inboxPowerShell
 }
-$command = "`"$($shell.Source)`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runner`" -IntervalMs $IntervalMs -Transport $Transport"
+else {
+    $shellPath = Get-Command pwsh -CommandType Application -ErrorAction Stop |
+        Select-Object -First 1 -ExpandProperty Source
+}
+if (-not $shellPath -or -not (Test-Path -LiteralPath $shellPath -PathType Leaf)) {
+    throw "Could not resolve a usable PowerShell executable for autostart."
+}
+$command = "`"$shellPath`" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runner`" -IntervalMs $IntervalMs -Transport $Transport"
 if ($PlanLabel) {
     $command += " -PlanLabel `"$PlanLabel`""
 }
