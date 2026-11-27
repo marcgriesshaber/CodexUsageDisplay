@@ -35,6 +35,7 @@ cache to the device over Wi-Fi or BLE.
 > [Gate 0](docs/GATE-0.md) · [Simulatorbilder und Teststatus](docs/TEST_REPORT.md) ·
 > [USB-Baseline und Wiederherstellung](docs/INSTALLATION.md) ·
 > [Version 1: WLAN und OTA](docs/V1-DELIVERY.md) ·
+> [Versionierte Releases und Prüfung vor Veröffentlichung](docs/RELEASING.md) ·
 > [Architektur](docs/ARCHITECTURE.md) · [Sicherheit](docs/SECURITY.md) ·
 > [Spezifikation](docs/SPECIFICATION.md)
 

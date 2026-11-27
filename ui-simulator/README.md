@@ -89,7 +89,8 @@ New-Item -ItemType Directory -Force .\ui-simulator\screenshots | Out-Null
 
 Supported scenarios are `healthy`, `attention`, `critical`, `cached`, `offline`,
 `five-hour`, `model-low`, `battery-low`, `no-secondary`, `five-hour-zero`,
-`weekly-zero`, `syncing`, `finding`, and `pairing`. Supported pages are `overview` and
+`weekly-zero`, `syncing`, `finding`, `pairing`, and `setup` (legacy setup status with
+synthetic credentials). Supported pages are `overview` and
 `details`.
 
 Use deterministic screenshots to compare layout changes in a review. The command above

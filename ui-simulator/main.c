@@ -37,6 +37,7 @@ typedef enum {
     ACTION_SYNCING,
     ACTION_FINDING,
     ACTION_PAIRING,
+    ACTION_SETUP,
     ACTION_PAGE_OVERVIEW,
     ACTION_PAGE_DETAILS,
 } simulator_action_t;
@@ -194,6 +195,15 @@ static void apply_action(simulator_action_t action, simulator_state_t *state)
         *state = healthy_state();
         state->usage.link_state = METER_LINK_AUTH_REQUIRED;
         break;
+    case ACTION_SETUP:
+        *state = healthy_state();
+        state->usage.valid = false;
+        state->usage.account_count = 0;
+        state->usage.link_state = METER_LINK_SETUP;
+        state->usage.source = METER_SOURCE_WIFI;
+        snprintf(state->usage.setup_ssid, sizeof(state->usage.setup_ssid), "Codex-Meter-DEMO");
+        snprintf(state->usage.setup_psk, sizeof(state->usage.setup_psk), "DEMO-123456");
+        break;
     case ACTION_PAGE_OVERVIEW:
         meter_ui_simulator_set_page(0);
         break;
@@ -314,6 +324,9 @@ static simulator_action_t action_from_name(const char *name)
     }
     if (strcmp(name, "pairing") == 0) {
         return ACTION_PAIRING;
+    }
+    if (strcmp(name, "setup") == 0) {
+        return ACTION_SETUP;
     }
     return ACTION_NONE;
 }

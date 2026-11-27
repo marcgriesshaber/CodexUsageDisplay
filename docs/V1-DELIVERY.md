@@ -14,7 +14,7 @@ Aus `Einstellungen → Softwareupdate` oder einer periodischen Hintergrundprüfu
 
 ### Downloadquelle und Datenschutz
 
-**Empfehlung:** Quellrepo privat lassen. Ein getrenntes öffentlich lesbares GitHub-Release-Repo liefert ausschließlich das signierte OTA-Image und das Manifest. Kein PAT auf dem Gerät, kein eigener oder laufender Update-Server, kein öffentlicher Quellcode. Die Firmware-BIN wäre öffentlich herunterladbar; Veröffentlichung oder Einrichtung dieses Repos braucht ausdrücklich die Freigabe des Besitzers. OpenAI- und WLAN-Secrets gehören niemals in Builds.
+**Empfehlung bei öffentlichem Quellcode:** Dasselbe Repository liefert signierte OTA-Images und Manifest über GitHub Releases. Kein zweites Repository, kein PAT auf dem Gerät und kein eigener Update-Server. Wenn der Quellcode privat bleiben soll, ist ein getrenntes, öffentlich lesbares Release-Repo eine Alternative. Veröffentlichung und Sichtbarkeitswechsel brauchen ausdrücklich die Freigabe des Besitzers. OpenAI- und WLAN-Secrets gehören niemals in Builds.
 
 Alternativen: Private Release-Downloads brauchen GitHub-Anmeldung mit Leserechten; dafür müsste das Gerät zusätzlich ein GitHub-Credential schützen und erneuern. Nicht empfohlen. Signiertes lokales Update vom Handy erlaubt vollständig private Dateien, erfüllt aber nicht den Wunsch, dass das Gerät die aktuelle Firmware selbst zieht. Für ein dauerhaft privates Release muss diese Entscheidung erneut getroffen werden.
 
