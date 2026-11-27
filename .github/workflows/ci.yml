@@ -26,7 +26,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src/firmware \
             espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
-            bash -ec 'python "$IDF_PATH/components/partition_table/gen_esp32part.py" --flash-size 16MB partitions.ota.csv /tmp/ota-partitions.bin; cd /src; bash firmware/host_tests/ota/run.sh'
+            bash -ec 'python "$IDF_PATH/components/partition_table/gen_esp32part.py" --flash-size 16MB partitions.ota.csv /tmp/ota-partitions.bin; cd /src; bash firmware/host_tests/ota/run.sh; bash scripts/test-codex-policy.sh'
           test "$(stat -c %s firmware/build/codex_usage_meter.bin)" -lt 4194304
           python3 test/ota-manifest-test.py
           python3 firmware/host_tests/standalone_wifi_test.py
