@@ -22,6 +22,13 @@ jobs:
             espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
             bash -ec 'idf.py set-target esp32s3; idf.py build; idf.py size'
           git diff --exit-code -- firmware/dependencies.lock
+      - name: Validate candidate OTA layout on 16 MiB flash
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src/firmware \
+            espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
+            bash -ec 'python "$IDF_PATH/components/partition_table/gen_esp32part.py" --flash-size 16MB partitions.ota.csv /tmp/ota-partitions.bin'
+          test "$(stat -c %s firmware/build/codex_usage_meter.bin)" -lt 4194304
+          python3 test/ota-manifest-test.py
       - name: Build and render the original LVGL UI
         run: |
           sudo apt-get update

@@ -10,6 +10,21 @@
 
 ## OTA: Freigegebene Versionen, keine Builds von jedem Commit
 
+Ein getrenntes Entwicklungsprofil (`firmware/sdkconfig.ota-development`) definiert
+die Flash-Grundlage: 4 MiB Factory-App, zwei 4-MiB-OTA-Slots und `otadata`. Die
+Adressen von NVS, PHY und der Factory-App bleiben gleich. Die bisherige, im
+Firmwarecode nicht genutzte SPIFFS-Partition entfällt in diesem Profil. ESP-IDF
+Rollback ist darin aktiviert, aber es gibt noch keinen Download, keine Signatur-
+oder Startbestätigung in der App und keine sichere Migration vorhandener Geräte.
+Das Profil ist **nicht** für das aktuelle USB-Release oder produktives Flashen
+freigegeben. Den regulären Build und seine Partitionstabelle ändert es nicht.
+
+`scripts/ota-manifest.py` erzeugt und prüft das signierte Artefakt lokal
+(Python 3.11+, OpenSSL). Es bindet stabile Version, Board-ID, Dateiname, Größe
+und SHA-256 des Images an eine abgesetzte ECDSA-P-256/SHA-256-Signatur. Der
+private Schlüssel bleibt außerhalb von Repo und Artefaktordner. Die Firmware
+prüft diese Signatur noch nicht; keine dieser Dateien veröffentlichen.
+
 Aus `Einstellungen → Softwareupdate` oder einer periodischen Hintergrundprüfung ermittelt das Gerät die neueste freigegebene stabile Version. v1 installiert erst nach Bestätigung am Gerät. Version, Modell, Hash und Länge sind Teil eines signierten Manifests. Das Gerät prüft HTTPS, Signatur, Kompatibilität und Version, schreibt ausschließlich in die inaktive OTA-Partition und startet erst nach vollständiger Verifikation neu. Zwei OTA-Slots und `otadata` von der USB-Erstinstallation an. Die neue App bestätigt den Start nach lokalen Selbsttests (UI, Konfigurationszugriff, Netzwerk-Task); eine vorübergehende Internet-/Codex-Störung darf kein Rollback auslösen. Bei fehlgeschlagenem Start zurück auf die letzte funktionierende App. USB-Recovery bleibt erhalten. Keine eFuse-Schritte ohne separate Freigabe.
 
 ### Downloadquelle und Datenschutz
