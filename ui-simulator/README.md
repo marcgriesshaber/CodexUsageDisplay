@@ -1,0 +1,114 @@
+# 🖼️ UI Simulator
+
+**English** | [简体中文](README.zh-CN.md)
+
+The UI simulator renders the device's production LVGL interface in a fixed
+`480 × 480` SDL2 window. It compiles the same
+[`meter_ui.c`](../firmware/main/meter_ui.c) and battery-presentation policy as the
+firmware. The compatibility layer in `ui-simulator/compat` supplies only the desktop
+stubs required by ESP-IDF, FreeRTOS, BSP timing, and brightness calls.
+
+The simulator does **not** contact the host service, open a serial port, scan for BLE,
+or emulate the QMI8658, AXP2101, touch controller, or AMOLED display driver. It is a
+layout and interaction preview, not a complete board emulator.
+
+## 📦 Prerequisites
+
+- CMake 3.20 or newer
+- Ninja (recommended)
+- A C/C++ compiler
+- SDL2 2.0 or newer and `pkg-config`
+
+On Debian or Ubuntu, install `cmake`, `ninja-build`, `build-essential`,
+`libsdl2-dev`, and `pkg-config`. On macOS, the corresponding packages are available
+through Homebrew. On Windows, use an MSYS2 UCRT64 or MinGW64 environment with CMake,
+Ninja, GCC, SDL2, and `pkgconf` installed for the same toolchain.
+
+## 🛠️ Build
+
+Run from the repository root:
+
+```text
+cmake -S ui-simulator -B ui-simulator/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build ui-simulator/build
+```
+
+If `firmware/managed_components/lvgl__lvgl` is unavailable, CMake fetches LVGL
+`v9.5.0`. Keep the managed component directory available for a fully offline build.
+
+To rule out stale build files without deleting an existing build, configure a new
+directory such as `ui-simulator/build-check`.
+
+## ▶️ Run and controls
+
+Launch the executable produced by the build:
+
+```text
+ui-simulator/build/codex_meter_ui_simulator
+```
+
+On Windows with the Ninja build shown above:
+
+```powershell
+.\ui-simulator\build\codex_meter_ui_simulator.exe
+```
+
+Click either page, or use the left and right arrow keys, to switch between the compact
+overview and the details page. Press `C` to toggle the charging state.
+
+| Key | Scenario |
+| --- | --- |
+| `1` | Healthy allowance |
+| `2` | Attention threshold |
+| `3` | Critical allowance |
+| `4` | Offline link |
+| `5` | Five-hour primary window |
+| `6` | Low model-specific allowance |
+| `7` | Low battery |
+| `8` | No separate model limit |
+| `9` | Five-hour allowance exhausted |
+| `0` | Weekly allowance exhausted |
+| `S` | Cached/stale snapshot |
+| `Y` | Syncing link |
+| `F` | Finding the paired host |
+| `P` | Pairing required |
+| `C` | Toggle charging |
+| `←` / `→` | Overview / details page |
+
+## 📸 Capture deterministic screenshots
+
+Export a `480 × 480` BMP without interacting with the window:
+
+```powershell
+New-Item -ItemType Directory -Force .\ui-simulator\screenshots | Out-Null
+.\ui-simulator\build\codex_meter_ui_simulator.exe `
+  --scenario model-low --page details `
+  --screenshot .\ui-simulator\screenshots\model-low.bmp
+```
+
+Supported scenarios are `healthy`, `attention`, `critical`, `cached`, `offline`,
+`five-hour`, `model-low`, `battery-low`, `no-secondary`, `five-hour-zero`,
+`weekly-zero`, `syncing`, `finding`, and `pairing`. Supported pages are `overview` and
+`details`.
+
+Use deterministic screenshots to compare layout changes in a review. The command above
+stores them under `ui-simulator/screenshots/`, which is ignored by Git.
+
+## 🧭 Interpret simulator results
+
+- If both SDL pages render correctly but the board shows only part of a page, inspect
+  the firmware build, serial output, display initialization, and rotation path. SDL
+  does not exercise those hardware layers.
+- If SDL also shows clipping or overlap, fix the shared `meter_ui.c` layout first and
+  verify both pages across the relevant scenarios before flashing.
+- Battery values and connection states are deterministic fixtures. They do not reflect
+  the computer, account, or attached board.
+
+See the [troubleshooting guide](../docs/troubleshooting.md#screen-output)
+for a board-side checklist.
+
+## 🧩 Source of truth
+
+The board and SDL target share [`firmware/main/meter_ui.c`](../firmware/main/meter_ui.c).
+Change layout, color, thresholds, and battery presentation in the firmware UI, then
+use SDL to review the result. Do not create a simulator-only version of the interface.

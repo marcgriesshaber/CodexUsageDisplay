@@ -1,0 +1,40 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "meter_account_selection.c"
+        "meter_activity_policy.c"
+        "meter_battery.c"
+        "meter_battery_policy.c"
+        "meter_buttons.c"
+        "meter_config.c"
+        "meter_config_requirements.c"
+        "meter_display.c"
+        "meter_discovery.c"
+        "meter_orientation.c"
+        "meter_motion_policy.c"
+        "meter_orientation_policy.c"
+        "meter_rotation.c"
+        "meter_provisioning.c"
+        "meter_ui.c"
+        "transport_ble_gatt.c"
+        "transport_manager.c"
+        "transport_manager_policy.c"
+        "transport_wifi_http.c"
+        "usage_payload.c"
+    INCLUDE_DIRS "."
+    REQUIRES
+        bootloader_support
+        bt
+        esp_driver_i2c
+        esp_event
+        esp_http_client
+        esp_http_server
+        esp_netif
+        esp_timer
+        esp_wifi
+        json
+        mbedtls
+        mdns
+        nvs_flash
+        waveshare__qmi8658
+)

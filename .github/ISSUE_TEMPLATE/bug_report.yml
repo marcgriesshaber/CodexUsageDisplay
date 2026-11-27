@@ -1,0 +1,72 @@
+name: Bug report
+description: Report a reproducible host, BLE, firmware, or UI problem
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve the project. Do not disclose vulnerabilities here; use the repository's private [Report a vulnerability](https://github.com/waveshareteam/codex-meter/security/advisories/new) workflow.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem description
+      description: Describe what happened and what you expected instead.
+      placeholder: What happened? What should have happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction steps
+      placeholder: |
+        1. Start…
+        2. Select…
+        3. Observe…
+    validations:
+      required: true
+
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport mode
+      options:
+        - Wi-Fi
+        - BLE
+        - Auto / Both
+        - Unrelated to transport / Unsure
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the Windows major version, hardware target, ESP-IDF version, commit, or tag when relevant. Do not include usernames, hostnames, serial numbers, or device IDs.
+      placeholder: Windows 11 / Waveshare ESP32-S3-Touch-AMOLED-2.16 / ESP-IDF 5.5 / commit
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Redacted screenshots
+      description: Drag screenshots here after hiding personal quota data, host IDs, and network identifiers.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs
+      description: Remove Wi-Fi passwords, pairing tokens, host IDs, OAuth data, cookies, personal quota data, and network identifiers.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-submission checklist
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I confirmed this report contains no credentials, pairing tokens, or unredacted personal data.
+          required: true

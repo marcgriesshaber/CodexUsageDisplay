@@ -1,0 +1,40 @@
+param(
+    [string]$Bind = "127.0.0.1",
+    [int]$Port = 8787,
+    [ValidateRange(60000, 86400000)]
+    [int]$IntervalMs = 60000,
+    [ValidateSet("wifi", "ble", "both", "auto")]
+    [string]$Transport = "wifi",
+    [string]$PlanLabel,
+    [string]$BlePython
+)
+
+$ErrorActionPreference = "Stop"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+
+if (-not $env:CODEX_EXECUTABLE) {
+    & (Join-Path $PSScriptRoot "prepare-windows.ps1")
+}
+
+$node = Get-Command node -ErrorAction Stop
+Push-Location $projectRoot
+try {
+    $daemonArguments = @(
+        "src\daemon.mjs",
+        "--bind=$Bind",
+        "--port=$Port",
+        "--interval-ms=$IntervalMs",
+        "--transport=$Transport"
+    )
+    if ($PlanLabel) {
+        $daemonArguments += "--plan-label=$PlanLabel"
+    }
+    if ($BlePython) {
+        $daemonArguments += "--ble-python=$BlePython"
+    }
+    & $node.Source @daemonArguments
+    exit $LASTEXITCODE
+}
+finally {
+    Pop-Location
+}

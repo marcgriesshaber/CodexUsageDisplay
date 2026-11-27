@@ -1,0 +1,6 @@
+# BLE-only compile coverage. Apply after sdkconfig.defaults so the choice is
+# exercised independently from the default Auto (Wi-Fi + BLE) build.
+# CONFIG_METER_TRANSPORT_AUTO is not set
+# CONFIG_METER_TRANSPORT_WIFI is not set
+CONFIG_METER_TRANSPORT_BLE=y
+# CONFIG_METER_TRANSPORT_BOTH is not set
