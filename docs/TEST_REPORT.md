@@ -1,0 +1,32 @@
+# Verifikationsbericht – Waveshare-Baseline
+
+| Prüfung | Ergebnis |
+|---|---|
+| Sauberer Original-Build im ESP-IDF-5.5.5-Container | Exit 0. App-BIN 1.817.904 Byte; Bootloader 22.272 Byte. Keine Hardware angeschlossen. |
+| SDL-Simulator, CMake 3.28.3, SDL 2.30.0 | Release-Build und vier reale Screenshots mit synthetischen Fixtures. Jeweils 480×480; visuell geprüft. Kein Layout geändert. |
+| C-Policy-Tests | 7/7 bestanden. |
+| BLE-Protokolltests | 18/18 bestanden (Python). |
+| Dokumentation | `npm run test:docs`: 14 bilinguale Upstream-Dateien geprüft. |
+| Legacy-Host (Node.js 22, Linux) | 90/91 bestanden; der Test für die native Einzelinstanz-Sperre erfordert Windows. Der Windows-Job bleibt dafür zuständig. |
+
+## Ansicht vor jedem UI-Umbau
+
+| 5-Stunden-Ansicht | Details mit modellbezogenem Limit |
+|---|---|
+| ![5-Stunden-Übersicht mit Mockwert](baseline/five-hour-overview.png) | ![Details der 5-Stunden-Simulation](baseline/five-hour-details.png) |
+
+| Veralteter Mock-Snapshot | Kein separates Modell-Limit |
+|---|---|
+| ![Cached-Übersicht](baseline/cached-overview.png) | ![Details ohne separates Limit](baseline/no-secondary-details.png) |
+
+`LIVE`, die Beispieladresse sowie alle Prozentwerte in den Bildern sind Simulatorzustände, keine Kontoergebnisse. `no-secondary` bedeutet hier kein separates **Modell**-Limit und belegt noch nicht die Behandlung eines fehlenden zweiten Standardfensters. Die BLE-Hinweise sind Absicht im Original; die Zielarchitektur wird keinen Host verwenden.
+
+## Abnahme
+
+- AC01: Original-Baseline baut; reproduzierbarer Build der eigenständigen Firmware nicht nachgewiesen.
+- AC02: Simulatorbilder vorgelegt; reales Display und Touch ausstehend.
+- AC03–AC10: Live-Daten, 24-Stunden-Betrieb, Refresh, Fehlerfälle, geschützte Persistenz, OTA, Nachtmodus und Einbrennschutz der Ziel-Firmware nicht abgenommen.
+- AC11: Baseline- und Prüfunterlagen vorhanden; Release-Artefakte der Ziel-Firmware nicht vorhanden.
+- AC12: Besitzerprüfung für Gerät und Konto ausstehend. Es wurde nicht geflasht, kein Konto authentifiziert und keine irreversible Einstellung verändert.
+
+Die Prüfungen der Baseline sind keine Freigabe für reale Credentials oder einen Release.

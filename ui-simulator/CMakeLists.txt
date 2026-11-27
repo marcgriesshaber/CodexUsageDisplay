@@ -5,8 +5,6 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-set(LVGL_LOCAL_DIR
-    "${CMAKE_CURRENT_LIST_DIR}/../firmware/managed_components/lvgl__lvgl")
 set(LV_BUILD_CONF_PATH "${CMAKE_CURRENT_LIST_DIR}/lv_conf.h" CACHE PATH "" FORCE)
 set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
 set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -15,23 +13,13 @@ set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "" FORCE)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 
-if(EXISTS "${LVGL_LOCAL_DIR}/CMakeLists.txt")
-    set(LVGL_SOURCE_DIR "${LVGL_LOCAL_DIR}")
-else()
-    include(FetchContent)
-    FetchContent_Declare(
-        lvgl_source
-        GIT_REPOSITORY https://github.com/lvgl/lvgl.git
-        GIT_TAG v9.5.0
-        GIT_SHALLOW TRUE
-    )
-    FetchContent_MakeAvailable(lvgl_source)
-    set(LVGL_SOURCE_DIR "${lvgl_source_SOURCE_DIR}")
-endif()
-
-if(NOT TARGET lvgl)
-    add_subdirectory("${LVGL_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/lvgl")
-endif()
+include(FetchContent)
+FetchContent_Declare(
+    lvgl_source
+    GIT_REPOSITORY https://github.com/lvgl/lvgl.git
+    GIT_TAG 85aa60d18b3d5e5588d7b247abf90198f07c8a63 # v9.5.0
+)
+FetchContent_MakeAvailable(lvgl_source)
 target_link_libraries(lvgl PUBLIC PkgConfig::SDL2)
 
 add_executable(

@@ -33,8 +33,9 @@ cmake -S ui-simulator -B ui-simulator/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build ui-simulator/build
 ```
 
-If `firmware/managed_components/lvgl__lvgl` is unavailable, CMake fetches LVGL
-`v9.5.0`. Keep the managed component directory available for a fully offline build.
+CMake fetches the pinned LVGL `v9.5.0` commit, independently of the firmware build.
+For an offline build, supply a checkout of that exact commit using
+`-DFETCHCONTENT_SOURCE_DIR_LVGL_SOURCE=/path/to/lvgl`.
 
 To rule out stale build files without deleting an existing build, configure a new
 directory such as `ui-simulator/build-check`.

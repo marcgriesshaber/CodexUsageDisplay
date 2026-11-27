@@ -9,6 +9,34 @@ permissions:
   contents: read
 
 jobs:
+  esp32s3-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build locked ESP32-S3 baseline
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src/firmware \
+            espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
+            bash -ec 'idf.py set-target esp32s3; idf.py build; idf.py size'
+          git diff --exit-code -- firmware/dependencies.lock
+      - name: Build and render the original LVGL UI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev ninja-build
+          cmake -S ui-simulator -B ui-simulator/build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build ui-simulator/build-ci --parallel 4
+          SDL_VIDEODRIVER=dummy ui-simulator/build-ci/codex_meter_ui_simulator \
+            --scenario five-hour --page overview --screenshot "$RUNNER_TEMP/five-hour-overview.bmp"
+          test -s "$RUNNER_TEMP/five-hour-overview.bmp"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: upstream-ui-simulator
+          path: ${{ runner.temp }}/five-hour-overview.bmp
+          if-no-files-found: error
+
   host-and-policy-tests:
     runs-on: windows-latest
     timeout-minutes: 15

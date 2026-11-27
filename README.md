@@ -26,6 +26,16 @@ cache to the device over Wi-Fi or BLE.
 
 </div>
 
+> **CodexUsageDisplay – Entwicklungsstand:** Dieses Repository enthält die
+> Waveshare-Baseline, noch keine eigenständige Codex-Firmware. Die folgenden
+> Upstream-Anweisungen beschreiben einen PC-gestützten Betrieb und sind nicht der
+> Installationsweg für das geplante Gerät. Keine echten Codex-Tokens in die
+> Baseline oder ihren Simulator importieren.
+>
+> [Gate 0](docs/GATE-0.md) · [Simulatorbilder und Teststatus](docs/TEST_REPORT.md) ·
+> [USB-Baseline und Wiederherstellung](docs/INSTALLATION.md) ·
+> [Spezifikation](docs/SPECIFICATION.md)
+
 > [!IMPORTANT]
 > This project displays **Codex / Agent usage**. It is not a unified usage API for every
 > regular ChatGPT Plus or Pro chat model. This is a community project, not an official
