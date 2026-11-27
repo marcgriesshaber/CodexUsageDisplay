@@ -1,5 +1,10 @@
 menu "CodexMeter"
 
+config METER_WIFI_STANDALONE
+    bool "Standalone Wi-Fi with on-device setup (development)"
+    depends on NVS_ENCRYPTION && !ESP_COREDUMP_ENABLE && SECURE_FLASH_ENCRYPTION_MODE_RELEASE
+    default n
+
 config METER_OTA_ENABLED
     bool "Enable signed OTA (development)"
     depends on BOOTLOADER_APP_ROLLBACK_ENABLE && MBEDTLS_CERTIFICATE_BUNDLE

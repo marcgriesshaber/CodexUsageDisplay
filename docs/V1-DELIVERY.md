@@ -8,12 +8,17 @@
 2. Am Gerät `WLAN einrichten` wählen. Nur nach physischer Freigabe startet der zeitlich begrenzte, zufällig passwortgeschützte Setup-Hotspot. Das Telefon verbindet sich lokal und wählt das 2,4-GHz-Heimnetz. ESP-IDF Unified Provisioning mit Security 2 ist der bevorzugte Weg; vor Festlegung Smartphone-Client und Gerätefluss praktisch prüfen. Falls das nicht verlässlich funktioniert, WLAN-Eingabe direkt per Touch statt eines unverschlüsselten Webformulars.
 3. Neue WLAN-Daten erst nach erfolgreicher Verbindung übernehmen; bei Fehler alte Einstellungen erhalten. Nach Erfolg oder Timeout Setup schließen. Reconnect ohne PC, Netzwerkwechsel erneut physisch freigeben. Codex-Anmeldung separat, nach Gate 0; kein OpenAI- oder GitHub-Token im WLAN-Setup.
 
-`meter_wifi_standalone.c` enthält den getrennten Stationsmodus, Wiederverbindung
-und Speichern nach erfolgreicher Verbindung. Er nimmt keine Zugangsdaten an,
-wenn der geschützte Speicher nicht verfügbar ist. Die Hosttests üben auch den
-Fehlerpfad ohne Verschlüsselung aus. Das Modul ist noch nicht mit der UI oder
-dem Firmware-Start verbunden. Das USB-Paket richtet keinen verschlüsselten
-Speicher ein und darf nicht für produktive WLAN-Zugangsdaten verwendet werden.
+Das optionale Entwicklungsprofil `METER_WIFI_STANDALONE` startet statt des
+PC-Transports den eigenständigen WLAN-Dienst. `Settings → Wi-Fi` bietet dann
+die direkte Eingabe am Gerät für WPA2-kompatible 2,4-GHz-Netze mit einem
+ASCII-Netznamen und einer ASCII-Passphrase. Das Passwort wird nicht angezeigt.
+Erst nach IPv4-Verbindung wird die neue Konfiguration gespeichert; die
+Wiederverbindung läuft im Hintergrund. Das ist der Touch-Pfad, kein iPhone-Portal.
+Die Eingabe bleibt gesperrt, solange verschlüsselter Speicher oder dessen
+Schlüssel fehlen. Die gewöhnliche USB-Vorschau provisionsiert diesen Speicher
+nicht; sie bleibt unverändert PC-abhängig. Das verschlüsselte Profil nicht auf
+ein unvorbereitetes Board flashen: Vorbereitung, Wiederherstellungsweg und
+ausdrückliche Freigabe für irreversible Schritte fehlen noch.
 
 ## OTA: Freigegebene Versionen, keine Builds von jedem Commit
 

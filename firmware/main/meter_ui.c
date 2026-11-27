@@ -13,6 +13,10 @@
 #include "freertos/task.h"
 #include "meter_activity_policy.h"
 #include "meter_battery_policy.h"
+#if CONFIG_METER_WIFI_STANDALONE
+#include "meter_wifi_setup.h"
+#include "mbedtls/platform_util.h"
+#endif
 #if CONFIG_METER_OTA_ENABLED
 #include "meter_ota.h"
 #endif
@@ -987,8 +991,25 @@ static void create_details_page(lv_obj_t *screen)
 
 enum { SETTINGS_HOME, SETTINGS_WIFI, SETTINGS_ACCOUNT, SETTINGS_DISPLAY,
        SETTINGS_UPDATE, SETTINGS_SYSTEM, SETTINGS_CLOSE, SETTINGS_SETUP,
-       SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT, SETTINGS_OTA_CHECK, SETTINGS_OTA_INSTALL };
+       SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT, SETTINGS_OTA_CHECK, SETTINGS_OTA_INSTALL,
+       SETTINGS_WIFI_EDIT, SETTINGS_WIFI_NEXT, SETTINGS_WIFI_CONNECT };
 static void show_settings(int section);
+#if CONFIG_METER_WIFI_STANDALONE
+static void show_wifi_entry(bool password);
+static char wifi_name[33], wifi_password[64];
+static lv_obj_t *wifi_status, *wifi_input_label, *wifi_edit;
+static bool wifi_password_field;
+static unsigned wifi_keys_page;
+
+static void refresh_wifi_status(void)
+{
+    if (!wifi_status || lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN)) return;
+    bool enabled;
+    set_label_text(wifi_status, meter_wifi_setup_status(&enabled));
+    if (enabled) lv_obj_remove_flag(wifi_edit, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(wifi_edit, LV_OBJ_FLAG_HIDDEN);
+}
+#endif
 
 #if CONFIG_METER_OTA_ENABLED
 static lv_obj_t *ota_status_label, *ota_install_button;
@@ -1006,6 +1027,23 @@ static void refresh_ota_controls(void)
 static void settings_click(lv_event_t *event)
 {
     const int action = (int)(intptr_t)lv_event_get_user_data(event);
+#if CONFIG_METER_WIFI_STANDALONE
+    if (action == SETTINGS_WIFI_EDIT) {
+        bool enabled;
+        (void)meter_wifi_setup_status(&enabled);
+        if (enabled) show_wifi_entry(false);
+        return;
+    }
+    if (action == SETTINGS_WIFI_NEXT) {
+        if (*wifi_name) show_wifi_entry(true);
+        return;
+    }
+    if (action == SETTINGS_WIFI_CONNECT) {
+        if (meter_wifi_setup_submit(wifi_name, wifi_password)) show_settings(SETTINGS_WIFI);
+        else lv_label_set_text(wifi_input_label, "Enter at least 8 characters or try again.");
+        return;
+    }
+#endif
 #if CONFIG_METER_OTA_ENABLED
     if (action == SETTINGS_OTA_CHECK || action == SETTINGS_OTA_INSTALL) {
         meter_ota_request(action == SETTINGS_OTA_INSTALL);
@@ -1069,12 +1107,69 @@ static lv_obj_t *settings_text(const char *text, int y)
     return label;
 }
 
+#if CONFIG_METER_WIFI_STANDALONE
+static const char * const wifi_keys[][48] = {
+    {"1","2","3","4","5","6","7","8","9","0","\n",
+     "q","w","e","r","t","y","u","i","o","p","\n","a","s","d","f","g","h","j","k","l","\n",
+     "z","x","c","v","b","n","m","\n","ABC/Symbols","Space","Delete",""},
+    {"Q","W","E","R","T","Y","U","I","O","P","\n","A","S","D","F","G","H","J","K","L","\n",
+     "Z","X","C","V","B","N","M","\n","ABC/Symbols","Space","Delete",""},
+    {"!","\"","#","$","%","&","'","(",")","*","\n","+",",","-",".","/",":",";","<","=",">","\n",
+     "?","@","[","\\","]","^","_","`","{","|","\n","}","~","\n","ABC/Symbols","Space","Delete",""},
+};
+
+static void wifi_key(lv_event_t *event)
+{
+    lv_obj_t *matrix = lv_event_get_target_obj(event);
+    const char *key = lv_buttonmatrix_get_button_text(matrix, lv_buttonmatrix_get_selected_button(matrix));
+    if (!key) return;
+    if (strcmp(key, "ABC/Symbols") == 0) {
+        wifi_keys_page = (wifi_keys_page + 1) % 3;
+        lv_buttonmatrix_set_map(matrix, wifi_keys[wifi_keys_page]);
+        return;
+    }
+    char *input = wifi_password_field ? wifi_password : wifi_name;
+    size_t len = strlen(input), capacity = wifi_password_field ? sizeof(wifi_password) : sizeof(wifi_name);
+    if (strcmp(key, "Delete") == 0) {
+        if (len) input[--len] = '\0';
+    } else if (len + 1 < capacity) {
+        input[len++] = strcmp(key, "Space") == 0 ? ' ' : *key;
+        input[len] = '\0';
+    }
+    if (wifi_password_field) lv_label_set_text_fmt(wifi_input_label, "Password: %u characters", (unsigned)len);
+    else lv_label_set_text(wifi_input_label, input);
+}
+
+static void show_wifi_entry(bool password)
+{
+    wifi_status = NULL;
+    wifi_password_field = password;
+    wifi_keys_page = 0;
+    lv_obj_clean(settings_page);
+    settings_text(password ? "Wi-Fi password (hidden)" : "Wi-Fi network name (SSID)", 32);
+    wifi_input_label = settings_text(password ? "Password: 0 characters" : "", 75);
+    lv_obj_t *matrix = lv_buttonmatrix_create(settings_page);
+    lv_obj_set_pos(matrix, 24, 128);
+    lv_obj_set_size(matrix, 432, 257);
+    lv_buttonmatrix_set_map(matrix, wifi_keys[0]);
+    lv_obj_add_event_cb(matrix, wifi_key, LV_EVENT_VALUE_CHANGED, NULL);
+    settings_button(settings_page, 30, 406, 135, 48, "Cancel", SETTINGS_WIFI);
+    settings_button(settings_page, 250, 406, 200, 48, password ? "Connect" : "Next",
+                    password ? SETTINGS_WIFI_CONNECT : SETTINGS_WIFI_NEXT);
+}
+#endif
+
 static void show_settings(int section)
 {
     static const char *const titles[] = {
         "Settings", "Wi-Fi", "Codex account", "Display", "Software update", "System"
     };
     if (section < SETTINGS_HOME || section > SETTINGS_SYSTEM) return;
+#if CONFIG_METER_WIFI_STANDALONE
+    wifi_status = NULL;
+    mbedtls_platform_zeroize(wifi_name, sizeof(wifi_name));
+    mbedtls_platform_zeroize(wifi_password, sizeof(wifi_password));
+#endif
     (void)meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
     (void)apply_brightness_action(METER_ACTIVITY_WAKE);
 #if CONFIG_METER_OTA_ENABLED
@@ -1094,12 +1189,18 @@ static void show_settings(int section)
         }
         break;
     case SETTINGS_WIFI:
+#if CONFIG_METER_WIFI_STANDALONE
+        wifi_status = settings_text("", 91);
+        wifi_edit = settings_button(settings_page, 30, 215, 420, 54, "Enter Wi-Fi details", SETTINGS_WIFI_EDIT);
+        refresh_wifi_status();
+#else
         settings_text("This preview uses a paired PC. Its local setup portal configures the host connection, not a standalone Codex account.", 91);
         if (s_recovery_callback) {
             settings_button(settings_page, 30, 215, 420, 54, "Open local setup", SETTINGS_SETUP);
         } else {
             settings_text("Local setup is unavailable in this build.", 220);
         }
+#endif
         break;
     case SETTINGS_ACCOUNT:
         settings_text("Device login is not available in this firmware. No device code or OpenAI tokens are requested.", 91);
@@ -1171,6 +1272,9 @@ void meter_ui_render(
     const usage_snapshot_t *snapshot,
     const meter_battery_snapshot_t *battery)
 {
+#if CONFIG_METER_WIFI_STANDALONE
+    refresh_wifi_status();
+#endif
 #if CONFIG_METER_OTA_ENABLED
     refresh_ota_controls();
 #endif

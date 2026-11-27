@@ -9,6 +9,10 @@ if(CONFIG_METER_OTA_ENABLED)
     list(APPEND ota_key_args EMBED_TXTFILES "${CMAKE_CURRENT_BINARY_DIR}/meter_ota_public.pem")
 endif()
 
+if(CONFIG_METER_WIFI_STANDALONE)
+    list(APPEND ota_sources meter_wifi_setup.c)
+endif()
+
 idf_component_register(
     SRCS
         "main.c"

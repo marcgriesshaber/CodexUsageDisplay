@@ -22,6 +22,9 @@
 #include "sdkconfig.h"
 #include "transport.h"
 #include "usage_model.h"
+#if CONFIG_METER_WIFI_STANDALONE
+#include "meter_wifi_setup.h"
+#endif
 #if CONFIG_METER_OTA_ENABLED
 #include "meter_ota.h"
 #endif
@@ -153,7 +156,7 @@ static void startup_refresh_timer_cb(lv_timer_t *timer)
     }
 }
 
-#if CONFIG_METER_TRANSPORT_BLE
+#if CONFIG_METER_TRANSPORT_BLE && !CONFIG_METER_WIFI_STANDALONE
 static void setup_recovery_task(void *argument)
 {
     (void)argument;
@@ -228,11 +231,13 @@ static void load_display_settings(void)
 void app_main(void)
 {
     esp_err_t nvs_result = nvs_flash_init();
+#if !CONFIG_METER_WIFI_STANDALONE
     if (nvs_result == ESP_ERR_NVS_NO_FREE_PAGES ||
         nvs_result == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
         nvs_result = nvs_flash_init();
     }
+#endif
     ESP_ERROR_CHECK(nvs_result);
     load_display_settings();
 
@@ -249,7 +254,7 @@ void app_main(void)
     meter_ui_set_motion_query(motion_activity_query, NULL);
 #endif
     meter_ui_create(display);
-#if CONFIG_METER_TRANSPORT_BLE
+#if CONFIG_METER_TRANSPORT_BLE && !CONFIG_METER_WIFI_STANDALONE
     meter_ui_set_recovery_callback(setup_recovery_requested, NULL);
     ESP_ERROR_CHECK(meter_display_set_touch_long_press_time(
         CONFIG_METER_BLE_SETUP_HOLD_SECONDS * 1000U));
@@ -297,6 +302,10 @@ void app_main(void)
     }
 #endif
 
+#if CONFIG_METER_WIFI_STANDALONE
+    const esp_err_t transport_result = meter_wifi_setup_start();
+    on_transport_link(METER_LINK_OFFLINE, NULL);
+#else
     const meter_transport_callbacks_t callbacks = {
         .on_snapshot = on_transport_snapshot,
         .on_link = on_transport_link,
@@ -308,6 +317,7 @@ void app_main(void)
         ESP_LOGE(TAG, "Transport start failed: %s", esp_err_to_name(transport_result));
         on_transport_link(METER_LINK_OFFLINE, NULL);
     }
+#endif
 #if CONFIG_METER_OTA_ENABLED
     meter_ota_confirm_boot(transport_result == ESP_OK);
 #endif

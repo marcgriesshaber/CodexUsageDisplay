@@ -1,0 +1,10 @@
+# Compile-only profile. Not compatible with the USB preview installer.
+# Name,  Type, SubType, Offset,    Size,    Flags
+factory,  app,  factory, 0x20000,   4M,
+ota_0,    app,  ota_0,   0x420000,  4M,
+ota_1,    app,  ota_1,   0x820000,  4M,
+otadata,  data, ota,     0xc20000,  0x2000,
+nvs,      data, nvs,     0xc22000,  0x6000,
+phy_init, data, phy,     0xc28000,  0x1000,
+nvs_keys, data, nvs_keys,0xc29000,  0x1000, encrypted
+meterwifi,data, nvs,     0xc2a000,  0x6000,
