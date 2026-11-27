@@ -59,6 +59,25 @@ _Static_assert(CONFIG_METER_BATTERY_CRITICAL_PERCENT <
                "Critical battery threshold must be lower than low threshold");
 
 static const char *TAG = "meter_ui";
+static lv_obj_t *settings_page, *settings_value;
+static uint8_t active_brightness = CONFIG_METER_BRIGHTNESS;
+static bool night_mode;
+static meter_ui_save_display_t save_display;
+static const char *firmware_version = "Simulator";
+
+void meter_ui_configure_display(uint8_t brightness, bool night,
+                                meter_ui_save_display_t save, const char *version)
+{
+    if (brightness >= 5 && brightness <= 100) active_brightness = brightness;
+    night_mode = night;
+    save_display = save;
+    if (version) firmware_version = version;
+}
+
+int meter_ui_initial_brightness(void)
+{
+    return night_mode && active_brightness > 20 ? 20 : active_brightness;
+}
 
 typedef enum {
     QUOTA_LEVEL_UNKNOWN = -1,
@@ -414,7 +433,7 @@ static bool apply_brightness_action(meter_activity_action_t action)
 {
     int brightness;
     if (action == METER_ACTIVITY_WAKE) {
-        brightness = CONFIG_METER_BRIGHTNESS;
+        brightness = meter_ui_initial_brightness();
     } else if (action == METER_ACTIVITY_DIM) {
         brightness = CONFIG_METER_IDLE_BRIGHTNESS;
     } else {
@@ -524,7 +543,8 @@ static void idle_timer_cb(lv_timer_t *timer)
     (void)timer;
     apply_pending_motion_activity();
     if (CONFIG_METER_IDLE_DIM_SECONDS == 0 ||
-        CONFIG_METER_IDLE_BRIGHTNESS >= CONFIG_METER_BRIGHTNESS ||
+        CONFIG_METER_IDLE_BRIGHTNESS >= meter_ui_initial_brightness() ||
+        (settings_page && !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN)) ||
         s_press_tracked) {
         return;
     }
@@ -962,6 +982,121 @@ static void create_details_page(lv_obj_t *screen)
     s_ui.details_page_dot = make_dot(s_ui.details_page, 241, true);
 }
 
+enum { SETTINGS_HOME, SETTINGS_WIFI, SETTINGS_ACCOUNT, SETTINGS_DISPLAY,
+       SETTINGS_UPDATE, SETTINGS_SYSTEM, SETTINGS_CLOSE, SETTINGS_SETUP,
+       SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT };
+static void show_settings(int section);
+
+static void settings_click(lv_event_t *event)
+{
+    const int action = (int)(intptr_t)lv_event_get_user_data(event);
+    if (action == SETTINGS_CLOSE) {
+        lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+        (void)meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
+        return;
+    }
+    if (action == SETTINGS_SETUP && s_recovery_callback) {
+        lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+        set_active_page(1);
+        s_recovery_callback(s_recovery_context);
+        return;
+    }
+    if (action >= SETTINGS_DIMMER) {
+        const uint8_t old_brightness = active_brightness;
+        const bool old_night = night_mode;
+        int brightness = active_brightness + (action == SETTINGS_DIMMER ? -10 :
+                                               action == SETTINGS_BRIGHTER ? 10 : 0);
+        active_brightness = brightness < 5 ? 5 : brightness > 100 ? 100 : brightness;
+        night_mode = old_night != (action == SETTINGS_NIGHT);
+        if (!apply_brightness_action(METER_ACTIVITY_WAKE) ||
+            (save_display && !save_display(active_brightness, night_mode))) {
+            active_brightness = old_brightness;
+            night_mode = old_night;
+            (void)apply_brightness_action(METER_ACTIVITY_WAKE);
+            lv_label_set_text(settings_value, "Could not save. Previous setting kept.");
+            return;
+        }
+        lv_label_set_text_fmt(settings_value, "Brightness: %u%%  |  Night mode: %s",
+                              (unsigned)active_brightness, night_mode ? "On" : "Off");
+        return;
+    }
+    show_settings(action);
+}
+
+static void settings_button(lv_obj_t *parent, int x, int y, int width, int height,
+                            const char *text, int action)
+{
+    lv_obj_t *button = make_card(parent, x, y, width, height);
+    lv_obj_remove_flag(button, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(button, lv_color_hex(COLOR_TRACK), LV_STATE_PRESSED);
+    lv_obj_center(make_label(button, text, &lv_font_montserrat_16,
+                             lv_color_hex(COLOR_PRIMARY_TEXT)));
+    lv_obj_add_event_cb(button, settings_click, LV_EVENT_CLICKED, (void *)(intptr_t)action);
+}
+
+static lv_obj_t *settings_text(const char *text, int y)
+{
+    lv_obj_t *label = make_label(settings_page, text, &lv_font_montserrat_16,
+                                 lv_color_hex(COLOR_PRIMARY_TEXT));
+    lv_obj_set_width(label, 420);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_pos(label, 30, y);
+    return label;
+}
+
+static void show_settings(int section)
+{
+    static const char *const titles[] = {
+        "Settings", "Wi-Fi", "Codex account", "Display", "Software update", "System"
+    };
+    if (section < SETTINGS_HOME || section > SETTINGS_SYSTEM) return;
+    (void)meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
+    (void)apply_brightness_action(METER_ACTIVITY_WAKE);
+    lv_obj_clean(settings_page);
+    lv_obj_remove_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_pos(make_label(settings_page, titles[section], &lv_font_montserrat_24,
+                             lv_color_hex(COLOR_PRIMARY_TEXT)), 30, 30);
+    settings_button(settings_page, 30, 406, 135, 48,
+                    section == SETTINGS_HOME ? "Close" : "Back",
+                    section == SETTINGS_HOME ? SETTINGS_CLOSE : SETTINGS_HOME);
+    switch (section) {
+    case SETTINGS_HOME:
+        for (int i = SETTINGS_WIFI; i <= SETTINGS_SYSTEM; ++i) {
+            settings_button(settings_page, 30, 78 + (i - 1) * 61, 420, 52, titles[i], i);
+        }
+        break;
+    case SETTINGS_WIFI:
+        settings_text("This preview uses a paired PC. Its local setup portal configures the host connection, not a standalone Codex account.", 91);
+        if (s_recovery_callback) {
+            settings_button(settings_page, 30, 215, 420, 54, "Open local setup", SETTINGS_SETUP);
+        } else {
+            settings_text("Local setup is unavailable in this build.", 220);
+        }
+        break;
+    case SETTINGS_ACCOUNT:
+        settings_text("Device login is not available in this firmware. No device code or OpenAI tokens are requested.", 91);
+        break;
+    case SETTINGS_DISPLAY:
+        settings_value = settings_text("", 91);
+        lv_label_set_text_fmt(settings_value, "Brightness: %u%%  |  Night mode: %s",
+                              (unsigned)active_brightness, night_mode ? "On" : "Off");
+        settings_button(settings_page, 30, 145, 200, 54, "Dimmer", SETTINGS_DIMMER);
+        settings_button(settings_page, 250, 145, 200, 54, "Brighter", SETTINGS_BRIGHTER);
+        settings_button(settings_page, 30, 215, 420, 54, "Toggle night mode", SETTINGS_NIGHT);
+        settings_text("Night mode caps brightness at 20%. Idle dimming remains active on the usage screens.", 292);
+        break;
+    case SETTINGS_UPDATE:
+        settings_text("OTA is not available in this preview. Use the USB installer and recovery guide.", 91);
+        break;
+    case SETTINGS_SYSTEM:
+        settings_text("Waveshare ESP32-S3 Touch AMOLED 2.16\n480 x 480  |  CodexUsageDisplay", 91);
+        lv_label_set_text_fmt(settings_text("", 170), "Firmware: %s", firmware_version);
+        settings_text("Factory reset is not available in this preview.", 226);
+        break;
+    }
+}
+
 void meter_ui_create(lv_display_t *display)
 {
     lv_obj_t *screen = lv_display_get_screen_active(display);
@@ -972,6 +1107,11 @@ void meter_ui_create(lv_display_t *display)
     create_overview_page(screen);
     create_details_page(screen);
     create_header(screen);
+    settings_button(screen, 24, 430, 136, 46, "Settings", SETTINGS_HOME);
+    settings_page = make_page(screen);
+    lv_obj_set_style_bg_color(settings_page, lv_color_hex(COLOR_BACKGROUND), 0);
+    lv_obj_set_style_bg_opa(settings_page, LV_OPA_COVER, 0);
+    lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
     set_active_page(0);
     apply_primary_level(QUOTA_LEVEL_UNKNOWN);
     apply_extra_level(QUOTA_LEVEL_UNKNOWN);
@@ -1130,7 +1270,12 @@ void meter_ui_render(
 #ifdef METER_UI_SIMULATOR
 void meter_ui_simulator_set_page(uint8_t page)
 {
-    set_active_page(page);
+    if (page < 2) {
+        lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+        set_active_page(page);
+    } else {
+        show_settings(page - 2);
+    }
 }
 #endif
 

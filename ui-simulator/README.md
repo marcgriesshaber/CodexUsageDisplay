@@ -91,7 +91,8 @@ Supported scenarios are `healthy`, `attention`, `critical`, `cached`, `offline`,
 `five-hour`, `model-low`, `battery-low`, `no-secondary`, `five-hour-zero`,
 `weekly-zero`, `syncing`, `finding`, `pairing`, and `setup` (legacy setup status with
 synthetic credentials). Supported pages are `overview` and
-`details`.
+`details`, plus `settings`, `wifi`, `account`, `display`, `update`, and `system` for
+the device menu. The simulator tests the menu, not radio, OpenAI login, or OTA.
 
 Use deterministic screenshots to compare layout changes in a review. The command above
 stores them under `ui-simulator/screenshots/`, which is ignored by Git.

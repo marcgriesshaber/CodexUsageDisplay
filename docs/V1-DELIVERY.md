@@ -1,6 +1,6 @@
 # Version 1: USB, WLAN und OTA
 
-**Verbindlich für das erste stabile Release.** Diese Seite beschreibt die Zielumsetzung; die aktuelle Waveshare-Baseline implementiert kein eigenständiges Konto, WLAN-Setup oder OTA. Der USB-Installer und die CI-Paketprüfung sind bereits für die Baseline vorhanden.
+**Verbindlich für das erste stabile Release.** Diese Seite beschreibt die Zielumsetzung. Die USB-Vorschau hat einen Installer, CI-Paketprüfung und ein Gerätemenü für Helligkeit, Nachtmodus und Firmware-Informationen. Das bisherige WLAN-Portal richtet einen gekoppelten Host ein. Eigenständiges WLAN-Setup, Konto und OTA sind nicht implementiert; die entsprechenden Menüseiten zeigen diesen Status an.
 
 ## Einmalige Installation und WLAN
 

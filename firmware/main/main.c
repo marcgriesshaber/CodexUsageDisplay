@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "esp_err.h"
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "bsp/display.h"
 #include "bsp/esp-bsp.h"
@@ -17,6 +18,7 @@
 #include "meter_orientation.h"
 #include "meter_ui.h"
 #include "nvs_flash.h"
+#include "nvs.h"
 #include "sdkconfig.h"
 #include "transport.h"
 #include "usage_model.h"
@@ -198,6 +200,28 @@ static bool motion_activity_query(void *context)
 }
 #endif
 
+static bool save_display_settings(uint8_t brightness, bool night)
+{
+    nvs_handle_t handle;
+    if (nvs_open("display", NVS_READWRITE, &handle) != ESP_OK) return false;
+    esp_err_t result = nvs_set_u16(handle, "preferences", brightness | (night ? 0x100 : 0));
+    if (result == ESP_OK) result = nvs_commit(handle);
+    nvs_close(handle);
+    return result == ESP_OK;
+}
+
+static void load_display_settings(void)
+{
+    uint16_t value = CONFIG_METER_BRIGHTNESS;
+    nvs_handle_t handle;
+    if (nvs_open("display", NVS_READONLY, &handle) == ESP_OK) {
+        (void)nvs_get_u16(handle, "preferences", &value);
+        nvs_close(handle);
+    }
+    meter_ui_configure_display(value & 0xff, (value & 0x100) != 0,
+                               save_display_settings, esp_app_get_description()->version);
+}
+
 void app_main(void)
 {
     esp_err_t nvs_result = nvs_flash_init();
@@ -207,6 +231,7 @@ void app_main(void)
         nvs_result = nvs_flash_init();
     }
     ESP_ERROR_CHECK(nvs_result);
+    load_display_settings();
 
     s_snapshot_mutex = xSemaphoreCreateMutex();
     ESP_ERROR_CHECK(s_snapshot_mutex ? ESP_OK : ESP_ERR_NO_MEM);
@@ -243,7 +268,7 @@ void app_main(void)
     bsp_display_unlock();
 
     vTaskDelay(pdMS_TO_TICKS(STARTUP_REFRESH_PERIOD_MS + 100));
-    ESP_ERROR_CHECK(bsp_display_brightness_set(CONFIG_METER_BRIGHTNESS));
+    ESP_ERROR_CHECK(bsp_display_brightness_set(meter_ui_initial_brightness()));
 
 #if CONFIG_METER_AUTO_ROTATE || CONFIG_METER_MOTION_WAKE
     esp_err_t orientation_result = meter_orientation_start();

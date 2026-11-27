@@ -344,6 +344,13 @@ static bool page_from_name(const char *name, uint8_t *page)
         *page = 1;
         return true;
     }
+    static const char *const sections[] = {"settings", "wifi", "account", "display", "update", "system"};
+    for (uint8_t i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) {
+        if (strcmp(name, sections[i]) == 0) {
+            *page = i + 2;
+            return true;
+        }
+    }
     return false;
 }
 

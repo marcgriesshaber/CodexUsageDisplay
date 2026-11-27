@@ -30,3 +30,14 @@
 - AC12: Besitzerprüfung für Gerät und Konto ausstehend. Es wurde nicht geflasht, kein Konto authentifiziert und keine irreversible Einstellung verändert.
 
 Die Prüfungen der Baseline sind keine Freigabe für reale Credentials oder einen Release.
+
+## Einstellungsmenü der USB-Vorschau
+
+Der SDL-Simulator rendert dieselbe LVGL-Oberfläche wie die Firmware. Bei 480×480
+mit Maus-Eingaben geprüft: Menü öffnen, alle fünf Unterseiten aufrufen, zurück
+und schließen, Helligkeit von 65 auf 55 und zurück auf 65 Prozent stellen sowie
+Nachtmodus einschalten. ESP32-S3-Build mit ESP-IDF 5.5.5 und unverändertem Lockfile
+bestanden. Das Speichern der Anzeigeeinstellungen in NVS und die tatsächliche
+Panel-Helligkeit benötigen einen Geräte- und Neustarttest. Der lokale Host-Setup-
+Einstieg erscheint nur in dafür konfigurierten Firmware-Builds. Selbstständiges
+WLAN, Gerätecode-Login, OTA und Werksreset sind in dieser Vorschau nicht verfügbar.

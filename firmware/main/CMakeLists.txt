@@ -25,6 +25,7 @@ idf_component_register(
     REQUIRES
         bootloader_support
         bt
+        esp_app_format
         esp_driver_i2c
         esp_event
         esp_http_client
