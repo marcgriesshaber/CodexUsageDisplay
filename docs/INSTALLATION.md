@@ -4,6 +4,24 @@
 
 ## Windows – USB-Test am Besitzergerät (noch nicht ausgeführt)
 
+### Ohne Build aus einem vertrauenswürdigen USB-Paket
+
+ZIP entpacken, PowerShell im entpackten Ordner öffnen. Python 3.10+ vorausgesetzt:
+
+```powershell
+py .\install-display.py --port COM5
+py -m pip install esptool==4.12.0
+py .\install-display.py --port COM5 --flash
+```
+
+Den tatsächlichen COM-Port einsetzen. Der erste Aufruf prüft Layout und
+Prüfsummen, greift aber nicht auf das Gerät zu. Erst `--flash` schreibt. Die
+SHA-256-Prüfung erkennt Beschädigung, authentifiziert aber kein fremdes Paket.
+Nur ein selbst gebautes oder vom Projekt auf vertrauenswürdigem Weg erhaltenes
+Paket verwenden. Bei bestehender Firmware zuerst die Recovery-Hinweise lesen.
+
+### Aus dem Quellcode bauen
+
 Git, VS Code und die offizielle Espressif-ESP-IDF-Erweiterung mit **ESP-IDF 5.5.5** installieren. Im ESP-IDF-Terminal des sauberen Checkouts:
 
 ```powershell

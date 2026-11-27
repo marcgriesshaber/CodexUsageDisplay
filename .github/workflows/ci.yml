@@ -31,11 +31,16 @@ jobs:
           SDL_VIDEODRIVER=dummy ui-simulator/build-ci/codex_meter_ui_simulator \
             --scenario five-hour --page overview --screenshot "$RUNNER_TEMP/five-hour-overview.bmp"
           test -s "$RUNNER_TEMP/five-hour-overview.bmp"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: upstream-ui-simulator
-          path: ${{ runner.temp }}/five-hour-overview.bmp
-          if-no-files-found: error
+      - name: Test USB packaging and installer without a device
+        run: |
+          python3 scripts/package-display.py firmware/build "$RUNNER_TEMP/display-usb.zip"
+          python3 -m zipfile -e "$RUNNER_TEMP/display-usb.zip" "$RUNNER_TEMP/display-usb"
+          python3 "$RUNNER_TEMP/display-usb/install-display.py" --port COM5
+          printf 'corruption' >> "$RUNNER_TEMP/display-usb/codex_usage_meter.bin"
+          if python3 "$RUNNER_TEMP/display-usb/install-display.py" --port COM5; then
+            echo 'Installer accepted a corrupted image' >&2
+            exit 1
+          fi
 
   host-and-policy-tests:
     runs-on: windows-latest

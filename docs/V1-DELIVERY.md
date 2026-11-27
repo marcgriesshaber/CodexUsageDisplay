@@ -1,0 +1,27 @@
+# Version 1: USB, WLAN und OTA
+
+**Verbindlich für das erste stabile Release.** Diese Seite beschreibt die Zielumsetzung; die aktuelle Waveshare-Baseline implementiert kein eigenständiges Konto, WLAN-Setup oder OTA. Der USB-Installer und die CI-Paketprüfung sind bereits für die Baseline vorhanden.
+
+## Einmalige Installation und WLAN
+
+1. Unter Windows das USB-Paket entpacken und `install-display.py` mit dem COM-Port ausführen. Ohne `--flash` wird nur geprüft. Die Anleitung führt über Treiber/Port, vertrauenswürdiges Paket, Diagnose und Wiederherstellung.
+2. Am Gerät `WLAN einrichten` wählen. Nur nach physischer Freigabe startet der zeitlich begrenzte, zufällig passwortgeschützte Setup-Hotspot. Das Telefon verbindet sich lokal und wählt das 2,4-GHz-Heimnetz. ESP-IDF Unified Provisioning mit Security 2 ist der bevorzugte Weg; vor Festlegung Smartphone-Client und Gerätefluss praktisch prüfen. Falls das nicht verlässlich funktioniert, WLAN-Eingabe direkt per Touch statt eines unverschlüsselten Webformulars.
+3. Neue WLAN-Daten erst nach erfolgreicher Verbindung übernehmen; bei Fehler alte Einstellungen erhalten. Nach Erfolg oder Timeout Setup schließen. Reconnect ohne PC, Netzwerkwechsel erneut physisch freigeben. Codex-Anmeldung separat, nach Gate 0; kein OpenAI- oder GitHub-Token im WLAN-Setup.
+
+## OTA: Freigegebene Versionen, keine Builds von jedem Commit
+
+Aus `Einstellungen → Softwareupdate` oder einer periodischen Hintergrundprüfung ermittelt das Gerät die neueste freigegebene stabile Version. v1 installiert erst nach Bestätigung am Gerät. Version, Modell, Hash und Länge sind Teil eines signierten Manifests. Das Gerät prüft HTTPS, Signatur, Kompatibilität und Version, schreibt ausschließlich in die inaktive OTA-Partition und startet erst nach vollständiger Verifikation neu. Zwei OTA-Slots und `otadata` von der USB-Erstinstallation an. Die neue App bestätigt den Start nach lokalen Selbsttests (UI, Konfigurationszugriff, Netzwerk-Task); eine vorübergehende Internet-/Codex-Störung darf kein Rollback auslösen. Bei fehlgeschlagenem Start zurück auf die letzte funktionierende App. USB-Recovery bleibt erhalten. Keine eFuse-Schritte ohne separate Freigabe.
+
+### Downloadquelle und Datenschutz
+
+**Empfehlung:** Quellrepo privat lassen. Ein getrenntes öffentlich lesbares GitHub-Release-Repo liefert ausschließlich das signierte OTA-Image und das Manifest. Kein PAT auf dem Gerät, kein eigener oder laufender Update-Server, kein öffentlicher Quellcode. Die Firmware-BIN wäre öffentlich herunterladbar; Veröffentlichung oder Einrichtung dieses Repos braucht ausdrücklich die Freigabe des Besitzers. OpenAI- und WLAN-Secrets gehören niemals in Builds.
+
+Alternativen: Private Release-Downloads brauchen GitHub-Anmeldung mit Leserechten; dafür müsste das Gerät zusätzlich ein GitHub-Credential schützen und erneuern. Nicht empfohlen. Signiertes lokales Update vom Handy erlaubt vollständig private Dateien, erfüllt aber nicht den Wunsch, dass das Gerät die aktuelle Firmware selbst zieht. Für ein dauerhaft privates Release muss diese Entscheidung erneut getroffen werden.
+
+## GitHub Actions
+
+- PRs und `main`: gepinnter ESP-IDF-Build, Windows-Tests, Simulator-Smoke-Test und Prüfung, dass das USB-Paket gültig ist und beschädigte Images vor dem Schreiben zurückgewiesen werden. Kein Upload von temporären Screenshots: Das GitHub-Actions-Artefaktkontingent dieses Kontos war erschöpft und hatte den ansonsten erfolgreichen Job rot gemacht.
+- Stabiler Release: separater, explizit freigegebener Vorgang; Build, Versionsprüfung, Signierung, USB-ZIP, OTA-Image und Manifest. Keine Signier- oder Publiziercredentials in PR-Jobs; kein automatisches Veröffentlichen aus einem PR. Nur die freigegebenen OTA-Dateien in den getrennten Downloadkanal kopieren.
+- Vor dem ersten Release auf dem realen Board prüfen: Einrichtung per Smartphone und erneute Verbindung nach Stromverlust; USB-Erstinstallation; gültiges OTA; falsche Signatur/Board/Version; Abbruch mitten im Download; Rollback nach fehlerhaftem Start und USB-Recovery. Budget-Authentifizierung und vollständige Abnahme bleiben in den bestehenden Issues.
+
+Referenzen: [ESP-IDF OTA](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-reference/system/ota.html), [Unified Provisioning](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-reference/provisioning/provisioning.html), [GitHub Release-Dateien](https://docs.github.com/en/rest/releases/assets).
