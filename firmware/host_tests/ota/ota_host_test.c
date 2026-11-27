@@ -70,6 +70,9 @@ int esp_http_client_read(esp_http_client_handle_t h, char *buf, int len)
 {
     if (mode == 8 && h->offset >= 1024) return -ESP_ERR_HTTP_EAGAIN;
     size_t n = h->size - h->offset;
+    if (mode == 12 && n > 7) n = 7;
+    if (mode == 13 && h->offset > 0) return 0;
+    if (mode == 13 && n > 7) n = 7;
     if (n > (size_t)len) n = (size_t)len;
     memcpy(buf, h->data + h->offset, n);
     h->offset += n;
@@ -111,6 +114,10 @@ int main(void)
     mode = 2; gets = 0;
     TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_RESPONSE && gets == MAX_REDIRECTS + 1);
     mode = 4;
+    TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_SIZE);
+    mode = 12;
+    TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_OK);
+    mode = 13;
     TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_SIZE);
     mode = 0;
     manifest_fixture[0] ^= 1;
