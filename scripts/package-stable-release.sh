@@ -18,8 +18,8 @@ root=$(pwd -P)
 sha=$(git rev-parse --verify HEAD)
 [[ $(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") == "$sha" ]] || die 'Tag must point to local HEAD'
 require_remote_head() {
-    [[ $(gh api --hostname github.com "repos/$repo/commits/refs/heads/main" --jq .sha) == "$sha" &&
-       $(gh api --hostname github.com "repos/$repo/commits/refs/tags/$tag" --jq .sha) == "$sha" ]] ||
+    [[ $(gh api --hostname github.com "repos/$repo/commits/refs%2Fheads%2Fmain" --jq .sha) == "$sha" &&
+       $(gh api --hostname github.com "repos/$repo/commits/refs%2Ftags%2F$tag" --jq .sha) == "$sha" ]] ||
         die 'Remote main and the existing remote tag must point to the build commit'
     gh run list --repo "github.com/$repo" --workflow ci.yml --branch main \
         --commit "$sha" --event push --status success --limit 1 \

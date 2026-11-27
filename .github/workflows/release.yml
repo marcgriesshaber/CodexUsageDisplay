@@ -74,7 +74,7 @@ jobs:
           set -euo pipefail
           name="CodexUsageDisplay-${VERSION_TAG}-USB-preview.zip"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/heads/main" --jq .sha)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$VERSION_TAG" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$VERSION_TAG" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$VERSION_TAG" "$name" "$name.sha256" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false --generate-notes \
             --title "CodexUsageDisplay $VERSION_TAG – USB preview" \
