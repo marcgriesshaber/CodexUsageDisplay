@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CodexMeter</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="device" aria-live="polite">
+      <header>
+        <div>
+          <p class="eyebrow">OPENAI · CODEX</p>
+          <h1 id="plan-title">Codex 额度</h1>
+        </div>
+        <span id="status" class="status">连接中</span>
+      </header>
+
+      <section class="account-switcher" aria-label="账号切换">
+        <button id="account-prev" type="button" aria-label="上一个账号">←</button>
+        <div id="account-identity" class="account-identity">
+          <strong id="account-label">当前账号</strong>
+          <span>
+            <code id="account-id">--</code>
+            <b id="account-position" hidden></b>
+          </span>
+        </div>
+        <button id="account-next" type="button" aria-label="下一个账号">→</button>
+      </section>
+      <p id="account-message" class="account-message" role="status" hidden></p>
+
+      <section class="hero">
+        <div class="ring" id="ring">
+          <div class="ring-inner">
+            <strong id="remaining">--</strong>
+            <span>% 剩余</span>
+          </div>
+        </div>
+        <div class="hero-copy">
+          <p id="window">-- 天窗口</p>
+          <strong id="used">已使用 --%</strong>
+          <span id="reset">重置时间 --</span>
+        </div>
+      </section>
+
+      <section class="bar-card">
+        <div class="bar-label">
+          <span>本周期</span>
+          <span id="captured">尚未同步</span>
+        </div>
+        <div class="bar"><i id="bar"></i></div>
+      </section>
+
+      <section class="extra-card">
+        <div>
+          <p id="extra-name">附加额度</p>
+          <strong id="extra-remaining">--%</strong>
+        </div>
+        <span id="extra-reset">等待数据</span>
+      </section>
+
+      <section class="pairing-card" aria-labelledby="pairing-title">
+        <div class="pairing-heading">
+          <div>
+            <p class="eyebrow" id="pairing-title">设备配对</p>
+            <span>仅在本机页面显示</span>
+          </div>
+          <button id="copy-token" type="button">复制令牌</button>
+        </div>
+        <dl>
+          <div>
+            <dt>主机 ID</dt>
+            <dd><code id="host-id">加载中</code></dd>
+          </div>
+          <div>
+            <dt>配对令牌</dt>
+            <dd><code id="pairing-token">加载中</code></dd>
+          </div>
+        </dl>
+      </section>
+
+      <footer>
+        <span id="next-poll">每分钟自动刷新</span>
+        <span class="live-dot"></span>
+      </footer>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

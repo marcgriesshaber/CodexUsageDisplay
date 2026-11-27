@@ -1,0 +1,68 @@
+name: Versioned USB preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag at main HEAD, e.g. v0.1.0-beta.1'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: usb-preview-release
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require successful CI on this main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+            --commit "$GITHUB_SHA" --event push --status success --limit 1 \
+            --json conclusion --jq 'length == 1' | grep -x true
+      - name: Check the version tag and build the USB preview
+        env:
+          VERSION_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_TAG" =~ ^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-(alpha|beta|rc)\.(0|[1-9][0-9]*)$ ]]
+          test "$(git rev-parse "refs/tags/$VERSION_TAG^{commit}")" = "$GITHUB_SHA"
+          docker run --rm -e PROJECT_VERSION="${VERSION_TAG#v}" -v "$PWD:/src" -w /src/firmware \
+            espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
+            bash -ec 'idf.py -DMETER_INCLUDE_LOCAL_CONFIG=OFF -DPROJECT_VER="$PROJECT_VERSION" set-target esp32s3; idf.py -DMETER_INCLUDE_LOCAL_CONFIG=OFF -DPROJECT_VER="$PROJECT_VERSION" build'
+          git diff --exit-code -- firmware/dependencies.lock
+          python3 -c 'import json,sys; assert json.load(open("firmware/build/project_description.json"))["project_version"] == sys.argv[1]' "${VERSION_TAG#v}"
+          name="CodexUsageDisplay-${VERSION_TAG}-USB-preview.zip"
+          python3 scripts/package-display.py firmware/build "$name"
+          python3 -m zipfile -e "$name" "$RUNNER_TEMP/usb"
+          python3 "$RUNNER_TEMP/usb/install-display.py" --port COM5
+          sha256sum "$name" > "$name.sha256"
+      - name: Create an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          name="CodexUsageDisplay-${VERSION_TAG}-USB-preview.zip"
+          gh release create "$VERSION_TAG" "$name" "$name.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false --generate-notes \
+            --title "CodexUsageDisplay $VERSION_TAG – USB preview" \
+            --notes 'Waveshare USB baseline only. No standalone Codex login or OTA. Read the bundled installation and recovery guide. Do not enter production credentials.'
+          gh release view "$VERSION_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets,body \
+            --jq '.isDraft and .isPrerelease and (.assets | length == 2) and (.body | startswith("Waveshare USB baseline only."))' | grep -x true
