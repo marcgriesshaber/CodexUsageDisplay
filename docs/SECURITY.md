@@ -1,0 +1,9 @@
+# Sicherheit: Baseline und Abnahmebedingungen
+
+In der aktuellen Baseline sind NVS-Verschlüsselung, Flash Encryption und Secure Boot nicht aktiviert. Baseline und Simulator dürfen keine produktiven Zugangsdaten erhalten. Keine Schlüssel, echten HTTP-Nutzdaten, Tokens oder WLAN-Passwörter in Git, CI, Logs, Bildschirmfotos oder Agentenprompts.
+
+Für P2 gilt: nur bestätigte, autorisierte Authentifizierung; HTTPS mit CA-Kette und Hostname-Prüfung nach Zeitsynchronisation. Keine Redirects mit Credentials zu anderen Hosts, keine 403-Umgehung. Statuskategorien statt HTTP-Body protokollieren. Ein einzelner Worker erneuert zusammengehörige Tokens und schreibt sie als konsistenten Datensatz in verschlüsselte NVS; falls der Server den alten Refresh-Token bereits rotiert hat und das Gerät vor dem Commit ausfällt, kann eine neue Anmeldung nötig sein. `invalid_grant` erzwingt eine erneute Anmeldung statt einer Schleife.
+
+Physische Freigabe für kurzlebiges Setup; echte Tokens nur über einen verifizierten lokalen USB-Kanal oder ein zugelassenes Geräteanmeldeverfahren, nicht über LAN-HTTP. Keine UI- oder Web-Exportfunktion. Neuinstallation und Reset müssen Konfigurationsverlust klar ankündigen; Factory Reset braucht physische Bestätigung. Irreversible Einstellungen für Hardware-Schlüssel oder Secure Boot ausschließlich nach Hardware- und Recovery-Test mit ausdrücklicher Besitzerfreigabe. Siehe [ESP-IDF NVS-Verschlüsselung](https://docs.espressif.com/projects/esp-idf/en/v5.5.5/esp32s3/api-reference/storage/nvs_encryption.html).
+
+Für P4 gilt: nur passend signierte, kompatible Images akzeptieren; inaktiven OTA-Slot schreiben, Boot-Selbsttest und Rollback prüfen; USB-Recovery erhalten. Kein Release oder eFuse-Schritt in CI. Die Regeln beschreiben das Ziel, nicht bereits implementierte Mechanismen.
