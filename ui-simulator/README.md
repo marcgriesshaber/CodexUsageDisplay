@@ -101,7 +101,7 @@ touches the device or its storage.
 Use deterministic screenshots to compare layout changes in a review. The command above
 stores them under `ui-simulator/screenshots/`, which is ignored by Git.
 
-## Standalone Wi-Fi and OTA fixture
+**Standalone Wi-Fi and OTA fixture**
 
 Build with `-DMETER_SIMULATOR_STANDALONE=ON` in a different build directory to
 exercise the device's standalone Wi-Fi and OTA sections together. Both sections
