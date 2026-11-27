@@ -61,8 +61,8 @@ jobs:
           set -euo pipefail
           name="CodexUsageDisplay-${VERSION_TAG}-USB-preview.zip"
           gh release create "$VERSION_TAG" "$name" "$name.sha256" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false --generate-notes \
             --title "CodexUsageDisplay $VERSION_TAG – USB preview" \
             --notes 'Waveshare USB baseline only. No standalone Codex login or OTA. Read the bundled installation and recovery guide. Do not enter production credentials.'
-          gh release view "$VERSION_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets \
-            --jq '.isDraft and .isPrerelease and (.assets | length == 2)' | grep -x true
+          gh release view "$VERSION_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets,body \
+            --jq '.isDraft and .isPrerelease and (.assets | length == 2) and (.body | startswith("Waveshare USB baseline only."))' | grep -x true
