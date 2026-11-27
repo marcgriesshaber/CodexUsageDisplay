@@ -15,7 +15,7 @@ async function withTempDirectory(callback) {
   }
 }
 
-test("the OS atomically blocks a second instance and releases on close", async () => {
+test("the OS atomically blocks a second instance and releases on close", { skip: process.platform !== "win32" && "requires Windows named pipes" }, async () => {
   await withTempDirectory(async (stateDirectory) => {
     const first = await acquireSingleInstanceLock({ stateDirectory });
     await assert.rejects(

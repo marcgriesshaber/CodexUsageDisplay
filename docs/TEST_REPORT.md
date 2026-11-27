@@ -7,7 +7,7 @@
 | C-Policy-Tests | 7/7 bestanden. |
 | BLE-Protokolltests | 18/18 bestanden (Python). |
 | Dokumentation | `npm run test:docs`: 14 bilinguale Upstream-Dateien geprüft. |
-| Legacy-Host (Node.js 22, Linux) | 90/91 bestanden; der Test für die native Einzelinstanz-Sperre erfordert Windows. Der Windows-Job bleibt dafür zuständig. |
+| Legacy-Host (Node.js 22, Linux) | 90 bestanden, 0 fehlgeschlagen, 1 übersprungen. Der native Named-Pipe-Test läuft weiterhin unter Windows; der Test für die Ablehnung nicht unterstützter Plattformen läuft auch unter Linux. |
 
 ## Ansicht vor jedem UI-Umbau
 
