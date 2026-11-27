@@ -1,5 +1,9 @@
 #include "meter_wifi_setup.h"
 #include "meter_wifi_standalone.h"
+#include "sdkconfig.h"
+#if CONFIG_METER_OTA_ENABLED
+#include "meter_ota.h"
+#endif
 
 #include <stdatomic.h>
 #include <string.h>
@@ -25,6 +29,9 @@ static void wifi_task(void *arg)
         } else {
             int previous = atomic_load(&state);
             const bool online = meter_wifi_standalone_poll();
+#if CONFIG_METER_OTA_ENABLED
+            if (online) meter_ota_on_network_ready();
+#endif
             if (previous == OFFLINE || previous == CONNECTED) {
                 atomic_compare_exchange_strong(&state, &previous, online ? CONNECTED : OFFLINE);
             }
