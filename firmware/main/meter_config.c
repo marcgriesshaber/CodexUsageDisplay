@@ -497,3 +497,11 @@ esp_err_t meter_config_clear(void)
     nvs_close(handle);
     return error;
 }
+
+esp_err_t meter_config_reset_connection(void)
+{
+    // Save an unpaired record so boot cannot import historical build defaults again.
+    meter_config_t config = {.port = configured_default_port()};
+    generate_setup_psk(config.setup_psk);
+    return meter_config_save(&config);
+}

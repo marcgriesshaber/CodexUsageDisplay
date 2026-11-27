@@ -36,6 +36,10 @@ target_include_directories(
         "${CMAKE_CURRENT_LIST_DIR}/../firmware/main"
 )
 target_compile_definitions(codex_meter_ui_simulator PRIVATE METER_UI_SIMULATOR=1)
+option(METER_SIMULATOR_STANDALONE "Render standalone Wi-Fi and OTA controls with fixtures" OFF)
+if(METER_SIMULATOR_STANDALONE)
+    target_compile_definitions(codex_meter_ui_simulator PRIVATE CONFIG_METER_WIFI_STANDALONE=1 CONFIG_METER_OTA_ENABLED=1)
+endif()
 if(MSVC)
     target_compile_options(
         codex_meter_ui_simulator

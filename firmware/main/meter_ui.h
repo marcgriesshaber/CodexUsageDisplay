@@ -14,6 +14,7 @@ void meter_ui_create(lv_display_t *display);
 void meter_ui_configure_display(uint8_t brightness, bool night,
                                 meter_ui_save_display_t save, const char *version);
 int meter_ui_initial_brightness(void);
+void meter_ui_configure_reset(bool (*request_reset)(void), const char *boot_error);
 void meter_ui_set_recovery_callback(meter_ui_recovery_callback_t callback,
                                     void *context);
 void meter_ui_set_motion_query(meter_ui_motion_query_t query, void *context);

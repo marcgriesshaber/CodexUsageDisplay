@@ -54,8 +54,9 @@ On Windows with the Ninja build shown above:
 .\ui-simulator\build\codex_meter_ui_simulator.exe
 ```
 
-Click either page, or use the left and right arrow keys, to switch between the compact
-overview and the details page. Press `C` to toggle the charging state.
+Use the labeled **Details** / **Overview** buttons, tap the quota page, or use the left
+and right arrow keys. Settings closes back to the page you opened it from. Press `C`
+to toggle the charging state.
 
 | Key | Scenario |
 | --- | --- |
@@ -90,12 +91,40 @@ New-Item -ItemType Directory -Force .\ui-simulator\screenshots | Out-Null
 Supported scenarios are `healthy`, `attention`, `critical`, `cached`, `offline`,
 `five-hour`, `model-low`, `battery-low`, `no-secondary`, `five-hour-zero`,
 `weekly-zero`, `syncing`, `finding`, `pairing`, and `setup` (legacy setup status with
-synthetic credentials). Supported pages are `overview` and
+synthetic credentials), plus `primary-expired`, `extra-expired`, and `long-labels`.
+Supported pages are `overview` and
 `details`, plus `settings`, `wifi`, `account`, `display`, `update`, and `system` for
-the device menu. The simulator tests the menu, not radio, OpenAI login, or OTA.
+the device menu, and `reset` for the factory reset confirmation. `--reset-fails`
+injects a storage-request failure at the confirmation step; the simulator never
+touches the device or its storage.
 
 Use deterministic screenshots to compare layout changes in a review. The command above
 stores them under `ui-simulator/screenshots/`, which is ignored by Git.
+
+## Standalone Wi-Fi and OTA fixture
+
+Build with `-DMETER_SIMULATOR_STANDALONE=ON` in a different build directory to
+exercise the device's standalone Wi-Fi and OTA sections together. Both sections
+render production `meter_ui.c`. Wi-Fi simulates rejected credentials after
+local validation. The OTA fixture offers an update after a check, then simulates
+failure after confirmed installation; a new check can offer it again. There
+are no sockets, downloads, signature checks, storage writes or device reboots.
+Usage stays unavailable in this variant, even after Wi-Fi input.
+
+On Linux with Xvfb, SDL2, libXtst, Pillow with XCB and Tesseract, run real X11
+pointer interactions alongside deterministic SDL captures:
+
+```sh
+xvfb-run -a -s '-screen 0 480x480x24' python3 ui-simulator/check-interactions.py \
+  ui-simulator/build/codex_meter_ui_simulator ui-simulator/screenshots/readiness/after
+xvfb-run -a -s '-screen 0 480x480x24' python3 ui-simulator/check-interactions.py \
+  ui-simulator/build-standalone/codex_meter_ui_simulator \
+  ui-simulator/screenshots/readiness/standalone --standalone
+```
+
+For the production one-minute pixel-shift check, use the first command with a
+different output directory and `--burn-in`. This verifies the framebuffer moves,
+not the panel, brightness, or effective burn-in prevention.
 
 ## 🧭 Interpret simulator results
 

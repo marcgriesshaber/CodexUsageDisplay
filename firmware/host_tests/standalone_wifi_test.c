@@ -37,7 +37,7 @@ enum {
 #define WIFI_INIT_CONFIG_DEFAULT() ((wifi_init_config_t){1})
 
 static bool release_mode, keys_ready, encrypted, radio, have_ip, associated, fail_write;
-static bool pending_valid;
+static bool pending_valid, fail_commit;
 static unsigned attempts, writes, bits;
 static TickType_t ticks;
 static esp_netif_t netif;
@@ -98,6 +98,7 @@ static esp_err_t nvs_erase_key(nvs_handle_t store, const char *key)
 static esp_err_t nvs_commit(nvs_handle_t store)
 {
     assert(store == NVS_READWRITE);
+    if (fail_commit) return ESP_FAIL;
     if (pending_valid) memcpy(stored, pending, sizeof stored);
     return ESP_OK;
 }
@@ -171,11 +172,13 @@ static esp_err_t esp_netif_get_ip_info(esp_netif_t *iface, esp_netif_ip_info_t *
 int main(void)
 {
     assert(meter_wifi_standalone_start() == ESP_ERR_NOT_SUPPORTED);
+    assert(meter_wifi_standalone_clear_saved() == ESP_ERR_NOT_SUPPORTED);
     assert(meter_wifi_standalone_configure("Demo", "synthetic") == ESP_ERR_INVALID_STATE);
     assert(!attempts && !writes);
     release_mode = true;
 #if CONFIG_NVS_ENCRYPTION && !CONFIG_ESP_COREDUMP_ENABLE
     assert(meter_wifi_standalone_start() == ESP_ERR_NVS_KEYS_NOT_INITIALIZED);
+    assert(meter_wifi_standalone_clear_saved() == ESP_ERR_NVS_KEYS_NOT_INITIALIZED);
 #endif
     keys_ready = true;
 #if CONFIG_NVS_ENCRYPTION && !CONFIG_ESP_COREDUMP_ENABLE
@@ -204,8 +207,16 @@ int main(void)
     assert(!strcmp(active_ssid, stored));
     associated = have_ip = false;
     assert(!meter_wifi_standalone_poll() && meter_wifi_standalone_poll());
+    assert(meter_wifi_standalone_clear_saved() == ESP_ERR_INVALID_STATE);
     assert(meter_wifi_standalone_forget() == ESP_OK);
     assert(!stored[0] && !radio && !meter_wifi_standalone_poll());
+    s_netif = NULL;
+    strcpy(stored, "Synthetic prior SSID");
+    fail_commit = true;
+    assert(meter_wifi_standalone_clear_saved() == ESP_FAIL && stored[0]);
+    fail_commit = false;
+    assert(meter_wifi_standalone_clear_saved() == ESP_OK && !stored[0] && !radio);
+    assert(meter_wifi_standalone_clear_saved() == ESP_OK && !radio);
 #else
     assert(meter_wifi_standalone_start() == ESP_ERR_NOT_SUPPORTED);
     assert(!radio && !writes);

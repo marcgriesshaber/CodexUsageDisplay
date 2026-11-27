@@ -24,3 +24,6 @@ esp_err_t meter_wifi_standalone_configure(const char *ssid, const char *passphra
 // Call only after physical confirmation; stops STA and removes only the
 // standalone record. A store error means the record may remain after reboot.
 esp_err_t meter_wifi_standalone_forget(void);
+
+// Factory-reset path, before any radio or credential worker starts.
+esp_err_t meter_wifi_standalone_clear_saved(void);
