@@ -18,14 +18,30 @@
 Die Preview-Pipeline akzeptiert absichtlich keine stabilen Tags. Der getrennte
 Kandidatenpfad `scripts/package-stable-release.sh` prüft den stabilen Tag gegen
 `main` und den grünen CI-Lauf desselben Commits. Er baut aus diesem Commit das
-USB-Paket, signiert das OTA-Manifest lokal und prüft die Signatur. Der private
+gemeinsame Profil für geschütztes Standalone-WLAN und signiertes OTA mit Rollback,
+erstellt das USB-Provisionierungspaket, signiert das OTA-Manifest lokal und prüft
+die Signatur. Der private
 Schlüssel bleibt beim Besitzer; er wird weder in den Build-Container noch zu
 GitHub übertragen. `--draft` erlaubt einen unveröffentlichten GitHub-Entwurf mit
 Release Notes. Ohne die Option erstellt das Skript nur lokale Dateien.
+
+```bash
+bash scripts/package-stable-release.sh OWNER/REPO v1.0.0 /secure/ota-signing.pem /path/to/new-output-dir
+```
+
+Das ZIP `CodexUsageDisplay-v1.0.0-USB-provisioning.zip` ist **nur zur Prüfung**.
+Es enthält unverschlüsselte Build-Artefakte, keine fertigen Installations- oder
+Recovery-Images. Der Installer verweigert `--flash`; der Bootloader aktiviert die
+Flash-Verschlüsselung nicht beim ersten Start. Die getrennte, irreversible
+Provisionierung und der verschlüsselte Recovery-Pfad müssen vom Besitzer vor
+jedem Hardwaretest freigegeben werden. Siehe [Provisionierung](PROVISIONING.md).
 
 **Nicht veröffentlichen**, solange die [V1-Abnahme](V1-DELIVERY.md) fehlt:
 WLAN ohne PC, bestätigter Codex-Kontozugriff, erfolgreiche USB-Erstinstallation,
 signiertes OTA auf dem echten Board, Ablehnung falscher Images, Abbruch,
 Rollback und USB-Recovery. Die Hardwareabnahme ist kein CI-Ergebnis. Geräte
-laden keine Entwürfe oder Vorschauversionen. Bei öffentlichem Quellrepo ist kein
-zweites Repository erforderlich.
+laden keine Entwürfe oder Vorschauversionen. Das OTA-Ziel wird ohne GitHub-Token
+abgerufen; vor der Freigabe muss der konfigurierte stabile Download-Endpunkt
+öffentlich erreichbar sein. Bei öffentlichem Quellrepo ist kein zweites
+Repository erforderlich. Erst nach Abnahme den Entwurf manuell veröffentlichen
+und als neuestes stabiles Release markieren.

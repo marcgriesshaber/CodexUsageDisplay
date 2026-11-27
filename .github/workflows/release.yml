@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
             --commit "$GITHUB_SHA" --event push --status success --limit 1 \
-            --json conclusion --jq 'length == 1' | grep -x true
+            --json headSha,conclusion --jq ". == [{\"headSha\":\"$GITHUB_SHA\",\"conclusion\":\"success\"}]" | grep -x true
       - name: Check the version tag and build the USB preview
         env:
           VERSION_TAG: ${{ inputs.tag }}
@@ -52,7 +52,13 @@ jobs:
             espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
             bash -ec 'idf.py -DMETER_INCLUDE_LOCAL_CONFIG=OFF -DPROJECT_VER="$PROJECT_VERSION" set-target esp32s3; idf.py -DMETER_INCLUDE_LOCAL_CONFIG=OFF -DPROJECT_VER="$PROJECT_VERSION" build'
           git diff --exit-code -- firmware/dependencies.lock
-          python3 -c 'import json,sys; assert json.load(open("firmware/build/project_description.json"))["project_version"] == sys.argv[1]' "${VERSION_TAG#v}"
+          python3 - "${VERSION_TAG#v}" <<'PY'
+          from pathlib import Path
+          import sys
+          image = Path('firmware/build/codex_usage_meter.bin').read_bytes()
+          assert image[32:36] == bytes.fromhex('3254cdab'), 'missing app descriptor'
+          assert image[48:80].split(b'\0', 1)[0].decode('ascii') == sys.argv[1], 'app version differs from tag'
+          PY
           name="CodexUsageDisplay-${VERSION_TAG}-USB-preview.zip"
           python3 scripts/package-display.py --layout baseline firmware/build "$name"
           python3 -m zipfile -e "$name" "$RUNNER_TEMP/usb"
@@ -73,8 +79,8 @@ jobs:
         run: |
           set -euo pipefail
           name="CodexUsageDisplay-${VERSION_TAG}-USB-preview.zip"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/heads/main" --jq .sha)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$VERSION_TAG" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Fheads%2Fmain" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$VERSION_TAG" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$VERSION_TAG" "$name" "$name.sha256" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false --generate-notes \
             --title "CodexUsageDisplay $VERSION_TAG – USB preview" \
