@@ -8,6 +8,13 @@
 2. Am Gerät `WLAN einrichten` wählen. Nur nach physischer Freigabe startet der zeitlich begrenzte, zufällig passwortgeschützte Setup-Hotspot. Das Telefon verbindet sich lokal und wählt das 2,4-GHz-Heimnetz. ESP-IDF Unified Provisioning mit Security 2 ist der bevorzugte Weg; vor Festlegung Smartphone-Client und Gerätefluss praktisch prüfen. Falls das nicht verlässlich funktioniert, WLAN-Eingabe direkt per Touch statt eines unverschlüsselten Webformulars.
 3. Neue WLAN-Daten erst nach erfolgreicher Verbindung übernehmen; bei Fehler alte Einstellungen erhalten. Nach Erfolg oder Timeout Setup schließen. Reconnect ohne PC, Netzwerkwechsel erneut physisch freigeben. Codex-Anmeldung separat, nach Gate 0; kein OpenAI- oder GitHub-Token im WLAN-Setup.
 
+`meter_wifi_standalone.c` enthält den getrennten Stationsmodus, Wiederverbindung
+und Speichern nach erfolgreicher Verbindung. Er nimmt keine Zugangsdaten an,
+wenn der geschützte Speicher nicht verfügbar ist. Die Hosttests üben auch den
+Fehlerpfad ohne Verschlüsselung aus. Das Modul ist noch nicht mit der UI oder
+dem Firmware-Start verbunden. Das USB-Paket richtet keinen verschlüsselten
+Speicher ein und darf nicht für produktive WLAN-Zugangsdaten verwendet werden.
+
 ## OTA: Freigegebene Versionen, keine Builds von jedem Commit
 
 Ein getrenntes Entwicklungsprofil (`firmware/sdkconfig.ota-development`) definiert

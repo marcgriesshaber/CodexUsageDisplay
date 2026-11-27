@@ -29,6 +29,7 @@ jobs:
             bash -ec 'python "$IDF_PATH/components/partition_table/gen_esp32part.py" --flash-size 16MB partitions.ota.csv /tmp/ota-partitions.bin'
           test "$(stat -c %s firmware/build/codex_usage_meter.bin)" -lt 4194304
           python3 test/ota-manifest-test.py
+          python3 firmware/host_tests/standalone_wifi_test.py
           python3 test/usb-package-test.py
       - name: Build and render the original LVGL UI
         run: |

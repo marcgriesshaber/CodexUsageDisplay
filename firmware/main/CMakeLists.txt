@@ -27,6 +27,7 @@ idf_component_register(
         "meter_rotation.c"
         "meter_provisioning.c"
         "meter_ui.c"
+        "meter_wifi_standalone.c"
         "transport_ble_gatt.c"
         "transport_manager.c"
         "transport_manager_policy.c"
