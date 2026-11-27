@@ -1,4 +1,4 @@
-# Compile-only. Never flash on a device that is not explicitly approved for encryption.
+# Requires separately provisioned flash encryption. Do not flash these plaintext images.
 CONFIG_PARTITION_TABLE_OFFSET=0x10000
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.protected-development.csv"
 CONFIG_SECURE_FLASH_ENC_ENABLED=y

@@ -8,6 +8,7 @@
 #include "esp_netif_sntp.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
@@ -49,15 +50,29 @@ static void update_task(void *arg)
     vTaskDelete(NULL);
 }
 
-void meter_ota_request(bool install)
+static void request(bool install, bool automatic)
 {
     int previous = atomic_load(&state);
     if (previous == CHECKING || previous == INSTALLING || previous == RESTARTING ||
-        (install && previous != OFFERED)) return;
+        (automatic && previous == OFFERED) || (install && previous != OFFERED)) return;
     if (!atomic_compare_exchange_strong(&state, &previous, install ? INSTALLING : CHECKING)) return;
     if (xTaskCreate(update_task, "meter_ota", 9216, NULL, 4, NULL) != pdPASS) {
         atomic_store(&state, FAILED);
     }
+}
+
+void meter_ota_request(bool install)
+{
+    request(install, false);
+}
+
+void meter_ota_on_network_ready(void)
+{
+    static int64_t next_check_us;
+    const int64_t now = esp_timer_get_time();
+    if (now < next_check_us) return;
+    next_check_us = now + INT64_C(86400000000);
+    request(false, true);
 }
 
 const char *meter_ota_status(bool *can_install)

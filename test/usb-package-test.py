@@ -15,10 +15,13 @@ TABLE = 'partition_table/partition-table.bin'
 OTA_DATA = 'ota_data_initial.bin'
 
 
-def build_fixture(build, ota):
+def build_fixture(build, layout):
+    ota = layout == 'ota'
     images = {'0x0': 'bootloader/bootloader.bin', '0x8000': TABLE, '0x10000': APP}
     if ota:
         images['0xc10000'] = OTA_DATA
+    if layout == 'protected':
+        images = {'0x0': 'bootloader/bootloader.bin', '0x10000': TABLE, '0x20000': APP, '0xc20000': OTA_DATA}
     settings = {'flash_mode': 'dio', 'flash_size': '16MB', 'flash_freq': '80m'}
     manifest = dict(flash_files=images, flash_settings=settings, extra_esptool_args={'chip': 'esp32s3'})
     build.mkdir()
@@ -29,7 +32,12 @@ def build_fixture(build, ota):
                (0, 0, 0x10000, 0x400000 if ota else 0x800000, b'factory')]
     entries += [(0, 16, 0x410000, 0x400000, b'ota_0'), (0, 17, 0x810000, 0x400000, b'ota_1'),
                 (1, 0, 0xc10000, 0x2000, b'otadata')] if ota else [(1, 130, 0x810000, 0x700000, b'storage')]
-    table = b''.join(struct.pack('<HBBII16sI', 0x50aa, *entry, 0) for entry in entries)
+    if layout == 'protected':
+        entries = [(0, 0, 0x20000, 0x400000, b'factory'), (0, 16, 0x420000, 0x400000, b'ota_0'),
+                   (0, 17, 0x820000, 0x400000, b'ota_1'), (1, 0, 0xc20000, 0x2000, b'otadata'),
+                   (1, 2, 0xc22000, 0x6000, b'nvs'), (1, 1, 0xc28000, 0x1000, b'phy_init'),
+                   (1, 4, 0xc29000, 0x1000, b'nvs_keys'), (1, 2, 0xc2a000, 0x6000, b'meterwifi')]
+    table = b''.join(struct.pack('<HBBII16sI', 0x50aa, *entry, entry[-1] == b'nvs_keys') for entry in entries)
     table += b'\xeb\xeb' + b'\xff' * 14 + hashlib.md5(table, usedforsecurity=False).digest()
     for image in images.values():
         path = build / image
@@ -49,7 +57,7 @@ class UsbPackageTest(unittest.TestCase):
                 root = Path(folder)
                 build, archive, installed = (root / name for name in ('build', 'bundle.zip', 'installed'))
                 ota = layout == 'ota'
-                build_fixture(build, ota)
+                build_fixture(build, layout)
                 package = ROOT / 'scripts/package-display.py'
                 if ota:
                     self.assertIn('unexpected chip, flash settings or USB layout', run(package, build, archive).stderr)
@@ -91,6 +99,41 @@ class UsbPackageTest(unittest.TestCase):
                     with (build / 'flash_args').open('a') as flash_args:
                         flash_args.write('0xc10000 ota_data_initial.bin\n')
                     self.assertIn('flash_args does not match', run(package, build, archive).stderr)
+
+    def test_protected_package_requires_resolved_security_and_cannot_flash(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            build, archive, installed = (root / name for name in ('build', 'bundle.zip', 'installed'))
+            build_fixture(build, 'protected')
+            config = build / 'config/sdkconfig.json'
+            config.parent.mkdir()
+            valid: dict[str, bool] = dict.fromkeys(('METER_WIFI_STANDALONE', 'METER_OTA_ENABLED', 'BOOTLOADER_APP_ROLLBACK_ENABLE',
+                                  'MBEDTLS_CERTIFICATE_BUNDLE', 'SECURE_FLASH_ENC_ENABLED',
+                                  'SECURE_FLASH_ENCRYPTION_MODE_RELEASE', 'SECURE_FLASH_CHECK_ENC_EN_IN_APP',
+                                  'NVS_ENCRYPTION', 'NVS_SEC_KEY_PROTECT_USING_FLASH_ENC',
+                                  'ESP_COREDUMP_ENABLE_TO_NONE'), True)
+            package = ROOT / 'scripts/package-display.py'
+            for flag in valid.keys() | {'SECURE_BOOT', 'EFUSE_VIRTUAL', 'ESP_COREDUMP_ENABLE_TO_FLASH',
+                                       'ESP_COREDUMP_ENABLE_TO_UART'}:
+                with self.subTest(flag=flag):
+                    config.write_text(json.dumps({**valid, flag: not valid.get(flag, False)}))
+                    self.assertIn(f'unexpected resolved protected config: {flag}',
+                                  run(package, '--layout', 'protected', build, archive).stderr)
+                    self.assertFalse(archive.exists())
+            config.write_text(json.dumps(valid))
+            self.assertIn('protected bootloader must refuse first-boot encryption',
+                          run(package, '--layout', 'protected', build, archive).stderr)
+            with (build / 'bootloader/bootloader.bin').open('ab') as image:
+                image.write(b'SECURE_FLASH_REQUIRE_ALREADY_ENABLED is set, refusing to boot.')
+            result = run(package, '--layout', 'protected', build, archive)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with zipfile.ZipFile(archive) as bundle:
+                bundle.extractall(installed)
+            installer = installed / 'install-display.py'
+            self.assertIn('No device accessed', run(installer, '--port', 'COM5').stdout)
+            result = run(installer, '--port', 'COM5', '--flash')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('protected package is validation-only', result.stderr)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,10 @@
+{
+  "plan_type": null,
+  "rate_limit": {
+    "secondary_window": {"used_percent": 21}
+  },
+  "additional_rate_limits": [
+    {"metered_feature": "synthetic-model-a", "rate_limit": null},
+    {"metered_feature": "synthetic-model-b", "rate_limit": {"primary_window": {"reset_after_seconds": 0}}}
+  ]
+}
