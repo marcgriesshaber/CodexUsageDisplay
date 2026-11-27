@@ -9,8 +9,9 @@
 ## Versionierte USB-Vorschau (kein OTA)
 
 1. Nach Review und Merge auf erfolgreiches `CI` für den exakten `main`-Commit warten. Einen annotierten Pre-Release-Tag auf diesen Commit setzen, z. B. `v0.1.0-beta.1`. Tags nie auf spätere Commits verschieben.
-2. Unter **Actions → Versioned USB preview → Run workflow** den Branch `main` wählen und den bestehenden Tag eingeben. Der Workflow fordert grüne CI auf demselben Commit, übernimmt die Version in die Firmware und erzeugt USB-ZIP mit Installer und SHA-256-Datei.
-3. Der Workflow erstellt nur einen **unveröffentlichten Entwurf**, mit einem Warnhinweis zur USB-Vorschau und von GitHub erzeugten Änderungsnotizen. Vor der Veröffentlichung: nutzerrelevante Änderungen, bekannte Einschränkungen, Board-Kompatibilität, Installation und Wiederherstellung prüfen bzw. ergänzen; Lizenzhinweise und Prüfsummen kontrollieren. Nur nach Freigabe und einem USB-Test auf dem Zielgerät veröffentlichen. Ein Preview bleibt ausdrücklich die hostabhängige Testfirmware, kein produktiver Codex- oder OTA-Release.
+2. Unter **Actions → Versioned USB preview → Run workflow** den Branch `main` wählen und den bestehenden Tag eingeben. Standardmäßig prüft der Workflow nur: grüne CI auf genau diesem Commit, eingebettete Versionsnummer, USB-Installer und SHA-256-Prüfsumme. Die Prüfsumme steht in der Zusammenfassung des Laufs; es wird nichts hochgeladen.
+3. Mit **Create a GitHub draft** erneut starten. Der Workflow prüft vor dem Upload, dass Tag und `main` weiterhin auf den gebauten Commit zeigen. Er legt unter **Releases** einen **unveröffentlichten Entwurf** mit USB-ZIP, Prüfsumme und automatisch erzeugten Release Notes an. Vorschauen werden nicht als neuestes stabiles Release markiert.
+4. Vor **Publish release** die Änderungen, Einschränkungen, Board-Kompatibilität, Installations- und Recovery-Anleitung, Lizenzhinweise und Prüfsummen prüfen. Erst nach separater Freigabe und USB-Test auf dem Zielgerät manuell veröffentlichen. Eine Vorschau bleibt die hostabhängige Testfirmware, kein produktiver Codex- oder OTA-Release.
 
 ## Erstes stabiles Release und OTA (noch nicht verfügbar)
 
