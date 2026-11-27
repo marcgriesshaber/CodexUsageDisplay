@@ -8,7 +8,37 @@
 2. Am Gerät `WLAN einrichten` wählen. Nur nach physischer Freigabe startet der zeitlich begrenzte, zufällig passwortgeschützte Setup-Hotspot. Das Telefon verbindet sich lokal und wählt das 2,4-GHz-Heimnetz. ESP-IDF Unified Provisioning mit Security 2 ist der bevorzugte Weg; vor Festlegung Smartphone-Client und Gerätefluss praktisch prüfen. Falls das nicht verlässlich funktioniert, WLAN-Eingabe direkt per Touch statt eines unverschlüsselten Webformulars.
 3. Neue WLAN-Daten erst nach erfolgreicher Verbindung übernehmen; bei Fehler alte Einstellungen erhalten. Nach Erfolg oder Timeout Setup schließen. Reconnect ohne PC, Netzwerkwechsel erneut physisch freigeben. Codex-Anmeldung separat, nach Gate 0; kein OpenAI- oder GitHub-Token im WLAN-Setup.
 
+Das optionale Entwicklungsprofil `METER_WIFI_STANDALONE` startet statt des
+PC-Transports den eigenständigen WLAN-Dienst. `Settings → Wi-Fi` bietet dann
+die direkte Eingabe am Gerät für WPA2-kompatible 2,4-GHz-Netze mit einem
+ASCII-Netznamen und einer ASCII-Passphrase. Das Passwort wird nicht angezeigt.
+Erst nach IPv4-Verbindung wird die neue Konfiguration gespeichert; die
+Wiederverbindung läuft im Hintergrund. Das ist der Touch-Pfad, kein iPhone-Portal.
+Die Eingabe bleibt gesperrt, solange verschlüsselter Speicher oder dessen
+Schlüssel fehlen. Die gewöhnliche USB-Vorschau provisionsiert diesen Speicher
+nicht; sie bleibt unverändert PC-abhängig. Das verschlüsselte Profil nicht auf
+ein unvorbereitetes Board flashen: Vorbereitung, Wiederherstellungsweg und
+ausdrückliche Freigabe für irreversible Schritte fehlen noch.
+
 ## OTA: Freigegebene Versionen, keine Builds von jedem Commit
+
+Ein getrenntes Entwicklungsprofil (`firmware/sdkconfig.ota-development`) definiert
+die Flash-Grundlage: 4 MiB Factory-App, zwei 4-MiB-OTA-Slots und `otadata`. Die
+Adressen von NVS, PHY und der Factory-App bleiben gleich. Die bisherige, im
+Firmwarecode nicht genutzte SPIFFS-Partition entfällt in diesem Profil. Bei
+zusätzlich aktiviertem OTA, eingebettetem öffentlichem Prüfschlüssel und gesetzter
+Release-URL baut die App mit HTTPS-Download, Signaturprüfung und Rollback.
+Die App bestätigt einen vorläufigen Start nach der lokalen Initialisierung von
+NVS, Display und Transport; ein realer Boot- und Rollback-Test fehlt noch.
+Ein vorhandenes USB-Vorschaulayout lässt sich nicht per OTA migrieren.
+Das Profil ist **nicht** für das aktuelle USB-Release oder produktives Flashen
+freigegeben. Den regulären Build und seine Partitionstabelle ändert es nicht.
+
+`scripts/ota-manifest.py` erzeugt und prüft das signierte Artefakt lokal
+(Python 3.11+, OpenSSL). Es bindet stabile Version, Board-ID, Dateiname, Größe
+und SHA-256 des Images an eine abgesetzte ECDSA-P-256/SHA-256-Signatur. Der
+private Schlüssel bleibt außerhalb von Repo und Artefaktordner. Das Entwicklungsprofil
+mit Testschlüssel ist kein Release; keine dieser Testdateien veröffentlichen.
 
 Aus `Einstellungen → Softwareupdate` oder einer periodischen Hintergrundprüfung ermittelt das Gerät die neueste freigegebene stabile Version. v1 installiert erst nach Bestätigung am Gerät. Version, Modell, Hash und Länge sind Teil eines signierten Manifests. Das Gerät prüft HTTPS, Signatur, Kompatibilität und Version, schreibt ausschließlich in die inaktive OTA-Partition und startet erst nach vollständiger Verifikation neu. Zwei OTA-Slots und `otadata` von der USB-Erstinstallation an. Die neue App bestätigt den Start nach lokalen Selbsttests (UI, Konfigurationszugriff, Netzwerk-Task); eine vorübergehende Internet-/Codex-Störung darf kein Rollback auslösen. Bei fehlgeschlagenem Start zurück auf die letzte funktionierende App. USB-Recovery bleibt erhalten. Keine eFuse-Schritte ohne separate Freigabe.
 

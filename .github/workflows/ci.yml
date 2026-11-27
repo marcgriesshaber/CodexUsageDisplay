@@ -22,6 +22,15 @@ jobs:
             espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
             bash -ec 'idf.py set-target esp32s3; idf.py build; idf.py size'
           git diff --exit-code -- firmware/dependencies.lock
+      - name: Validate candidate OTA layout on 16 MiB flash
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src/firmware \
+            espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
+            bash -ec 'python "$IDF_PATH/components/partition_table/gen_esp32part.py" --flash-size 16MB partitions.ota.csv /tmp/ota-partitions.bin'
+          test "$(stat -c %s firmware/build/codex_usage_meter.bin)" -lt 4194304
+          python3 test/ota-manifest-test.py
+          python3 firmware/host_tests/standalone_wifi_test.py
+          python3 test/usb-package-test.py
       - name: Build and render the original LVGL UI
         run: |
           sudo apt-get update
@@ -49,6 +58,47 @@ jobs:
             echo 'Installer accepted a corrupted image' >&2
             exit 1
           fi
+
+  esp32s3-ota-development:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        mode: [ota, protected-wifi]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build OTA firmware and validate the USB package
+        env:
+          BUILD_MODE: ${{ matrix.mode }}
+        run: |
+          test_key=$(mktemp "$RUNNER_TEMP/ota-test.XXXXXX")
+          trap 'rm -f "$test_key"' EXIT
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$test_key"
+          openssl pkey -in "$test_key" -pubout -out firmware/ota-ci-public.pem
+          if [ "$BUILD_MODE" = protected-wifi ]; then
+            cp firmware/sdkconfig.protected-development firmware/ota-ci.cfg
+            printf '\nCONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y\n' >> firmware/ota-ci.cfg
+          else
+            cp firmware/sdkconfig.ota-development firmware/ota-ci.cfg
+          fi
+          printf '\nCONFIG_METER_OTA_ENABLED=y\nCONFIG_METER_OTA_RELEASE_URL="https://github.com/example/display/releases/latest/download"\n' >> firmware/ota-ci.cfg
+          docker run --rm -v "$PWD:/src" -w /src/firmware \
+            espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
+            bash -ec 'idf.py -DIDF_TARGET=esp32s3 -DMETER_INCLUDE_LOCAL_CONFIG=OFF -DMETER_SDKCONFIG_PROFILE=ota-ci.cfg -DMETER_OTA_PUBLIC_KEY=/src/firmware/ota-ci-public.pem -DPROJECT_VER=1.0.0 build'
+          grep -Fxq CONFIG_METER_OTA_ENABLED=y firmware/sdkconfig
+          if [ "$BUILD_MODE" = protected-wifi ]; then
+            grep -Fxq CONFIG_METER_WIFI_STANDALONE=y firmware/sdkconfig
+            git diff --exit-code -- firmware/dependencies.lock
+            exit 0 # Compile only: do not package irreversible flash-encryption defaults.
+          fi
+          git diff --exit-code -- firmware/dependencies.lock
+          python3 scripts/package-display.py --layout ota firmware/build "$RUNNER_TEMP/ota-usb.zip"
+          python3 -m zipfile -e "$RUNNER_TEMP/ota-usb.zip" "$RUNNER_TEMP/ota-usb"
+          python3 "$RUNNER_TEMP/ota-usb/install-display.py" --port COM5
+          python3 scripts/ota-manifest.py sign --directory "$RUNNER_TEMP/ota-usb" --version 1.0.0 --key "$test_key"
+          python3 scripts/ota-manifest.py verify --directory "$RUNNER_TEMP/ota-usb" --version 1.0.0 --key firmware/ota-ci-public.pem
 
   host-and-policy-tests:
     runs-on: windows-latest
