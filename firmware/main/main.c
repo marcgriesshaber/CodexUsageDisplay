@@ -22,6 +22,9 @@
 #include "sdkconfig.h"
 #include "transport.h"
 #include "usage_model.h"
+#if CONFIG_METER_OTA_ENABLED
+#include "meter_ota.h"
+#endif
 
 #define DISPLAY_POWER_SETTLE_MS 250
 #define STARTUP_REFRESH_PERIOD_MS 250
@@ -305,4 +308,7 @@ void app_main(void)
         ESP_LOGE(TAG, "Transport start failed: %s", esp_err_to_name(transport_result));
         on_transport_link(METER_LINK_OFFLINE, NULL);
     }
+#if CONFIG_METER_OTA_ENABLED
+    meter_ota_confirm_boot(transport_result == ESP_OK);
+#endif
 }

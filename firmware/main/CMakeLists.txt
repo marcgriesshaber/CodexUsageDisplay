@@ -1,3 +1,14 @@
+set(ota_sources)
+set(ota_key_args)
+if(CONFIG_METER_OTA_ENABLED)
+    if(NOT CONFIG_METER_OTA_RELEASE_URL OR NOT EXISTS "${METER_OTA_PUBLIC_KEY}")
+        message(FATAL_ERROR "OTA needs a stable release URL and -DMETER_OTA_PUBLIC_KEY=/absolute/path/to/public.pem")
+    endif()
+    configure_file("${METER_OTA_PUBLIC_KEY}" "${CMAKE_CURRENT_BINARY_DIR}/meter_ota_public.pem" COPYONLY)
+    list(APPEND ota_sources meter_ota_core.c meter_ota.c)
+    list(APPEND ota_key_args EMBED_TXTFILES "${CMAKE_CURRENT_BINARY_DIR}/meter_ota_public.pem")
+endif()
+
 idf_component_register(
     SRCS
         "main.c"
@@ -21,9 +32,12 @@ idf_component_register(
         "transport_manager_policy.c"
         "transport_wifi_http.c"
         "usage_payload.c"
+        ${ota_sources}
+    ${ota_key_args}
     INCLUDE_DIRS "."
     REQUIRES
         bootloader_support
+        app_update
         bt
         esp_app_format
         esp_driver_i2c

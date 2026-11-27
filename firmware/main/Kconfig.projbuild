@@ -1,5 +1,15 @@
 menu "CodexMeter"
 
+config METER_OTA_ENABLED
+    bool "Enable signed OTA (development)"
+    depends on BOOTLOADER_APP_ROLLBACK_ENABLE && MBEDTLS_CERTIFICATE_BUNDLE
+    default n
+
+config METER_OTA_RELEASE_URL
+    string "Stable HTTPS release asset directory"
+    depends on METER_OTA_ENABLED
+    default ""
+
 menu "Network and host"
 
 choice METER_TRANSPORT_MODE

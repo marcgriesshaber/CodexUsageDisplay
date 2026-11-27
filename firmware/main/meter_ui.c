@@ -13,6 +13,9 @@
 #include "freertos/task.h"
 #include "meter_activity_policy.h"
 #include "meter_battery_policy.h"
+#if CONFIG_METER_OTA_ENABLED
+#include "meter_ota.h"
+#endif
 
 #define COLOR_BACKGROUND 0x000000
 #define COLOR_CARD 0x1C1C1E
@@ -984,12 +987,32 @@ static void create_details_page(lv_obj_t *screen)
 
 enum { SETTINGS_HOME, SETTINGS_WIFI, SETTINGS_ACCOUNT, SETTINGS_DISPLAY,
        SETTINGS_UPDATE, SETTINGS_SYSTEM, SETTINGS_CLOSE, SETTINGS_SETUP,
-       SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT };
+       SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT, SETTINGS_OTA_CHECK, SETTINGS_OTA_INSTALL };
 static void show_settings(int section);
+
+#if CONFIG_METER_OTA_ENABLED
+static lv_obj_t *ota_status_label, *ota_install_button;
+
+static void refresh_ota_controls(void)
+{
+    if (!ota_status_label || lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN)) return;
+    bool can_install;
+    set_label_text(ota_status_label, meter_ota_status(&can_install));
+    if (can_install) lv_obj_remove_flag(ota_install_button, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(ota_install_button, LV_OBJ_FLAG_HIDDEN);
+}
+#endif
 
 static void settings_click(lv_event_t *event)
 {
     const int action = (int)(intptr_t)lv_event_get_user_data(event);
+#if CONFIG_METER_OTA_ENABLED
+    if (action == SETTINGS_OTA_CHECK || action == SETTINGS_OTA_INSTALL) {
+        meter_ota_request(action == SETTINGS_OTA_INSTALL);
+        refresh_ota_controls();
+        return;
+    }
+#endif
     if (action == SETTINGS_CLOSE) {
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
         (void)meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
@@ -1023,7 +1046,7 @@ static void settings_click(lv_event_t *event)
     show_settings(action);
 }
 
-static void settings_button(lv_obj_t *parent, int x, int y, int width, int height,
+static lv_obj_t *settings_button(lv_obj_t *parent, int x, int y, int width, int height,
                             const char *text, int action)
 {
     lv_obj_t *button = make_card(parent, x, y, width, height);
@@ -1033,6 +1056,7 @@ static void settings_button(lv_obj_t *parent, int x, int y, int width, int heigh
     lv_obj_center(make_label(button, text, &lv_font_montserrat_16,
                              lv_color_hex(COLOR_PRIMARY_TEXT)));
     lv_obj_add_event_cb(button, settings_click, LV_EVENT_CLICKED, (void *)(intptr_t)action);
+    return button;
 }
 
 static lv_obj_t *settings_text(const char *text, int y)
@@ -1053,6 +1077,9 @@ static void show_settings(int section)
     if (section < SETTINGS_HOME || section > SETTINGS_SYSTEM) return;
     (void)meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
     (void)apply_brightness_action(METER_ACTIVITY_WAKE);
+#if CONFIG_METER_OTA_ENABLED
+    ota_status_label = NULL;
+#endif
     lv_obj_clean(settings_page);
     lv_obj_remove_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_pos(make_label(settings_page, titles[section], &lv_font_montserrat_24,
@@ -1087,7 +1114,15 @@ static void show_settings(int section)
         settings_text("Night mode caps brightness at 20%. Idle dimming remains active on the usage screens.", 292);
         break;
     case SETTINGS_UPDATE:
+#if CONFIG_METER_OTA_ENABLED
+        ota_status_label = settings_text("", 91);
+        settings_button(settings_page, 30, 190, 420, 54, "Check now", SETTINGS_OTA_CHECK);
+        ota_install_button = settings_button(settings_page, 30, 261, 420, 54,
+                                             "Install and restart", SETTINGS_OTA_INSTALL);
+        refresh_ota_controls();
+#else
         settings_text("OTA is not available in this preview. Use the USB installer and recovery guide.", 91);
+#endif
         break;
     case SETTINGS_SYSTEM:
         settings_text("Waveshare ESP32-S3 Touch AMOLED 2.16\n480 x 480  |  CodexUsageDisplay", 91);
@@ -1136,6 +1171,9 @@ void meter_ui_render(
     const usage_snapshot_t *snapshot,
     const meter_battery_snapshot_t *battery)
 {
+#if CONFIG_METER_OTA_ENABLED
+    refresh_ota_controls();
+#endif
     apply_battery_state(battery);
     if (!snapshot) {
         return;
