@@ -5,6 +5,7 @@
 #include "esp_err.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "bsp/display.h"
 #include "bsp/esp-bsp.h"
 #include "freertos/FreeRTOS.h"
@@ -14,6 +15,7 @@
 #include "meter_account_selection.h"
 #include "meter_battery.h"
 #include "meter_buttons.h"
+#include "meter_config.h"
 #include "meter_display.h"
 #include "meter_orientation.h"
 #include "meter_ui.h"
@@ -24,6 +26,7 @@
 #include "usage_model.h"
 #if CONFIG_METER_WIFI_STANDALONE
 #include "meter_wifi_setup.h"
+#include "meter_wifi_standalone.h"
 #endif
 #if CONFIG_METER_OTA_ENABLED
 #include "meter_ota.h"
@@ -33,6 +36,9 @@
 #define STARTUP_REFRESH_PERIOD_MS 250
 #define STARTUP_REFRESH_COUNT 4
 #define ROTATION_APPLY_PERIOD_MS 100
+#define DISPLAY_STORE "display"
+#define DISPLAY_PREFERENCES "preferences"
+#define RESET_PENDING "reset_pending"
 
 static const char *TAG = "usage_meter";
 
@@ -209,8 +215,8 @@ static bool motion_activity_query(void *context)
 static bool save_display_settings(uint8_t brightness, bool night)
 {
     nvs_handle_t handle;
-    if (nvs_open("display", NVS_READWRITE, &handle) != ESP_OK) return false;
-    esp_err_t result = nvs_set_u16(handle, "preferences", brightness | (night ? 0x100 : 0));
+    if (nvs_open(DISPLAY_STORE, NVS_READWRITE, &handle) != ESP_OK) return false;
+    esp_err_t result = nvs_set_u16(handle, DISPLAY_PREFERENCES, brightness | (night ? 0x100 : 0));
     if (result == ESP_OK) result = nvs_commit(handle);
     nvs_close(handle);
     return result == ESP_OK;
@@ -220,26 +226,73 @@ static void load_display_settings(void)
 {
     uint16_t value = CONFIG_METER_BRIGHTNESS;
     nvs_handle_t handle;
-    if (nvs_open("display", NVS_READONLY, &handle) == ESP_OK) {
-        (void)nvs_get_u16(handle, "preferences", &value);
+    if (nvs_open(DISPLAY_STORE, NVS_READONLY, &handle) == ESP_OK) {
+        (void)nvs_get_u16(handle, DISPLAY_PREFERENCES, &value);
         nvs_close(handle);
     }
     meter_ui_configure_display(value & 0xff, (value & 0x100) != 0,
                                save_display_settings, esp_app_get_description()->version);
 }
 
+static void reset_restart(lv_timer_t *timer)
+{
+    (void)timer;
+    esp_restart();
+}
+
+static bool request_factory_reset(void)
+{
+    nvs_handle_t handle;
+    if (nvs_open(DISPLAY_STORE, NVS_READWRITE, &handle) != ESP_OK) return false;
+    esp_err_t result = nvs_set_u8(handle, RESET_PENDING, 1);
+    if (result == ESP_OK) result = nvs_commit(handle);
+    nvs_close(handle);
+    if (result != ESP_OK) return false;
+    if (!lv_timer_create(reset_restart, 750, NULL)) esp_restart();
+    return true;
+}
+
+static const char *apply_pending_factory_reset(void)
+{
+    nvs_handle_t handle;
+    esp_err_t result = nvs_open(DISPLAY_STORE, NVS_READONLY, &handle);
+    if (result == ESP_OK) {
+        uint8_t pending;
+        result = nvs_get_u8(handle, RESET_PENDING, &pending);
+        nvs_close(handle);
+        if (result == ESP_OK && pending != 1) result = ESP_ERR_INVALID_STATE;
+    }
+    if (result == ESP_ERR_NVS_NOT_FOUND) return NULL;
+    if (result != ESP_OK) goto failed;
+
+    // Complete the reset before any network task can repopulate its credentials.
+#if CONFIG_METER_WIFI_STANDALONE
+    result = meter_wifi_standalone_clear_saved();
+#else
+    result = meter_config_reset_connection();
+#endif
+    if (result != ESP_OK) goto failed;
+    result = nvs_open(DISPLAY_STORE, NVS_READWRITE, &handle);
+    if (result != ESP_OK) goto failed;
+    result = nvs_erase_key(handle, DISPLAY_PREFERENCES);
+    if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
+    if (result == ESP_OK) result = nvs_commit(handle);
+    if (result == ESP_OK) result = nvs_erase_key(handle, RESET_PENDING);
+    if (result == ESP_OK) result = nvs_commit(handle);
+    nvs_close(handle);
+    if (result == ESP_OK) return NULL;
+
+failed:
+    ESP_LOGE(TAG, "Factory reset incomplete: %s", esp_err_to_name(result));
+    return "Reset incomplete. Network is paused. Retry factory reset.";
+}
+
 void app_main(void)
 {
-    esp_err_t nvs_result = nvs_flash_init();
-#if !CONFIG_METER_WIFI_STANDALONE
-    if (nvs_result == ESP_ERR_NVS_NO_FREE_PAGES ||
-        nvs_result == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        nvs_result = nvs_flash_init();
-    }
-#endif
-    ESP_ERROR_CHECK(nvs_result);
+    ESP_ERROR_CHECK(nvs_flash_init());
+    const char *reset_error = apply_pending_factory_reset();
     load_display_settings();
+    meter_ui_configure_reset(request_factory_reset, reset_error);
 
     s_snapshot_mutex = xSemaphoreCreateMutex();
     ESP_ERROR_CHECK(s_snapshot_mutex ? ESP_OK : ESP_ERR_NO_MEM);
@@ -255,7 +308,7 @@ void app_main(void)
 #endif
     meter_ui_create(display);
 #if CONFIG_METER_TRANSPORT_BLE && !CONFIG_METER_WIFI_STANDALONE
-    meter_ui_set_recovery_callback(setup_recovery_requested, NULL);
+    if (!reset_error) meter_ui_set_recovery_callback(setup_recovery_requested, NULL);
     ESP_ERROR_CHECK(meter_display_set_touch_long_press_time(
         CONFIG_METER_BLE_SETUP_HOLD_SECONDS * 1000U));
 #endif
@@ -302,6 +355,10 @@ void app_main(void)
     }
 #endif
 
+    if (reset_error) {
+        on_transport_link(METER_LINK_OFFLINE, NULL);
+        return;
+    }
 #if CONFIG_METER_WIFI_STANDALONE
     const esp_err_t transport_result = meter_wifi_setup_start();
     on_transport_link(METER_LINK_OFFLINE, NULL);

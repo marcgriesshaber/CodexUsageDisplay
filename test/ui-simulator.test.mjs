@@ -61,7 +61,7 @@ test("simulator exposes every baseline scenario and both pages", async () => {
 test("baseline firmware UI remains a single-ring layout", async () => {
   const source = await read("firmware/main/meter_ui.c");
 
-  assert.match(source, /lv_obj_set_pos\(s_ui\.ring, 108, 72\)/);
+  assert.equal((source.match(/lv_arc_create\(/g) ?? []).length, 1);
   assert.match(source, /"REMAINING"/);
   assert.match(source, /"%d-DAY LIMIT"/);
   assert.match(source, /"ALMOST OUT"/);
@@ -90,15 +90,13 @@ test("firmware UI keeps the shared status header and quota hierarchy consistent"
   );
   assert.match(source, /lv_obj_set_pos\(s_ui\.header, METER_HEADER_X, METER_HEADER_Y\)/);
   assert.match(source, /lv_obj_set_size\(s_ui\.header, METER_HEADER_WIDTH, METER_HEADER_HEIGHT\)/);
-  assert.match(source, /status_opa_cb/);
-  assert.match(source, /lv_anim_delete\(object, status_opa_cb\)/);
-  assert.match(source, /LV_ANIM_REPEAT_INFINITE/);
-  assert.match(source, /lv_anim_path_ease_in_out/);
+  assert.doesNotMatch(source, /status_opa_cb|LV_ANIM_REPEAT_INFINITE/);
+  assert.match(source, /set_label_text\(s_ui\.link_state, text\)/);
   assert.match(source, /lv_obj_set_style_text_color\(s_ui\.extra_remaining, quota_value_color\(level\), 0\)/);
   assert.match(source, /lv_obj_t \*extra_used/);
-  assert.match(source, /lv_obj_set_pos\(s_ui\.extra_used, 21, 78\)/);
-  assert.match(source, /set_label_text\(s_ui\.extra_name, "MODEL LIMIT"\)/);
-  assert.match(source, /set_label_text\(s_ui\.extra_reset, "Not separately metered"\)/);
+  assert.match(source, /set_label_text_fmt\(s_ui\.extra_used, "%d%% used", extra_used\)/);
+  assert.match(source, /offered \? snapshot->extra_name : "MODEL LIMIT"/);
+  assert.match(source, /offered \? "Awaiting refresh" : "No separate limit"/);
   assert.doesNotMatch(source, /s_ui\.overview_battery|s_ui\.details_battery|s_ui\.status_dot/);
 });
 

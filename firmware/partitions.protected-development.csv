@@ -1,4 +1,4 @@
-# Compile-only profile. Not compatible with the USB preview installer.
+# Protected provisioning layout. Not compatible with the USB preview installer.
 # Name,  Type, SubType, Offset,    Size,    Flags
 factory,  app,  factory, 0x20000,   4M,
 ota_0,    app,  ota_0,   0x420000,  4M,

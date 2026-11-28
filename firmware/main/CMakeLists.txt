@@ -10,7 +10,7 @@ if(CONFIG_METER_OTA_ENABLED)
 endif()
 
 if(CONFIG_METER_WIFI_STANDALONE)
-    list(APPEND ota_sources meter_wifi_setup.c)
+    list(APPEND ota_sources meter_wifi_setup.c meter_codex_usage.c meter_codex_poll.c)
 endif()
 
 idf_component_register(

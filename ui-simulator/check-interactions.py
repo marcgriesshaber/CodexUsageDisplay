@@ -1,0 +1,208 @@
+"""Run with Linux Xvfb, SDL2, Pillow (XCB), Tesseract and libXtst installed."""
+import argparse
+import ctypes as c
+import os
+from pathlib import Path
+import subprocess
+from time import monotonic, sleep
+
+from PIL import Image, ImageChops, ImageGrab
+
+
+def snapshot(sim, target, scenario, page):
+    bmp = target.with_suffix('.bmp')
+    subprocess.run([sim, '--scenario', scenario, '--page', page, '--screenshot', bmp],
+                   env={**os.environ, 'SDL_VIDEODRIVER': 'dummy'},
+                   stdout=subprocess.DEVNULL, check=True)
+    with Image.open(bmp) as frame:
+        frame = frame.convert('RGB')
+        assert frame.size == (480, 480) and frame.getbbox(), target
+        frame.save(target)
+    bmp.unlink()
+    return frame
+
+
+def text(frame):
+    import io
+    buf = io.BytesIO()
+    frame.resize((960, 960)).save(buf, 'PNG')
+    out = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '11'],
+                                  input=buf.getvalue(), stderr=subprocess.DEVNULL)
+    # Tesseract can read the counter's zero as a lowercase o at panel resolution.
+    content = ' '.join(out.decode().lower().split())
+    return content.replace('password: o characters', 'password: 0 characters').replace('cached im ago', 'cached 1m ago')
+
+
+class Pointer:
+    def __init__(self):
+        self.x11 = c.CDLL('libX11.so.6')
+        self.xtst = c.CDLL('libXtst.so.6')
+        self.x11.XOpenDisplay.restype = c.c_void_p
+        self.display = self.x11.XOpenDisplay(None)
+        assert self.display, 'Run under Xvfb'
+        self.x11.XSync.argtypes = [c.c_void_p, c.c_int]
+        self.xtst.XTestFakeMotionEvent.argtypes = [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_ulong]
+        self.xtst.XTestFakeButtonEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
+
+    def click(self, x, y):
+        assert self.xtst.XTestFakeMotionEvent(self.display, -1, x, y, 0)
+        assert self.xtst.XTestFakeButtonEvent(self.display, 1, 1, 0)
+        self.x11.XSync(self.display, 0)
+        sleep(.08)
+        assert self.xtst.XTestFakeButtonEvent(self.display, 1, 0, 0)
+        self.x11.XSync(self.display, 0)
+        sleep(.14)
+
+
+def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
+    output.mkdir(exist_ok=True)
+    pointer = Pointer()
+    process = subprocess.Popen([sim] + (['--reset-fails'] if reset_fails else []),
+                               env={**os.environ, 'SDL_VIDEODRIVER': 'x11'}, stdout=subprocess.PIPE)
+    click = pointer.click
+
+    def frame():
+        shot = ImageGrab.grab(xdisplay=os.environ['DISPLAY']).convert('RGB')
+        assert shot.size == (480, 480), 'Use a 480x480 Xvfb screen'
+        return shot
+
+    def expect(label, words=None, ref=None, timeout=4):
+        deadline = monotonic() + timeout
+        shot = frame()
+        while monotonic() < deadline:
+            shot = frame()
+            if ref is not None:
+                if not ImageChops.difference(shot, ref).getbbox():
+                    break
+            elif words and words in text(shot):
+                break
+            sleep(.07)
+        else:
+            shot.save(output / f'unexpected-{label}.png')
+            raise AssertionError((label, words, text(shot)))
+        shot.save(output / f'{label}.png')
+        return shot
+
+    try:
+        expect('overview', 'no codex provider' if standalone else 'remaining')
+        click(185, 434)
+        expect('details', 'usage details')
+        click(293, 434)
+        home = expect('settings-from-details', ref=direct['settings'])
+        if burn_in:
+            # Test the production interval, not a separately shortened simulator timer.
+            deadline = monotonic() + 64
+            while monotonic() < deadline:
+                shifted = frame()
+                if ImageChops.difference(shifted, home).getbbox():
+                    break
+                sleep(.25)
+            else:
+                raise AssertionError('pixel shift did not occur')
+            assert not ImageChops.difference(shifted.crop((0, 0, 477, 477)),
+                                             home.crop((3, 3, 480, 480))).getbbox()
+            shifted.save(output / 'settings-pixel-shift.png')
+            return
+        if standalone:
+            click(240, 125)
+            expect('wifi-idle', ref=direct['wifi'])
+            click(240, 240)
+            expect('wifi-ssid', 'network name')
+            click(291, 433)
+            expect('wifi-no-ssid', 'enter a network name')
+            click(32, 144)
+            expect('wifi-ssid-entered', 'network name')
+            click(291, 433)
+            expect('wifi-password', 'password: 0 characters')
+            click(291, 433)
+            expect('wifi-short-password', 'use at least 8 characters')
+            for _ in range(8):
+                click(32, 144)
+            masked = expect('wifi-hidden-password', 'password: 8 characters')
+            assert '11111111' not in text(masked)
+            click(291, 433)
+            expect('wifi-fixture-failed', 'connection failed')
+            click(240, 433)
+        click(240, 239)
+        expect('display', ref=direct['display'])
+        click(160, 178)
+        expect('display-dimmer', 'screen: 55%')
+        click(319, 178)
+        expect('display-restored', ref=direct['display'])
+        click(240, 243)
+        expect('display-night', 'screen: 20%')
+        click(240, 433)
+        if standalone:
+            click(240, 295)
+            expect('update-idle', ref=direct['update'])
+            click(240, 216)
+            expect('update-checking', 'checking for an update')
+            expect('update-offered', 'verified update available')
+            click(240, 287)
+            expect('update-confirm', 'keep usb power connected')
+            click(185, 433)
+            expect('update-cancel', 'verified update available')
+            click(240, 287)
+            click(293, 433)
+            expect('update-installing', 'downloading and verifying')
+            expect('update-failed', 'update failed')
+            click(240, 216)
+            expect('update-retry', 'verified update available')
+            click(240, 433)
+        click(240, 352)
+        expect('system', ref=direct['system'])
+        click(240, 336)
+        expect('reset-confirm', ref=direct['reset'])
+        click(185, 433)
+        expect('reset-cancel', ref=direct['system'])
+        click(240, 433)
+        click(240, 433)
+        expect('details-restored', 'usage details')
+        click(293, 433)
+        click(240, 352)
+        click(240, 336)
+        click(293, 433)
+        if reset_fails:
+            expect('reset-failed', 'could not schedule reset')
+        else:
+            expect('reset-restarting', 'restarting to reset settings')
+            click(293, 433)
+            expect('reset-no-duplicate', 'restarting to reset settings')
+    finally:
+        process.terminate()
+        log = process.communicate(timeout=5)[0].decode()
+        (output / 'simulator.log').write_text(log)
+    assert log.count('reset confirmed') == 1, log
+
+
+def main():
+    cli = argparse.ArgumentParser()
+    cli.add_argument('sim', type=Path)
+    cli.add_argument('output', type=Path)
+    cli.add_argument('--standalone', action='store_true')
+    cli.add_argument('--burn-in', action='store_true')
+    args = cli.parse_args()
+    sim, output = args.sim.resolve(), args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    direct = {p: snapshot(sim, output / f'{p}.png', 'healthy', p)
+              for p in ('overview', 'details', 'settings', 'wifi', 'account', 'display', 'update', 'system', 'reset')}
+    if not args.standalone and not args.burn_in:
+        for scenario in ('cached', 'offline', 'setup', 'five-hour', 'no-secondary',
+                         'primary-expired', 'extra-expired', 'long-labels'):
+            for page in ('overview', 'details'):
+                shot = snapshot(sim, output / f'{scenario}-{page}.png', scenario, page)
+                if scenario.endswith('-expired') and page == 'details':
+                    content = text(shot)
+                    assert 'awaiting refresh' in content and 'cached 1m ago' in content, content
+                    if scenario == 'primary-expired':
+                        assert '100%' in content and '73%' not in content and '27% used' not in content, content
+                    else:
+                        assert '73%' in content and '100%' not in content, content
+    check_window(sim, output / 'interactions', direct, args.standalone, args.burn_in)
+    if not args.standalone and not args.burn_in:
+        check_window(sim, output / 'reset-failure', direct, False, False, reset_fails=True)
+    print(f'SDL layout and pointer checks passed: {output}')
+
+
+if __name__ == '__main__':
+    main()

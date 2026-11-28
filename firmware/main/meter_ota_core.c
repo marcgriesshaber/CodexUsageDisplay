@@ -195,7 +195,13 @@ static esp_err_t fetch_small(const char *base, const char *asset, void *buf, siz
     if (length > (int64_t)limit) {
         err = ESP_ERR_INVALID_SIZE;
     } else {
-        err = http_read(client, buf, limit + 1, deadline, size);
+        *size = 0;
+        do {
+            int n;
+            err = http_read(client, (uint8_t *)buf + *size, limit + 1 - *size, deadline, &n);
+            if (err != ESP_OK || n == 0) break;
+            *size += n;
+        } while (*size <= (int)limit && !esp_http_client_is_complete_data_received(client));
         if (err == ESP_OK && (*size <= 0 || *size > (int)limit ||
                              (length > 0 && *size != length) ||
                              !esp_http_client_is_complete_data_received(client))) {

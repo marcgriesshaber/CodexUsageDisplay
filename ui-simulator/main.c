@@ -13,6 +13,13 @@
 #include "meter_battery_model.h"
 #include "meter_ui.h"
 #include "usage_model.h"
+#if CONFIG_METER_WIFI_STANDALONE
+#include "meter_wifi_setup.h"
+#endif
+
+#if CONFIG_METER_OTA_ENABLED
+#include "meter_ota.h"
+#endif
 
 #define SIMULATOR_WIDTH 480
 #define SIMULATOR_HEIGHT 480
@@ -38,6 +45,9 @@ typedef enum {
     ACTION_FINDING,
     ACTION_PAIRING,
     ACTION_SETUP,
+    ACTION_PRIMARY_EXPIRED,
+    ACTION_EXTRA_EXPIRED,
+    ACTION_LONG_LABELS,
     ACTION_PAGE_OVERVIEW,
     ACTION_PAGE_DETAILS,
 } simulator_action_t;
@@ -48,6 +58,57 @@ typedef struct {
 } simulator_state_t;
 
 static volatile simulator_action_t s_pending_action = ACTION_NONE;
+static bool s_reset_fails;
+
+static bool simulate_factory_reset(void)
+{
+    puts("Simulator: reset confirmed (no storage touched)");
+    fflush(stdout);
+    return !s_reset_fails;
+}
+
+#if CONFIG_METER_WIFI_STANDALONE
+static unsigned wifi_fixture;
+
+const char *meter_wifi_setup_status(bool *can_edit)
+{
+    *can_edit = true;
+    return wifi_fixture ? "Connection failed. Check the network name and password." :
+                          "Not connected. Enter your 2.4 GHz Wi-Fi details.";
+}
+
+bool meter_wifi_setup_submit(const char *network, const char *password)
+{
+    if (!*network || strlen(password) < 8) return false;
+    wifi_fixture = 1;
+    return true;
+}
+#endif
+
+#if CONFIG_METER_OTA_ENABLED
+enum { OTA_IDLE, OTA_CHECKING, OTA_OFFERED, OTA_INSTALLING, OTA_FAILED };
+static unsigned ota_fixture;
+static uint32_t ota_fixture_deadline;
+
+void meter_ota_request(bool install)
+{
+    if (ota_fixture == OTA_CHECKING || ota_fixture == OTA_INSTALLING ||
+        (install && ota_fixture != OTA_OFFERED)) return;
+    ota_fixture = install ? OTA_INSTALLING : OTA_CHECKING;
+    ota_fixture_deadline = SDL_GetTicks() + 1800;
+}
+
+const char *meter_ota_status(bool *can_install)
+{
+    static const char *const status[] = {
+        "Fixture: check for a signed stable release.", "Fixture: checking for an update...",
+        "Fixture: verified update available.", "Fixture: downloading and verifying...",
+        "Fixture: update failed. Current firmware was kept.",
+    };
+    *can_install = ota_fixture == OTA_OFFERED;
+    return status[ota_fixture];
+}
+#endif
 
 static uint32_t simulator_now(void)
 {
@@ -60,7 +121,7 @@ static void set_usage_timestamps(simulator_state_t *state, uint32_t age_ms)
     if (state->usage.received_tick == 0) {
         state->usage.received_tick = now;
     }
-    state->usage.freshness_tick = now >= age_ms ? now - age_ms : 0;
+    state->usage.freshness_tick = now - age_ms;
     state->usage.captured_at = (int64_t)now * 1000;
     state->battery.sampled_at_ms = now;
 }
@@ -204,6 +265,19 @@ static void apply_action(simulator_action_t action, simulator_state_t *state)
         snprintf(state->usage.setup_ssid, sizeof(state->usage.setup_ssid), "Codex-Meter-DEMO");
         snprintf(state->usage.setup_psk, sizeof(state->usage.setup_psk), "DEMO-123456");
         break;
+    case ACTION_PRIMARY_EXPIRED:
+        state->usage.resets_in = 0;
+        state->usage.link_state = METER_LINK_STALE;
+        set_usage_timestamps(state, 75 * 1000U);
+        break;
+    case ACTION_EXTRA_EXPIRED:
+        state->usage.extra_resets_in = 0;
+        state->usage.link_state = METER_LINK_STALE;
+        set_usage_timestamps(state, 75 * 1000U);
+        break;
+    case ACTION_LONG_LABELS:
+        memset(state->usage.accounts[0].label, 'W', sizeof(state->usage.accounts[0].label) - 1);
+        break;
     case ACTION_PAGE_OVERVIEW:
         meter_ui_simulator_set_page(0);
         break;
@@ -328,6 +402,9 @@ static simulator_action_t action_from_name(const char *name)
     if (strcmp(name, "setup") == 0) {
         return ACTION_SETUP;
     }
+    if (strcmp(name, "primary-expired") == 0) return ACTION_PRIMARY_EXPIRED;
+    if (strcmp(name, "extra-expired") == 0) return ACTION_EXTRA_EXPIRED;
+    if (strcmp(name, "long-labels") == 0) return ACTION_LONG_LABELS;
     return ACTION_NONE;
 }
 
@@ -344,7 +421,7 @@ static bool page_from_name(const char *name, uint8_t *page)
         *page = 1;
         return true;
     }
-    static const char *const sections[] = {"settings", "wifi", "account", "display", "update", "system"};
+    static const char *const sections[] = {"settings", "wifi", "account", "display", "update", "system", "reset"};
     for (uint8_t i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) {
         if (strcmp(name, sections[i]) == 0) {
             *page = i + 2;
@@ -381,6 +458,22 @@ static bool save_screenshot(lv_display_t *display, const char *path)
     return success;
 }
 
+static void render_fixture(simulator_state_t *state)
+{
+#if CONFIG_METER_WIFI_STANDALONE
+    state->usage.valid = false;
+    state->usage.account_count = 0;
+    state->usage.link_state = METER_LINK_OFFLINE;
+#endif
+#if CONFIG_METER_OTA_ENABLED
+    if (SDL_TICKS_PASSED(SDL_GetTicks(), ota_fixture_deadline)) {
+        if (ota_fixture == OTA_CHECKING) ota_fixture = OTA_OFFERED;
+        else if (ota_fixture == OTA_INSTALLING) ota_fixture = OTA_FAILED;
+    }
+#endif
+    meter_ui_render(&state->usage, &state->battery);
+}
+
 int main(int argc, char **argv)
 {
     const char *scenario_name = "healthy";
@@ -393,6 +486,8 @@ int main(int argc, char **argv)
             page_name = argv[++index];
         } else if (strcmp(argv[index], "--screenshot") == 0 && index + 1 < argc) {
             screenshot_path = argv[++index];
+        } else if (strcmp(argv[index], "--reset-fails") == 0) {
+            s_reset_fails = true;
         } else {
             fprintf(stderr, "Unknown or incomplete argument: %s\n", argv[index]);
             return EXIT_FAILURE;
@@ -432,10 +527,11 @@ int main(int argc, char **argv)
         lv_indev_set_display(mouse, display);
     }
 
+    meter_ui_configure_reset(simulate_factory_reset, NULL);
     meter_ui_create(display);
     simulator_state_t state = healthy_state();
     apply_action(initial_action, &state);
-    meter_ui_render(&state.usage, &state.battery);
+    render_fixture(&state);
     meter_ui_simulator_set_page(initial_page);
     lv_refr_now(display);
     SDL_AddEventWatch(event_watch, NULL);
@@ -445,7 +541,7 @@ int main(int argc, char **argv)
     puts("5 Five-hour primary  6 Model-low  7 Battery-low  8 No-model-limit");
     puts("9 Five-hour-zero  0 Weekly-zero");
     puts("S Cached  C Charging  Y Syncing  F Finding  P Pairing");
-    puts("Left/Right changes pages; click either page also works.");
+    puts("Use the Details/Overview buttons or Left/Right to change pages.");
 
     uint32_t screenshot_deadline = screenshot_path
                                        ? SDL_GetTicks() + SCREENSHOT_SETTLE_MS
@@ -458,12 +554,12 @@ int main(int argc, char **argv)
             s_pending_action = ACTION_NONE;
             apply_action(action, &state);
             if (action != ACTION_PAGE_OVERVIEW && action != ACTION_PAGE_DETAILS) {
-                meter_ui_render(&state.usage, &state.battery);
+                render_fixture(&state);
             }
             next_render_ms = SDL_GetTicks() + 1000;
         } else if (SDL_TICKS_PASSED(SDL_GetTicks(), next_render_ms)) {
             /* Keep countdown and link freshness in step with the firmware timer. */
-            meter_ui_render(&state.usage, &state.battery);
+            render_fixture(&state);
             next_render_ms = SDL_GetTicks() + 1000;
         }
 

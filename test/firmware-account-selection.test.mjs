@@ -64,7 +64,9 @@ test("both firmware pages show the full account label and multi-account position
 
   assert.match(ui, /overview_account/);
   assert.match(ui, /details_account/);
-  assert.match(ui, /"%s  \|  %u\/%u"/);
+  for (const page of ["overview", "details"]) {
+    assert.ok(ui.includes(`set_label_text_fmt(s_ui.${page}_account, "%u/%u  %s", selected, count, label)`));
+  }
   assert.match(ui, /snapshot->accounts\[snapshot->selected_account\]\.label/);
   assert.match(
     ui,

@@ -6,7 +6,7 @@ if(METER_INCLUDE_LOCAL_CONFIG AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.lo
     list(APPEND SDKCONFIG_DEFAULTS "sdkconfig.local")
 endif()
 set(METER_SDKCONFIG_PROFILE "" CACHE STRING
-    "Optional sdkconfig defaults file appended after the normal defaults")
+    "Optional semicolon-separated sdkconfig defaults appended after the normal defaults")
 if(METER_SDKCONFIG_PROFILE)
     list(APPEND SDKCONFIG_DEFAULTS "${METER_SDKCONFIG_PROFILE}")
 endif()

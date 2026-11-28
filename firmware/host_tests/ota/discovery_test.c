@@ -1,0 +1,40 @@
+/* Device controller, with deterministic time and task dispatch instead of RTOS. */
+#include <assert.h>
+#include <stdio.h>
+#include "ota_host_stubs.h"
+#define ESP_NETIF_SNTP_DEFAULT_CONFIG(host) 0
+#define CONFIG_METER_OTA_RELEASE_URL "https://example.invalid"
+#define pdMS_TO_TICKS(x) (x)
+#define pdPASS 1
+#define ESP_OTA_IMG_PENDING_VERIFY 1
+typedef int esp_sntp_config_t, esp_ota_img_states_t;
+static unsigned calls, checks, installs;
+static int64_t clock_us;
+static void (*pending)(void *);
+static int xTaskCreate(void (*fn)(void *),const char *name,int stack,void *arg,int priority,void *handle) {
+    (void)name;(void)stack;(void)arg;(void)priority;(void)handle;
+    assert(!pending); pending=fn; ++calls; return pdPASS;
+}
+static void vTaskDelete(void *p) {(void)p;}
+static int esp_netif_sntp_init(esp_sntp_config_t *p) {(void)p;return ESP_OK;}
+static int esp_netif_sntp_sync_wait(int t) {(void)t;return ESP_OK;}
+static int esp_ota_get_state_partition(const esp_partition_t *p,int *s) {(void)p;(void)s;return ESP_FAIL;}
+static int esp_ota_mark_app_valid_cancel_rollback(void) {return ESP_OK;}
+static int esp_ota_mark_app_invalid_rollback_and_reboot(void) {return ESP_OK;}
+static void esp_restart(void) {assert(0);}
+#include "meter_ota.c"
+const char _binary_meter_ota_public_pem_start[]="fixture";
+const esp_partition_t *esp_ota_get_running_partition(void) {return NULL;}
+const esp_app_desc_t *esp_app_get_description(void) {static esp_app_desc_t app;return &app;}
+int64_t esp_timer_get_time(void) {return clock_us;}
+esp_err_t meter_ota_check(const char *u,const char *k,const char *v,meter_ota_offer_t *o) {(void)u;(void)k;(void)v;(void)o;++checks;return checks==1?ESP_ERR_NOT_FOUND:ESP_OK;}
+esp_err_t meter_ota_stage(const char *u,const meter_ota_offer_t *o) {(void)u;(void)o;++installs;return ESP_FAIL;}
+static void run(void) {assert(pending);void (*fn)(void *)=pending;pending=NULL;fn(NULL);}
+int main(void) {
+    meter_ota_on_network_ready();meter_ota_on_network_ready();assert(calls==1);run();
+    clock_us=INT64_C(86399999999);meter_ota_on_network_ready();assert(!pending);
+    ++clock_us;meter_ota_on_network_ready();run();assert(checks==2 && !installs);
+    clock_us*=2;meter_ota_on_network_ready();assert(!pending && calls==2);
+    meter_ota_request(true);run();assert(installs==1);
+    puts("PASS: first connection, daily limit, retain offer, install only after confirmation");
+}

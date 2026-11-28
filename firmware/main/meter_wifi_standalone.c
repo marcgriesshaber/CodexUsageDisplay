@@ -228,3 +228,10 @@ esp_err_t meter_wifi_standalone_forget(void)
     if (err != ESP_OK) return err;
     return write_credentials(NULL);
 }
+
+esp_err_t meter_wifi_standalone_clear_saved(void)
+{
+    if (s_netif) return ESP_ERR_INVALID_STATE;
+    esp_err_t err = open_encrypted_store();
+    return err == ESP_OK ? write_credentials(NULL) : err;
+}

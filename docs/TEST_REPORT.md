@@ -9,6 +9,12 @@
 | Dokumentation | `npm run test:docs`: 14 bilinguale Upstream-Dateien geprüft. |
 | Legacy-Host (Node.js 22, Linux) | 90 bestanden, 0 fehlgeschlagen, 1 übersprungen. Der native Named-Pipe-Test läuft weiterhin unter Windows; der Test für die Ablehnung nicht unterstützter Plattformen läuft auch unter Linux. |
 
+## Standalone-Entwicklungsstand (separat von der USB-Beta)
+
+- Der kombinierte ESP32-S3-Build mit geschütztem WLAN, signiertem OTA und den Codex-Auswertungsmodulen wurde mit ESP-IDF 5.5.5 gelinkt. Das belegt weder Anmeldung noch Live-Abfrage. Ein anschließend aus genau diesem Build erzeugtes USB-Paket bestand Layout- und Prüfsummenprüfung. Der Installer verweigerte `--flash` beim geschützten Paket vor jedem Portzugriff. Das ist **kein** Installationspaket für ein unvorbereitetes Board; siehe [Provisionierung](PROVISIONING.md).
+- `bash firmware/host_tests/ota/run.sh` im gepinnten SDK-Container: 23 Prüfmeldungen erfolgreich. Der Test führt den Gerätecode mit echter Signaturprüfung aus, ersetzt jedoch HTTP, Uhr, Tasks und Flash durch Testimplementierungen. Er prüft u. a. portionierte Antwortdaten, vorzeitiges Ende, Timeout, falsches Board, beschädigtes Image und die Auswahl des Boot-Slots. Automatische Suche darf nicht installieren. Neustart und physischer Rollback bleiben offen.
+- Der UI-Referenzaufbau zeigt ein quadratisches Panel mit gerundeten Ecken. Der Kontingentring ist eine Grafik, nicht die Begrenzung der Touchfläche. Die folgenden Screenshots dokumentieren die **ursprüngliche** Oberfläche, nicht die Abnahme der neuen Bedienabläufe.
+
 ## Ansicht vor jedem UI-Umbau
 
 | 5-Stunden-Ansicht | Details mit modellbezogenem Limit |
@@ -22,6 +28,8 @@
 `LIVE`, die Beispieladresse sowie alle Prozentwerte in den Bildern sind Simulatorzustände, keine Kontoergebnisse. `no-secondary` bedeutet hier kein separates **Modell**-Limit und belegt noch nicht die Behandlung eines fehlenden zweiten Standardfensters. Die BLE-Hinweise sind Absicht im Original; die Zielarchitektur wird keinen Host verwenden.
 
 ## Abnahme
+
+Für den späteren Gerätetest: [Prüfliste mit erwarteten Ergebnissen](OWNER-ACCEPTANCE.md).
 
 - AC01: Original-Baseline baut; reproduzierbarer Build der eigenständigen Firmware nicht nachgewiesen.
 - AC02: Simulatorbilder vorgelegt; reales Display und Touch ausstehend.

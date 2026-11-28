@@ -37,6 +37,7 @@ esp_err_t meter_config_save(const meter_config_t *config);
 
 /** Erases only the dedicated "meter" NVS namespace. */
 esp_err_t meter_config_clear(void);
+esp_err_t meter_config_reset_connection(void);
 
 /**
  * Validates string termination, field lengths, character sets, and port
