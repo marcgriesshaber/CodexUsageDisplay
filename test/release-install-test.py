@@ -180,7 +180,11 @@ class ReleaseInstallTest(unittest.TestCase):
             with self.subTest(extra=extra), tempfile.TemporaryDirectory() as folder:
                 dest = Path(folder) / 'runtime'
                 with self.assertRaisesRegex(ValueError, 'Unsafe|Conflicting'):
-                    installer.extract_runtime(io.BytesIO(zip_bytes(('scripts/setup.mjs', b'x'), *extra)), dest)
+                    # Windows ZIP writers normalize backslashes; preserve the intended on-disk fixture.
+                    raw = zip_bytes(('scripts/setup.mjs', b'x'), *extra)
+                    if extra[0][0] == r'scripts\escape':
+                        raw = raw.replace(b'scripts/escape', rb'scripts\escape')
+                    installer.extract_runtime(io.BytesIO(raw), dest)
                 self.assertFalse((Path(folder) / 'escape').exists())
         data = zip_bytes(('scripts/setup.mjs', b'xx'))
         for limit in ('MAX_EXPANDED', 'MAX_ENTRIES'):
