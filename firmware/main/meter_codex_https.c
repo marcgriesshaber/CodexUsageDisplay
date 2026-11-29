@@ -1,6 +1,7 @@
 #include "meter_codex_https.h"
 #include "meter_codex_retry_after.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
 
@@ -12,12 +13,16 @@
 #include "http_parser.h"
 #include "sdkconfig.h"
 
+#ifndef METER_CODEX_OAUTH_APPROVED
+#define METER_CODEX_OAUTH_APPROVED 0
+#endif
+
 /* Use ESP-TLS directly: esp_http_client debug logs include full request headers. */
-#if defined(METER_CODEX_HTTPS_HOST) && \
+#if (defined(METER_CODEX_HTTPS_HOST) || METER_CODEX_OAUTH_APPROVED == 1) && \
     (!defined(CONFIG_ESP_TLS_USING_MBEDTLS) || !defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE) || \
      !defined(CONFIG_MBEDTLS_HAVE_TIME_DATE) || defined(CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY) || \
-     defined(CONFIG_MBEDTLS_DEBUG) || defined(CONFIG_ESP_COREDUMP_ENABLE))
-#error "Codex HTTPS requires verified mbedTLS with certificate dates and no TLS debug logging or core dumps"
+     defined(CONFIG_MBEDTLS_DEBUG) || defined(CONFIG_MBEDTLS_DYNAMIC_BUFFER) || defined(CONFIG_ESP_COREDUMP_ENABLE))
+#error "Codex HTTPS requires verified mbedTLS with certificate dates, static TLS buffers, no TLS debugging or core dumps"
 #endif
 
 #ifndef METER_CODEX_HTTPS_HOST
@@ -33,6 +38,22 @@
 #define ORIGIN_PORT ":" STRINGIFY(METER_CODEX_HTTPS_PORT)
 #endif
 
+#if METER_CODEX_OAUTH_APPROVED == 1
+static const char post_device_url[] = METER_CODEX_OAUTH_DEVICE_URL;
+static const char post_token_url[] = METER_CODEX_OAUTH_TOKEN_URL;
+#else
+static const char post_device_url[] = "";
+static const char post_token_url[] = "";
+#endif
+#ifdef METER_CODEX_HTTPS_POST_TEST_PORT
+#ifdef ESP_PLATFORM
+#error "The POST test port is not for firmware"
+#endif
+#define POST_PORT METER_CODEX_HTTPS_POST_TEST_PORT
+#else
+#define POST_PORT 443
+#endif
+
 #define TOKEN_MAX 4096
 #define WIRE_MAX (24 * 1024)
 #define DEADLINE_US INT64_C(10000000)
@@ -42,8 +63,9 @@ static const char encoding_key[] = "Transfer-Encoding";
 static const char chunked[] = "chunked";
 
 typedef struct {
-    meter_codex_https_t *owner;
-    size_t body_size, field_size, retry_size, retry_trimmed, encoding_size;
+    char *body;
+    bool post;
+    size_t body_cap, body_size, field_size, retry_size, retry_trimmed, encoding_size;
     bool in_value, retry_seen, retry_duplicate, retry_binary, encoding_seen, encoding_invalid;
     bool headers_done, complete;
     enum { FIELD_OTHER, FIELD_RETRY, FIELD_ENCODING } field_kind;
@@ -52,6 +74,14 @@ typedef struct {
     char field[sizeof(encoding_key) - 1];
     char retry_value[128];
 } response_t;
+
+static void wipe(void *buffer, size_t size)
+{
+    volatile unsigned char *p = buffer;
+    while (size--) {
+        *p++ = 0;
+    }
+}
 
 static int header_field(http_parser *parser, const char *data, size_t size)
 {
@@ -109,7 +139,7 @@ static int header_value(http_parser *parser, const char *data, size_t size)
     }
     if (!r->in_value) {
         r->field_kind = FIELD_OTHER;
-        if (r->field_size == sizeof(retry_key) - 1 && !strncasecmp(r->field, retry_key, r->field_size)) {
+        if (!r->post && r->field_size == sizeof(retry_key) - 1 && !strncasecmp(r->field, retry_key, r->field_size)) {
             r->field_kind = FIELD_RETRY;
             r->retry_duplicate = r->retry_seen;
             r->retry_seen = true;
@@ -144,6 +174,11 @@ static int message_complete(http_parser *parser)
     return 0;
 }
 
+static bool status_only(bool post, unsigned status)
+{
+    return post ? status >= 300 && status < 400 : status != 200;
+}
+
 static int headers_complete(http_parser *parser)
 {
     response_t *r = parser->data;
@@ -152,16 +187,19 @@ static int headers_complete(http_parser *parser)
         return -1;
     }
     r->headers_done = true;
-    if (parser->status_code != 200) {
-        return message_complete(parser); /* Status and header metadata suffice on errors. */
+    if (status_only(r->post, parser->status_code)) {
+        return message_complete(parser);
+    }
+    if (r->post && parser->status_code == 204) {
+        return (r->encoding_seen || (parser->flags & F_CONTENTLENGTH)) ? -1 : 1;
     }
     if (r->encoding_seen && (r->encoding_invalid || r->encoding_size != sizeof(chunked) - 1 ||
         !(parser->flags & F_CHUNKED))) {
         return -1;
     }
     if (!r->encoding_seen && (!(parser->flags & F_CONTENTLENGTH) ||
-        !parser->content_length || parser->content_length > METER_CODEX_BODY_MAX)) {
-        return -1; /* A close-delimited EOF cannot prove a complete quota body. */
+        (!r->post && !parser->content_length) || parser->content_length > r->body_cap)) {
+        return -1; /* A close-delimited EOF cannot prove a complete body. */
     }
     return 0;
 }
@@ -169,10 +207,10 @@ static int headers_complete(http_parser *parser)
 static int body_data(http_parser *parser, const char *data, size_t size)
 {
     response_t *r = parser->data;
-    if (size > sizeof(r->owner->body) - r->body_size) {
+    if (size > r->body_cap - r->body_size) {
         return -1;
     }
-    memcpy(r->owner->body + r->body_size, data, size);
+    memcpy(r->body + r->body_size, data, size);
     r->body_size += size;
     return 0;
 }
@@ -200,14 +238,16 @@ static bool tls_write(esp_tls_t *tls, const char *data, size_t size, int64_t dea
     return !size;
 }
 
-static meter_codex_fetch_reply_t receive(esp_tls_t *tls, meter_codex_https_t *owner, int64_t deadline)
+static meter_codex_fetch_reply_t receive(esp_tls_t *tls, char *body, size_t body_cap, bool post,
+    uint64_t (*trusted_utc)(void *), void *clock_ctx, int64_t deadline)
 {
     const http_parser_settings settings = {
         .on_header_field = header_field, .on_header_value = header_value,
         .on_headers_complete = headers_complete, .on_body = body_data,
         .on_message_complete = message_complete,
     };
-    response_t r = {.owner = owner};
+    meter_codex_fetch_reply_t reply = {0};
+    response_t r = {.body = body, .body_cap = body_cap, .post = post};
     http_parser parser = {.data = &r};
     http_parser_init(&parser, HTTP_RESPONSE);
     char buf[512];
@@ -223,17 +263,19 @@ static meter_codex_fetch_reply_t receive(esp_tls_t *tls, meter_codex_https_t *ow
         left -= n;
         size_t consumed = http_parser_execute(&parser, &settings, buf, n);
         if (r.complete && HTTP_PARSER_ERRNO(&parser) == HPE_PAUSED && esp_timer_get_time() < deadline) {
-            meter_codex_fetch_reply_t reply = {
-                .http_status = parser.status_code, .received_at_utc = owner->trusted_utc(owner->clock_ctx),
-            };
-            if (reply.http_status == 200) {
-                if (!reply.received_at_utc || !r.body_size || consumed != (size_t)n) {
-                    break;
-                }
-                reply.body = owner->body;
+            const uint64_t utc = trusted_utc(clock_ctx);
+            const bool framed = !status_only(post, parser.status_code);
+            if ((post && !utc) || (framed && (!utc || (!post && !r.body_size) || consumed != (size_t)n))) {
+                break;
+            }
+            reply.http_status = parser.status_code;
+            reply.received_at_utc = utc;
+            if (r.body_size) {
+                reply.body = body;
                 reply.body_size = r.body_size;
-            } else if ((reply.http_status == 429 || reply.http_status == 503) &&
-                       r.retry_seen && !r.retry_duplicate && !r.retry_binary) {
+            }
+            if (!post && (reply.http_status == 429 || reply.http_status == 503) &&
+                r.retry_seen && !r.retry_duplicate && !r.retry_binary) {
                 if (r.retry_trimmed < sizeof(r.retry_value)) {
                     r.retry_value[r.retry_trimmed] = '\0';
                     reply.retry_after_s = meter_codex_retry_after(r.retry_value, reply.received_at_utc);
@@ -241,13 +283,31 @@ static meter_codex_fetch_reply_t receive(esp_tls_t *tls, meter_codex_https_t *ow
                     reply.retry_after_s = r.decimal_delay;
                 }
             }
-            return reply;
+            break;
         }
         if (HTTP_PARSER_ERRNO(&parser) != HPE_OK) {
             break;
         }
     }
-    return (meter_codex_fetch_reply_t){0};
+    wipe(buf, sizeof(buf));
+    wipe(&r, sizeof(r));
+    return reply;
+}
+
+static bool tls_connect(esp_tls_t *tls, const char *host, int port, int64_t deadline)
+{
+    esp_tls_cfg_t cfg = {.crt_bundle_attach = esp_crt_bundle_attach, .non_block = true};
+    int64_t remaining;
+    /* shortcut: ESP-TLS resolves DNS synchronously under lwIP's own timeout; revisit for cancellable DNS. */
+    while ((remaining = deadline - esp_timer_get_time()) > 0) {
+        cfg.timeout_ms = remaining >= 1000000 ? 1000 : (remaining + 999) / 1000;
+        const int connected = esp_tls_conn_new_async(host, strlen(host), port, &cfg, tls);
+        if (connected != 0) {
+            return connected == 1;
+        }
+        vTaskDelay(1);
+    }
+    return false;
 }
 
 meter_codex_fetch_reply_t meter_codex_https_request(void *ctx)
@@ -257,7 +317,7 @@ meter_codex_fetch_reply_t meter_codex_https_request(void *ctx)
     if (!owner) {
         return reply;
     }
-    memset(owner->body, 0, sizeof(owner->body));
+    wipe(owner->body, sizeof(owner->body));
     if (!METER_CODEX_HTTPS_HOST[0] || METER_CODEX_HTTPS_PATH[0] != '/' ||
         !owner->token || !owner->token_size || owner->token_size > TOKEN_MAX || !owner->trusted_utc) {
         return reply;
@@ -276,30 +336,85 @@ meter_codex_fetch_reply_t meter_codex_https_request(void *ctx)
     if (!tls) {
         return reply;
     }
-    esp_tls_cfg_t cfg = {.crt_bundle_attach = esp_crt_bundle_attach, .non_block = true};
     const int64_t deadline = esp_timer_get_time() + DEADLINE_US;
     static const char prefix[] = "GET " METER_CODEX_HTTPS_PATH " HTTP/1.1\r\n"
         "Host: " METER_CODEX_HTTPS_HOST ORIGIN_PORT "\r\nConnection: close\r\nAccept: application/json\r\n"
         "Accept-Encoding: identity\r\nAuthorization: Bearer ";
-    int64_t remaining;
-    /* shortcut: ESP-TLS resolves DNS synchronously under lwIP's own timeout; revisit for cancellable DNS. */
-    while ((remaining = deadline - esp_timer_get_time()) > 0) {
-        cfg.timeout_ms = remaining >= 1000000 ? 1000 : (remaining + 999) / 1000;
-        const int connected = esp_tls_conn_new_async(METER_CODEX_HTTPS_HOST, sizeof(METER_CODEX_HTTPS_HOST) - 1,
-                                                      METER_CODEX_HTTPS_PORT, &cfg, tls);
-        if (connected == 0) {
-            vTaskDelay(1);
-            continue;
-        }
-        if (connected == 1 && tls_write(tls, prefix, sizeof(prefix) - 1, deadline) &&
-            tls_write(tls, owner->token, owner->token_size, deadline) && tls_write(tls, "\r\n\r\n", 4, deadline)) {
-            reply = receive(tls, owner, deadline);
-        }
-        break;
+    if (tls_connect(tls, METER_CODEX_HTTPS_HOST, METER_CODEX_HTTPS_PORT, deadline) &&
+        tls_write(tls, prefix, sizeof(prefix) - 1, deadline) &&
+        tls_write(tls, owner->token, owner->token_size, deadline) && tls_write(tls, "\r\n\r\n", 4, deadline)) {
+        reply = receive(tls, owner->body, sizeof(owner->body), false, owner->trusted_utc, owner->clock_ctx, deadline);
     }
     esp_tls_conn_destroy(tls);
     if (!reply.body) {
-        memset(owner->body, 0, sizeof(owner->body));
+        wipe(owner->body, sizeof(owner->body));
     }
     return reply;
+}
+
+int meter_codex_https_post_form(void *ctx, const char *url, const char *form, size_t form_size,
+    char *body, size_t body_cap, size_t *body_size)
+{
+    const meter_codex_https_clock_t *clock = ctx;
+    if (body_size) {
+        *body_size = 0;
+    }
+    if (!body || !body_cap || body_cap > METER_CODEX_BODY_MAX) {
+        return 0;
+    }
+    wipe(body, body_cap);
+    const char *approved = !url || !url[0] ? NULL :
+        !strcmp(url, post_device_url) ? post_device_url :
+        !strcmp(url, post_token_url) ? post_token_url : NULL;
+    if (!body_size || !approved || strncmp(approved, "https://", sizeof("https://") - 1) ||
+        !form || !form_size || form_size > METER_CODEX_HTTPS_FORM_MAX ||
+        !clock || !clock->trusted_utc || !clock->trusted_utc(clock->ctx)) {
+        return 0;
+    }
+
+    const char *authority = approved + sizeof("https://") - 1;
+    const size_t host_len = strspn(authority, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-");
+    const char *path = authority + host_len;
+    char host[254];
+    if (!host_len || host_len >= sizeof(host) || path[0] != '/' || path[1] == '/' ||
+        path[strspn(path, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~/")]) {
+        return 0;
+    }
+    memcpy(host, authority, host_len);
+    host[host_len] = '\0';
+
+    char header[512];
+    const int len = snprintf(header, sizeof(header), "POST %s HTTP/1.1\r\n"
+#ifdef METER_CODEX_HTTPS_POST_TEST_PORT
+        "Host: %s:%d\r\n"
+#else
+        "Host: %s\r\n"
+#endif
+        "Connection: close\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n"
+        "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: %zu\r\n\r\n", path, host,
+#ifdef METER_CODEX_HTTPS_POST_TEST_PORT
+        POST_PORT,
+#endif
+        form_size);
+    if (len <= 0 || (size_t)len >= sizeof(header)) {
+        return 0;
+    }
+    esp_tls_t *tls = esp_tls_init();
+    if (!tls) {
+        return 0;
+    }
+    const int64_t deadline = esp_timer_get_time() + DEADLINE_US;
+    meter_codex_fetch_reply_t got = {0};
+    if (tls_connect(tls, host, POST_PORT, deadline) && tls_write(tls, header, len, deadline) &&
+        tls_write(tls, form, form_size, deadline)) {
+        got = receive(tls, body, body_cap, true, clock->trusted_utc, clock->ctx, deadline);
+    }
+    const bool timed_out = esp_timer_get_time() >= deadline;
+    esp_tls_conn_destroy(tls);
+    if (!got.body || timed_out) {
+        wipe(body, body_cap);
+    } else {
+        *body_size = got.body_size;
+    }
+    return timed_out ? METER_CODEX_HTTPS_POST_TIMEOUT : got.http_status;
 }

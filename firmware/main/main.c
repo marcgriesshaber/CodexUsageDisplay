@@ -25,6 +25,7 @@
 #include "transport.h"
 #include "usage_model.h"
 #if CONFIG_METER_WIFI_STANDALONE
+#include "meter_codex_account_store.h"
 #include "meter_wifi_setup.h"
 #include "meter_wifi_standalone.h"
 #endif
@@ -267,7 +268,8 @@ static const char *apply_pending_factory_reset(void)
 
     // Complete the reset before any network task can repopulate its credentials.
 #if CONFIG_METER_WIFI_STANDALONE
-    result = meter_wifi_standalone_clear_saved();
+    result = meter_codex_account_store_clear_saved();
+    if (result == ESP_OK) result = meter_wifi_standalone_clear_saved();
 #else
     result = meter_config_reset_connection();
 #endif

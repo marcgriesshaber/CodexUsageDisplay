@@ -70,9 +70,30 @@ static uint64_t utc(void *unused) { (void)unused; return 784111777; }
 
 int main(int argc, char **argv)
 {
-    assert(argc == 4);
+    assert(argc == 4 || argc == 5);
     signal(SIGPIPE, SIG_IGN);
     ca_file = strcmp(argv[1], "-") ? argv[1] : NULL;
+    if (argc == 5) {
+        static char body[METER_CODEX_BODY_MAX];
+        static const char form[] = "fixture_id=demo&opaque=a%2Bb";
+        meter_codex_https_clock_t clock = {.trusted_utc = utc};
+        const bool token = strcmp(argv[4], "challenge") != 0;
+#ifndef METER_CODEX_OAUTH_DEVICE_URL
+#define METER_CODEX_OAUTH_DEVICE_URL "https://localhost/fixture/challenge"
+#define METER_CODEX_OAUTH_TOKEN_URL "https://localhost/fixture/exchange"
+#endif
+        const char *url = token ? METER_CODEX_OAUTH_TOKEN_URL : METER_CODEX_OAUTH_DEVICE_URL;
+        size_t body_size = sizeof(body);
+        memset(body, 'x', sizeof(body));
+        assert(meter_codex_https_post_form(&clock, url, form, sizeof(form) - 1,
+            body, sizeof(body), &body_size) == atoi(argv[2]));
+        const size_t expected_size = atoi(argv[3]);
+        assert(body_size == expected_size);
+        if (expected_size == 2) assert(!memcmp(body, "{}", 2));
+        if (expected_size == 16) assert(!memcmp(body, "{\"error\":\"demo\"}", 16));
+        for (size_t i = expected_size; i < sizeof(body); ++i) assert(body[i] == 0);
+        return 0;
+    }
     static const char fake_token[] = "synthetic.quota-token_123";
     static meter_codex_https_t owner = {.token = fake_token, .token_size = sizeof(fake_token) - 1, .trusted_utc = utc};
     const meter_codex_fetch_reply_t got = meter_codex_https_request(&owner);
