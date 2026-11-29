@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { hasFreshOwnerUsage, setup } from "../scripts/setup.mjs";
+
+const digest = "0".repeat(64);
+const fresh = () => ({ service: { ownerAuthOnly: true, pollIntervalMs: 60_000,
+  transports: { wifi: { bind: "0.0.0.0", state: "listening" } } }, accounts: [{ status: "ok", usage: {
+  capturedAt: new Date().toISOString(), account: { type: "chatgpt" }, preferred: { primary: { remainingPercent: 0 } },
+} }] });
+
+function harness({ answers = [], usage = fresh, platform = "linux", pairStatus = 0, loggedIn = true, onExec } = {}) {
+  const calls = [], output = [], questions = [];
+  return { calls, output, questions, options: {
+    platform, uid: 1000, tty: true, local: async () => usage(), pause: async () => {},
+    resolveCodex: async () => "/owner/codex", log: (line) => output.push(line),
+    prompt: async (question) => { questions.push(question); return answers.shift() ?? ""; },
+    execute: (exe, args, opts) => {
+      const file = args.find((x) => /\.(mjs|py|ps1)$/.test(x));
+      const name = file ? path.basename(file) : exe;
+      const command = file ? args.slice(args.indexOf(file) + 1) : args;
+      calls.push([name, ...command]);
+      return onExec?.(name, command, opts) ?? {
+        status: name === "pair-display.mjs" ? pairStatus : 0,
+        stderr: loggedIn ? "Logged in using ChatGPT" : "Logged in using an API key",
+      };
+    },
+  } };
+}
+
+test("actual dry run does not touch a synthetic HOME or access USB", async (t) => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "meter-setup-test-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("../scripts/setup.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [script, "--dry-run", "--skip-flash"], {
+    env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, "config"),
+      METER_STATE_DIR: path.join(home, "state"), CODEX_EXECUTABLE: process.execPath }, encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Dry run: no USB access, service changes, sign-in, or pairing/);
+  assert.match(result.stdout, /USB skipped/);
+  assert.deepEqual(await readdir(home), []);
+});
+
+test("dry ZIP run validates without asking, writing or invoking the service on the USB machine", async () => {
+  const { calls, questions, options } = harness();
+  assert.equal(await setup(["--dry-run", "--flash-only", "--bundle", "bundle.zip", "--sha256", digest], options), 0);
+  assert.deepEqual(questions, []);
+  assert.deepEqual(calls.filter(([name]) => name.endsWith(".mjs")), []);
+  const [validate] = calls.filter(([name]) => name === "install-display.py");
+  assert.equal(path.basename(validate[2]), "bundle.zip");
+  assert.deepEqual(validate.slice(3), ["--sha256", digest]);
+});
+
+test("ZIP/board and LAN gates precede writes; flash-only reports the separate host command", async () => {
+  for (const [answers, code, willFlash] of [[[], 1, false], [["FLASH", "BOOTED"], 0, true]]) {
+    const { calls, options, output } = harness({ answers });
+    assert.equal(await setup(["--flash-only", "--bundle", "bundle.zip", "--sha256", digest], options), code);
+    assert.equal(calls.some((call) => call.includes("--flash")), willFlash);
+    assert.ok(calls.some(([name, flag, , sha]) => name === "install-display.py" && flag === "--archive" && sha === "--sha256"));
+    assert.ok(!calls.some(([name]) => name === "host-service.mjs" || name === "pair-display.mjs"));
+    if (willFlash) assert.match(output.join("\n"), /companion host.*--skip-flash/);
+  }
+  const { calls, options } = harness();
+  assert.equal(await setup(["--skip-flash"], options), 1);
+  assert.deepEqual(calls, []);
+});
+
+test("owner login is private, and the service runs before pairing without flashing again", async (t) => {
+  t.mock.method(os, "userInfo", () => ({ homedir: "/synthetic-owner" }));
+  const env = process.env;
+  const previous = Object.fromEntries(["HOME", "OPENAI_API_KEY", "CODEX_HOME"].map((key) => [key, env[key]]));
+  Object.assign(env, { HOME: "/synthetic-agent", OPENAI_API_KEY: "synthetic-key", CODEX_HOME: "/synthetic-agent/codex" });
+  t.after(() => { for (const [key, original] of Object.entries(previous)) {
+    if (original === undefined) delete env[key]; else env[key] = original;
+  } });
+  let started = false;
+  const { calls, output, options } = harness({ answers: ["LAN", "DEVICE"], loggedIn: false,
+    usage: () => started ? fresh() : null, onExec: (name, args, opts) => {
+      assert.equal(opts.env.HOME, "/synthetic-owner");
+      assert.equal("OPENAI_API_KEY" in opts.env, false);
+      assert.equal("CODEX_HOME" in opts.env, false);
+      if (name === "host-service.mjs" && args[0] === "install") started = true;
+    },
+  });
+  assert.equal(await setup(["--skip-flash"], options), 0);
+  assert.deepEqual(calls, [["/owner/codex", "login", "status"], ["/owner/codex", "login", "--device-auth"],
+    ["host-service.mjs", "install"], ["host-service.mjs", "status"], ["pair-display.mjs"]]);
+  assert.match(output.join("\n"), /Fresh owner-account quota verified.*\n[\s\S]*Setup verified/);
+});
+
+test("Windows uses the owner task wrapper and reports pairing timeout, not success", async () => {
+  const { calls, output, options } = harness({ platform: "win32", answers: ["LAN"], pairStatus: 2 });
+  assert.equal(await setup(["--skip-flash"], options), 2);
+  const [install, status] = calls.filter(([file]) => file === "install-autostart.ps1");
+  assert.ok(install.includes("-OwnerAuthOnly"));
+  assert.deepEqual(install.slice(-3), ["-Bind", "0.0.0.0", "-StartNow"]);
+  assert.equal(status[1], "-Status");
+  assert.deepEqual(calls.at(-1), ["pair-display.mjs"]);
+  assert.match(output.join("\n"), /Waiting for pairing/);
+  assert.doesNotMatch(output.join("\n"), /Setup verified/);
+});
+
+test("missing daemon quota or explicit pairing deferral are incomplete", async () => {
+  const missing = harness({ usage: () => null, answers: ["LAN"] });
+  assert.equal(await setup(["--skip-flash"], missing.options), 2);
+  assert.match(missing.output.join("\n"), /fresh owner-account quota is not verified/);
+  const deferred = harness({ answers: ["LAN"] });
+  assert.equal(await setup(["--skip-flash", "--skip-pairing"], deferred.options), 2);
+  assert.ok(!deferred.calls.some(([name]) => name === "pair-display.mjs"));
+});
+
+test("fresh quota requires actual LAN owner-auth mode, ChatGPT identity, and a valid primary window", () => {
+  assert.equal(hasFreshOwnerUsage(fresh()), true);
+  for (const change of [
+    (x) => { x.service.ownerAuthOnly = false; },
+    (x) => { x.service.transports.wifi.bind = "127.0.0.1"; },
+    (x) => { x.accounts[0].status = "stale"; },
+    (x) => { x.accounts[0].usage.capturedAt = "2000-01-01"; },
+    (x) => { x.accounts[0].usage.account.type = "apiKey"; },
+    (x) => { x.accounts[0].usage.preferred.primary.remainingPercent = null; },
+  ]) {
+    const candidate = fresh();
+    change(candidate);
+    assert.equal(hasFreshOwnerUsage(candidate), false);
+  }
+});

@@ -49,24 +49,21 @@ export class AppServerClient {
       if (this.stderr.length > 50) this.stderr.shift();
     });
 
+    const failPending = (error) => {
+      if (this.process !== child) return;
+      for (const item of this.pending.values()) {
+        clearTimeout(item.timer);
+        item.reject(error);
+      }
+      this.pending.clear();
+    };
+    child.stdin.on("error", () => failPending(new Error("codex app-server input closed")));
     child.once("exit", (code, signal) => {
       const detail = signal ? `signal ${signal}` : `exit code ${code}`;
-      const error = new Error(`codex app-server stopped with ${detail}`);
-      for (const item of this.pending.values()) {
-        clearTimeout(item.timer);
-        item.reject(error);
-      }
-      this.pending.clear();
-      this.process = null;
+      failPending(new Error(`codex app-server stopped with ${detail}`));
+      if (this.process === child) this.process = null;
     });
-
-    child.once("error", (error) => {
-      for (const item of this.pending.values()) {
-        clearTimeout(item.timer);
-        item.reject(error);
-      }
-      this.pending.clear();
-    });
+    child.once("error", failPending);
 
     await this.request("initialize", {
       clientInfo: {

@@ -66,6 +66,7 @@ const pollIntervalMs = Number(
 const transport = transportCapabilities(
   readOption("transport", process.env.METER_TRANSPORT ?? "wifi"),
 );
+const ownerAuthOnly = process.argv.includes("--owner-auth-only", 2);
 const planLabelOverride = normalizePlanLabelOverride(
   readOption("plan-label", process.env.METER_PLAN_LABEL ?? null),
 );
@@ -113,6 +114,8 @@ const wifiTransportState = {
   state: transport.wifi ? "starting" : "disabled",
   bind,
   mdns: "disabled",
+  lastAuthenticatedAt: null,
+  lastAuthenticatedRemoteAddress: null,
 };
 
 function transportDiagnostics() {
@@ -129,7 +132,10 @@ function transportDiagnostics() {
 }
 
 const stateDirectory = defaultStateDirectory();
-const daemonLock = await acquireSingleInstanceLock({ stateDirectory });
+// shortcut: POSIX managers serialize managed launches; add a state lock if manual launches must share state across ports.
+const daemonLock = process.platform === "win32"
+  ? await acquireSingleInstanceLock({ stateDirectory })
+  : null;
 const identity = await loadOrCreateHostIdentity({ stateDirectory });
 const codexCommand = await resolveCodexCommand();
 const accountsDirectory = defaultAccountsDirectory({ stateDirectory });
@@ -141,7 +147,7 @@ const accountMeter = new MultiAccountMeter({
   createClient: (profile) => new AppServerClient({
     command: codexCommand,
     env: profile.inheritEnvironment ? {} : { CODEX_HOME: profile.codexHome },
-    unsetEnv: profile.inheritEnvironment
+    unsetEnv: profile.inheritEnvironment && !ownerAuthOnly
       ? []
       : ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"],
   }),
@@ -152,6 +158,7 @@ const accountMeter = new MultiAccountMeter({
 function serviceState() {
   return {
     status: state.status,
+    ownerAuthOnly,
     lastPollAt: state.lastPollAt,
     nextPollAt: state.nextPollAt,
     pollIntervalMs: state.pollIntervalMs,
@@ -358,6 +365,10 @@ const server = http.createServer(async (request, response) => {
       });
       return;
     }
+    if (!isLoopback && wifiTransportState.enabled) {
+      wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
+      wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;
+    }
     // A discovered account list remains useful even when every account is
     // awaiting authentication or has no renderable quota yet. New firmware can
     // show those identities/states; legacy firmware safely rejects no-data v1.
@@ -466,7 +477,7 @@ async function shutdown() {
   if (mdnsAdvertiser) await mdnsAdvertiser.stop();
   await new Promise((resolve) => server.close(resolve));
   await accountMeter.stop();
-  await daemonLock.release();
+  await daemonLock?.release();
 }
 
 process.once("SIGINT", () => {
@@ -483,10 +494,6 @@ await new Promise((resolve, reject) => {
     resolve();
   });
 });
-
-// Acquire the local port before touching the Codex runtime. A duplicate
-// launcher now fails with EADDRINUSE without performing an extra usage read.
-await poll();
 
 wifiTransportState.state = transport.wifi ? "listening" : "disabled";
 
@@ -536,3 +543,6 @@ if (
     process.stderr.write(`mDNS unavailable: ${error.message}\n`);
   }
 }
+
+// Publish transport readiness independently of the first Codex usage read.
+await poll();

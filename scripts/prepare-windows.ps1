@@ -1,6 +1,7 @@
 param(
     [switch]$Force,
-    [string]$RuntimePath
+    [string]$RuntimePath,
+    [switch]$CheckOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -29,6 +30,10 @@ function Test-OpenAIRuntime([string]$Path) {
 
 if ($RuntimePath) {
     $Force = $true
+}
+
+if ($CheckOnly -and ($Force -or -not (Test-Path -LiteralPath $destination -PathType Leaf))) {
+    throw "The signed cached runtime is not ready. Run prepare-windows.ps1 before continuing."
 }
 
 if ((Test-Path -LiteralPath $destination) -and -not $Force) {

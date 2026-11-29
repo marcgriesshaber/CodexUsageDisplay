@@ -1,15 +1,24 @@
 param(
     [string]$Bind = "0.0.0.0",
+
     [int]$Port = 8787,
     [ValidateRange(60000, 86400000)]
     [int]$IntervalMs = 60000,
     [ValidateSet("wifi", "ble", "both", "auto")]
     [string]$Transport = "wifi",
     [string]$PlanLabel,
-    [string]$BlePython
+    [string]$BlePython,
+    [switch]$OwnerAuthOnly,
+    [string]$NodePath,
+    [string]$CodexPath
 )
 
 $ErrorActionPreference = "Stop"
+if ($OwnerAuthOnly) {
+    Get-ChildItem Env: | Where-Object { $_.Name -match '^(OPENAI_|CODEX_|METER_)' } |
+        ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
+    if ($CodexPath) { $env:CODEX_EXECUTABLE = $CodexPath }
+}
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $logDir = Join-Path $env:LOCALAPPDATA "CodexUsageMeter"
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
@@ -25,5 +34,7 @@ if ($existingLog -and $existingLog.Length -gt 2MB) {
     -Port $Port `
     -IntervalMs $IntervalMs `
     -Transport $Transport `
+    -OwnerAuthOnly:$OwnerAuthOnly `
+    -NodePath $NodePath `
     -PlanLabel $PlanLabel `
     -BlePython $BlePython *>> $logPath

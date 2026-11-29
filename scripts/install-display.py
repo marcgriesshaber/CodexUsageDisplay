@@ -1,11 +1,14 @@
 """Validate an ESP32-S3 USB package before flashing (never erases all flash)."""
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
+import zipfile
 
 FILES = {
     '0x0': 'bootloader/bootloader.bin',
@@ -64,23 +67,51 @@ def validate_images(layout, files):
         raise ValueError('flash_args does not match the USB layout')
 
 
-def validate_bundle(bundle):
-    manifest = read_file(bundle, 'flasher_args.json')
+def validated_files(read):
+    manifest = read('flasher_args.json')
     layout = flash_layout(manifest)
     checksums = {}
-    for line in read_file(bundle, 'SHA256SUMS').decode('ascii').splitlines():
+    for line in read('SHA256SUMS').decode('ascii').splitlines():
         digest, name = line.split(maxsplit=1)
         if name in checksums or not re.fullmatch(r'[a-f0-9]{64}', digest):
             raise ValueError('invalid SHA256SUMS')
         checksums[name] = digest
     files = {'flasher_args.json': manifest}
     for name in ['flasher_args.json', 'flash_args', *LAYOUTS[layout].values()]:
-        data = files[name] if name in files else read_file(bundle, name)
+        data = files[name] if name in files else read(name)
         if not data or hashlib.sha256(data).hexdigest() != checksums.get(name):
             raise ValueError(f'checksum mismatch: {name}')
         files[name] = data
     validate_images(layout, files)
-    return layout
+    return layout, files
+
+
+def validate_bundle(bundle):
+    return validated_files(lambda name: read_file(bundle, name))[0]
+
+
+def validate_archive(path, expected):
+    if not re.fullmatch(r'[a-fA-F0-9]{64}', expected or ''):
+        raise ValueError('provide a trusted ZIP SHA-256 obtained independently of the ZIP')
+    limit = 16 * 1024 * 1024
+    if not path.is_file():
+        raise ValueError('USB archive must be a regular ZIP file')
+    with path.open('rb') as source:
+        data = source.read(limit + 1)
+    if len(data) > limit or hashlib.sha256(data).hexdigest() != expected.lower():
+        raise ValueError('ZIP is too large or does not match the trusted SHA-256')
+    allowed = {*FILES.values(), 'ota_data_initial.bin', 'flash_args', 'flasher_args.json',
+               'SHA256SUMS', 'install-display.py', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md'}
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = archive.infolist()
+        names = {entry.filename for entry in entries}
+        if (len(names) != len(entries) or names - allowed or sum(entry.file_size for entry in entries) > limit
+                or any(entry.orig_filename != entry.filename or entry.flag_bits & 1
+                       or ((entry.external_attr >> 16) & 0o170000) not in (0, 0o100000) for entry in entries)):
+            raise ValueError('unsafe or unexpected ZIP entries')
+        if flash_layout(archive.read('flasher_args.json')) != 'baseline' or 'ota_data_initial.bin' in names:
+            raise ValueError('only the baseline USB layout is supported; protected/OTA packages are not flashable here')
+        return validated_files(archive.read)[1]
 
 
 def select_port():
@@ -111,7 +142,7 @@ def select_port():
 
 
 def flash_command(layout, port):
-    if not port or port.startswith('-') or any(char.isspace() for char in port):
+    if not port or port.startswith(('-', '@')) or any(char.isspace() for char in port) or '://' in port:
         raise ValueError('invalid port; use a device name such as COM5 or /dev/ttyACM0')
     result = [sys.executable, '-u', '-m', 'esptool', '--chip', 'esp32s3', '--port', port, 'write_flash']
     for key, value in SETTINGS.items():
@@ -137,14 +168,62 @@ def write_with_progress(cmd, cwd):
             raise subprocess.CalledProcessError(child.returncode, cmd)
 
 
+# Keep authorization and writing on the same open serial connection.
+GUARDED_FLASH = '''
+import os
+import sys
+for key in list(os.environ):
+    if key.startswith('ESPTOOL_'):
+        del os.environ[key]
+import esptool
+from esptool.util import FatalError
+if esptool.__version__ != '4.12.0':
+    sys.exit('This installer requires esptool==4.12.0.')
+try:
+    port = sys.argv[4]
+    print('Reading device security settings on ' + port + ' (no flash write)...')
+    esp = esptool.get_default_connected_device([port], port, 3, 115200, chip='esp32s3')
+    info = esp.get_security_info()
+    flags = info['parsed_flags']
+    if (info['chip_id'] != 9 or esp.secure_download_mode or info['flash_crypt_cnt'] != 0
+            or flags['SECURE_BOOT_EN'] or flags['SECURE_DOWNLOAD_ENABLE']):
+        sys.exit('Not an unprotected ESP32-S3. No firmware was written.')
+    esptool.main([*sys.argv[1:5], '--after', 'hard_reset', *sys.argv[5:]], esp=esp)
+except (FatalError, OSError) as error:
+    sys.exit(str(error))
+'''
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--bundle', type=Path, default=Path(__file__).resolve().parent)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--bundle', type=Path)
+    source.add_argument('--archive', type=Path, help='baseline ZIP from a trusted source')
+    parser.add_argument('--sha256', help='independently obtained trusted ZIP SHA-256')
     parser.add_argument('--port', help='e.g. COM5 or /dev/ttyACM0; select interactively if omitted with --flash')
     parser.add_argument('--flash', action='store_true', help='write to the selected board; default validates only')
     args = parser.parse_args()
     try:
-        bundle = args.bundle.resolve(strict=True)
+        if args.archive is not None:
+            files = validate_archive(args.archive, args.sha256)
+            print('Trusted ZIP SHA-256, image checksums and baseline layout verified.', flush=True)
+            if not args.flash:
+                print('No device accessed.', flush=True)
+                return
+            port = select_port() if args.port is None else args.port
+            cmd = flash_command('baseline', port)
+            with tempfile.TemporaryDirectory() as folder:
+                for name in FILES.values():
+                    destination = Path(folder, name)
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_bytes(files[name])
+                print(f'Flashing on {port}. Keep USB connected through verification.', flush=True)
+                write_with_progress([sys.executable, '-I', '-B', '-u', '-c', GUARDED_FLASH, *cmd[3:]], cwd=folder)
+            print('Flash complete. Check that the display boots.', flush=True)
+            return
+        if args.sha256 is not None:
+            parser.error('--sha256 requires --archive')
+        bundle = (args.bundle or Path(__file__).resolve().parent).resolve(strict=True)
         layout = validate_bundle(bundle)
         print(f'USB package checksums and {layout} layout verified.', flush=True)
         if layout == 'protected':
@@ -164,7 +243,7 @@ def main():
             print('No device accessed. Add --flash only for the Waveshare 2.16-inch board after securing recovery.')
     except KeyboardInterrupt:
         parser.exit(130, '\nInstallation interrupted.\n')
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
         parser.exit(1, f'Installation failed: {exc}\n')
 
 
