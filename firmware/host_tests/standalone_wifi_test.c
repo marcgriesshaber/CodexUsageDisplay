@@ -254,6 +254,10 @@ int main(void)
     assert(meter_wifi_standalone_phone_trial("From Phone", "fake-home-password", phone_is_alive, phone_can_commit) == ESP_OK);
     assert(meter_wifi_standalone_phone_end(true) && mode == WIFI_MODE_STA && !strcmp(stored, "From Phone"));
     fail_write = true;
+    assert(meter_wifi_standalone_phone_begin("PROV_fake", "fake-test-key") == ESP_OK);
+    assert(meter_wifi_standalone_phone_trial("Second", "fake-home-password", phone_is_alive, phone_can_commit) == ESP_FAIL);
+    assert(meter_wifi_standalone_phone_end(false) && mode == WIFI_MODE_STA);
+    assert(!strcmp(stored, "From Phone") && !strcmp(active_ssid, "From Phone"));
     assert(meter_wifi_standalone_configure("Second", "synthetic") == ESP_FAIL);
     assert(!strcmp(stored, "From Phone") && !strcmp(active_ssid, "From Phone"));
     fail_write = false;

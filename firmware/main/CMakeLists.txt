@@ -10,7 +10,8 @@ if(CONFIG_METER_OTA_ENABLED)
 endif()
 
 if(CONFIG_METER_WIFI_STANDALONE)
-    list(APPEND ota_sources meter_wifi_setup.c meter_wifi_phone.c meter_codex_usage.c meter_codex_poll.c)
+    list(APPEND ota_sources meter_wifi_setup.c meter_wifi_phone.c
+         meter_codex_usage.c meter_codex_poll.c meter_codex_fetch.c)
     set(phone_include "$ENV{IDF_PATH}/components/wifi_provisioning/proto-c")
 endif()
 
