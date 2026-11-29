@@ -62,7 +62,7 @@ class ReleaseInstallTest(unittest.TestCase):
                                             dict(asset('CodexUsageDisplay-hidden-digest-USB-baseline.zip', b'fw'), digest=None)],
                           prerelease=False)
         args = SimpleNamespace(preview=False, version=None, skip_flash=False)
-        for answers, expected in (([''], TAG), (['2'], 'v0.2.0'), (['99', '3'], 'v0.1.0')):
+        for answers, expected in ((['preview', 'latest'], TAG), (['', ''], 'v0.2.0'), (['stable', '99', '2'], 'v0.1.0')):
             pages = []
             for group, page, relation in (([older, preview, draft, unpublished, incomplete, invalid], 2, 'next'),
                                           ([latest], 1, 'prev')):
@@ -77,9 +77,10 @@ class ReleaseInstallTest(unittest.TestCase):
             self.assertEqual(firmware[0], f'CodexUsageDisplay-{expected}-USB-baseline.zip')
             self.assertEqual([call.args[0].full_url for call in api.call_args_list],
                              [f'{installer.API}?per_page=100&page={page}' for page in (1, 2)])
-            self.assertEqual(out.getvalue().splitlines()[1:], [f'  1. {TAG} (preview) [default]', '  2. v0.2.0 (stable)', '  3. v0.1.0 (stable)'])
+            listed = out.getvalue().split('Compatible releases (newest first):\n')[1].splitlines()
+            self.assertEqual(listed, [f'  1. {TAG} (preview) [Latest]'] if expected == TAG else ['  1. v0.2.0 (stable) [Latest]', '  2. v0.1.0 (stable)'])
             self.assertEqual(prompt.call_count, len(answers))
-            self.assertEqual(bool(err.getvalue()), len(answers) > 1)
+            self.assertEqual(bool(err.getvalue()), len(answers) > 2)
 
     def test_noninteractive_default_and_preview_opt_in(self):
         stable = compatible('v0.2.0', prerelease=False)
@@ -250,11 +251,11 @@ class ReleaseInstallTest(unittest.TestCase):
               patch.object(installer.shutil, 'which', side_effect=lambda path: path),
               patch.object(installer.subprocess, 'run', side_effect=wizard),
               patch.object(sys.stdin, 'isatty', return_value=True), contextlib.redirect_stdout(io.StringIO()) as output,
-              patch.object(output, 'isatty', return_value=pinned or persistent), patch('builtins.input', return_value='') as prompt,
+              patch.object(output, 'isatty', return_value=pinned or persistent), patch('builtins.input', side_effect=['preview', '']) as prompt,
               patch.dict(os.environ, {'NODE_OPTIONS': 'untrusted'})):
             self.assertEqual(installer.main(args), 2)
             api.assert_called_once_with(f'/tags/{TAG}' if pinned else '?per_page=100&page=1')
-            self.assertEqual(prompt.call_count, int(persistent))
+            self.assertEqual(prompt.call_count, 2 if persistent else 0)
             self.assertEqual(downloads, [installer.RUNTIME] + ([] if '--skip-flash' in args else [FIRMWARE]))
             self.assertEqual(len(roots), 1)
             if persistent:

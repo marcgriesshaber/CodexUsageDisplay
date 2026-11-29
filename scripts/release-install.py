@@ -126,15 +126,30 @@ def select_release(args, interactive):
     if not interactive:
         return choices[0][2]
 
+    available = {item[1] for item in choices}
+    print('1. Stable' + (' [default]' if False in available else ' (unavailable)'))
+    print('2. Preview' + ('' if True in available else ' (unavailable)'))
+    while True:
+        try:
+            channel = input('Select channel (Stable / Preview): ').strip().lower()
+        except EOFError:
+            raise ValueError('No release choice received. Rerun in a terminal or use --version TAG.') from None
+        selected = {'': False, 'stable': False, '1': False, 'preview': True, '2': True}.get(channel)
+        if selected in available:
+            break
+        print('Choose an available channel; Preview requires an explicit choice.', file=sys.stderr)
+    choices = [item for item in choices if item[1] == selected]
     print('Compatible releases (newest first):')
     options = {}
     for index, (_, preview, assets) in enumerate(choices, 1):
         options[str(index)] = assets
         channel = 'preview' if preview else 'stable'
-        print(f'  {index}. {assets[0]} ({channel})' + (' [default]' if index == 1 else ''))
+        print(f'  {index}. {assets[0]} ({channel})' + (' [Latest]' if index == 1 else ''))
     while True:
         try:
-            answer = input('Select a release number [Enter = 1]: ').strip() or '1'
+            answer = input('Select a number or Latest [Enter = Latest]: ').strip().lower()
+            if answer in ('', 'latest'):
+                answer = '1'
         except EOFError:
             raise ValueError('No release choice received. Rerun in a terminal or use --version TAG.') from None
         if answer in options:
