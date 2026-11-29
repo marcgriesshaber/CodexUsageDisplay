@@ -10,7 +10,9 @@ if(CONFIG_METER_OTA_ENABLED)
 endif()
 
 if(CONFIG_METER_WIFI_STANDALONE)
-    list(APPEND ota_sources meter_wifi_setup.c meter_wifi_phone.c meter_codex_usage.c meter_codex_poll.c)
+    list(APPEND ota_sources meter_wifi_setup.c meter_wifi_phone.c
+         meter_codex_usage.c meter_codex_poll.c meter_codex_fetch.c
+         meter_codex_https.c meter_codex_retry_after.c)
     set(phone_include "$ENV{IDF_PATH}/components/wifi_provisioning/proto-c")
 endif()
 
@@ -42,7 +44,7 @@ idf_component_register(
     ${ota_key_args}
     INCLUDE_DIRS "."
     PRIV_INCLUDE_DIRS ${phone_include}
-    PRIV_REQUIRES wifi_provisioning protobuf-c
+    PRIV_REQUIRES wifi_provisioning protobuf-c esp-tls http_parser
     REQUIRES
         bootloader_support
         app_update

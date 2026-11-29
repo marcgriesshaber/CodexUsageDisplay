@@ -10,3 +10,8 @@ cc "${flags[@]}" -I"$j" firmware/main/meter_codex_usage.c "$j/cJSON.c" "$tests/u
 "$t/parser" "$tests/full.json" "$tests/partial.json"
 cc "${flags[@]}" firmware/main/meter_codex_poll.c "$tests/poll_test.c" -o "$t/poll"
 "$t/poll"
+cc "${flags[@]}" -I"$j" firmware/main/meter_codex_{fetch,poll,usage}.c "$j/cJSON.c" \
+  "$tests/fetch_test.c" -o "$t/fetch"
+"$t/fetch" "$tests/full.json"
+cc "${flags[@]}" firmware/main/meter_codex_{retry_after,poll}.c "$tests/retry_after_test.c" -o "$t/retry_after"
+"$t/retry_after"

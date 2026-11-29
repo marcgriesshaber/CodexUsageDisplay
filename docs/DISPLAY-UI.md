@@ -22,7 +22,9 @@ These are display pixels, not a claim of WCAG certification.
   display. Enter the 2.4 GHz network name manually and its password. The hotspot
   expires after three minutes; start it again if needed. A candidate replaces
   the saved network only after obtaining an IPv4 address.
-  **Cancel** stops phone setup and returns to the Wi-Fi menu. When the hotspot
+  **Cancel** stops phone setup and returns to the Wi-Fi menu. It prevents saving
+  before the new network obtains IPv4; it cannot undo a save already in progress.
+  When the hotspot
   stops, the display removes its connection details; **Close** returns to Wi-Fi
   status. **Use device keyboard** is the fallback and does not start the hotspot.
   This menu does not set up a Codex account and is separate from the paired-PC
