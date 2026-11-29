@@ -14,6 +14,7 @@
 #include "meter_activity_policy.h"
 #include "meter_battery_policy.h"
 #if CONFIG_METER_WIFI_STANDALONE
+#include "meter_wifi_phone.h"
 #include "meter_wifi_setup.h"
 #include "mbedtls/platform_util.h"
 #endif
@@ -932,7 +933,11 @@ static void create_details_page(lv_obj_t *screen)
 }
 
 enum { SETTINGS_HOME, SETTINGS_WIFI, SETTINGS_ACCOUNT, SETTINGS_DISPLAY,
-       SETTINGS_UPDATE, SETTINGS_SYSTEM, SETTINGS_RESET, SETTINGS_OTA_CONFIRM, SETTINGS_CLOSE, SETTINGS_SETUP,
+       SETTINGS_UPDATE, SETTINGS_SYSTEM, SETTINGS_RESET,
+#if CONFIG_METER_WIFI_STANDALONE
+       SETTINGS_WIFI_PHONE,
+#endif
+       SETTINGS_OTA_CONFIRM, SETTINGS_CLOSE, SETTINGS_SETUP,
        SETTINGS_RESET_APPLY,
        SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT, SETTINGS_OTA_CHECK, SETTINGS_OTA_INSTALL,
        SETTINGS_WIFI_EDIT, SETTINGS_WIFI_NEXT, SETTINGS_WIFI_CONNECT, SETTINGS_WIFI_BACK };
@@ -941,7 +946,10 @@ static lv_obj_t *settings_text(const char *text, int y);
 #if CONFIG_METER_WIFI_STANDALONE
 static void show_wifi_entry(bool password);
 static char wifi_name[33], wifi_password[64];
-static lv_obj_t *wifi_status, *wifi_input_label, *wifi_input_error, *wifi_edit;
+static lv_obj_t *wifi_status, *wifi_input_label, *wifi_input_error, *wifi_edit, *wifi_phone;
+static lv_obj_t *wifi_phone_info, *wifi_phone_action;
+static char wifi_phone_instructions[384];
+static bool wifi_phone_running;
 static bool wifi_password_field;
 static unsigned wifi_keys_page;
 
@@ -950,8 +958,39 @@ static void refresh_wifi_status(void)
     if (!wifi_status || lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN)) return;
     bool enabled;
     set_label_text(wifi_status, meter_wifi_setup_status(&enabled));
-    if (enabled) lv_obj_remove_flag(wifi_edit, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(wifi_edit, LV_OBJ_FLAG_HIDDEN);
+    if (enabled) {
+        lv_obj_remove_flag(wifi_edit, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(wifi_phone, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(wifi_edit, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(wifi_phone, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void refresh_wifi_phone(void)
+{
+    if (!wifi_phone_running) return;
+    char text[sizeof(wifi_phone_instructions)] = {0};
+    wifi_phone_running = meter_wifi_phone_info(text, sizeof(text));
+    if (!wifi_phone_running) {
+        mbedtls_platform_zeroize(wifi_phone_instructions, sizeof(wifi_phone_instructions));
+        lv_label_set_text_static(wifi_phone_info, "The setup hotspot is off.\nCheck Wi-Fi status or try again.");
+        lv_label_set_text_static(wifi_phone_action, "Close");
+    } else if (strcmp(text, wifi_phone_instructions) != 0) {
+        memcpy(wifi_phone_instructions, text, sizeof(text));
+        // Use owned text so LVGL does not keep a separate copy of the passphrase.
+        lv_label_set_text_static(wifi_phone_info, wifi_phone_instructions);
+    }
+    mbedtls_platform_zeroize(text, sizeof(text));
+}
+
+static void leave_wifi_phone(void)
+{
+    if (!wifi_phone_running) return;
+    meter_wifi_phone_cancel();
+    wifi_phone_running = false;
+    lv_label_set_text_static(wifi_phone_info, "");
+    mbedtls_platform_zeroize(wifi_phone_instructions, sizeof(wifi_phone_instructions));
 }
 #endif
 
@@ -1160,10 +1199,14 @@ static void show_settings(int section)
 {
     static const char *const titles[] = {
         "Settings", "Wi-Fi", "Codex account", "Display", "Software update", "System", "Factory reset",
+#if CONFIG_METER_WIFI_STANDALONE
+        "Set up with phone",
+#endif
         "Install update?"
     };
     if (reset_restarting || section < SETTINGS_HOME || section > SETTINGS_OTA_CONFIRM) return;
 #if CONFIG_METER_WIFI_STANDALONE
+    leave_wifi_phone();
     wifi_status = NULL;
     mbedtls_platform_zeroize(wifi_name, sizeof(wifi_name));
     mbedtls_platform_zeroize(wifi_password, sizeof(wifi_password));
@@ -1177,7 +1220,11 @@ static void show_settings(int section)
     lv_obj_remove_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(make_label(settings_page, titles[section], &lv_font_montserrat_24,
                             lv_color_hex(COLOR_PRIMARY_TEXT)), LV_ALIGN_TOP_MID, 0, 57);
-    if (section != SETTINGS_RESET && section != SETTINGS_OTA_CONFIRM) {
+    if (section != SETTINGS_RESET && section != SETTINGS_OTA_CONFIRM
+#if CONFIG_METER_WIFI_STANDALONE
+        && section != SETTINGS_WIFI_PHONE
+#endif
+    ) {
         settings_button(settings_page, (METER_SCREEN_WIDTH - METER_FOOTER_WIDTH) / 2,
                         METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
                         section == SETTINGS_HOME ? "Close" : "Back",
@@ -1192,7 +1239,8 @@ static void show_settings(int section)
     case SETTINGS_WIFI:
 #if CONFIG_METER_WIFI_STANDALONE
         wifi_status = settings_text("", 111);
-        wifi_edit = settings_button(settings_page, 110, 217, 260, 52, "Enter Wi-Fi details", SETTINGS_WIFI_EDIT);
+        wifi_phone = settings_button(settings_page, 110, 192, 260, 52, titles[SETTINGS_WIFI_PHONE], SETTINGS_WIFI_PHONE);
+        wifi_edit = settings_button(settings_page, 110, 260, 260, 52, "Use device keyboard", SETTINGS_WIFI_EDIT);
         refresh_wifi_status();
 #else
         settings_text("This preview uses a paired PC. Its local setup portal configures the host connection, not a standalone Codex account.", 111);
@@ -1203,6 +1251,18 @@ static void show_settings(int section)
         }
 #endif
         break;
+#if CONFIG_METER_WIFI_STANDALONE
+    case SETTINGS_WIFI_PHONE:
+        wifi_phone_running = meter_wifi_phone_request();
+        wifi_phone_info = settings_text(wifi_phone_running ? "Starting the setup hotspot..." :
+                                       "Could not start phone setup. Try again or use the on-device keyboard.", 116);
+        lv_obj_set_style_text_line_space(wifi_phone_info, 5, 0);
+        wifi_phone_action = lv_obj_get_child(settings_button(settings_page, 167, METER_FOOTER_Y,
+                                             METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
+                                             wifi_phone_running ? "Cancel" : "Close", SETTINGS_WIFI), 0);
+        refresh_wifi_phone();
+        break;
+#endif
     case SETTINGS_ACCOUNT:
         settings_text("This firmware cannot sign in to Codex. To check your usage, enter /status in an active Codex CLI session.", 111);
         break;
@@ -1308,6 +1368,7 @@ void meter_ui_render(
 {
 #if CONFIG_METER_WIFI_STANDALONE
     refresh_wifi_status();
+    refresh_wifi_phone();
 #endif
 #if CONFIG_METER_OTA_ENABLED
     refresh_ota_controls();
@@ -1477,6 +1538,9 @@ void meter_ui_simulator_set_page(uint8_t page)
 {
     if (reset_restarting) return;
     if (page < 2) {
+#if CONFIG_METER_WIFI_STANDALONE
+        leave_wifi_phone();
+#endif
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
         set_active_page(page);
     } else {
