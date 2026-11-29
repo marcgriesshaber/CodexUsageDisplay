@@ -1,0 +1,83 @@
+# Codex Meter mit Begleitdienst einrichten
+
+**Ziel:** Nur zur Erstinstallation ein USB-Datenkabel verwenden. Danach bezieht das Display Strom vom USB-C-Netzteil und liest das Restkontingent über dein Heimnetz. Der Rechner mit dem Begleitdienst braucht Internet und muss für neue Werte wach sein. Dein Telefon und der Rechner, mit dem du geflasht hast, müssen **nicht** eingeschaltet bleiben, wenn der Dienst auf einem anderen Rechner läuft.
+
+## 1. Den richtigen Rechner wählen
+
+Am einfachsten installierst du alles auf demselben Rechner. Ein dauerhaft laufender Linux-Rechner mit systemd oder ein Mac mini am Netzwerkkabel eignet sich ebenfalls als Host. Das Display braucht ein **2,4-GHz-WLAN**. Kabel und WLAN am selben Router funktionieren; die Geräte müssen sich erreichen können. Kein Gastnetz mit Gerätesperre und keine Portweiterleitung im Router. Installiere den Dienst nicht auf einem öffentlich erreichbaren Interface.
+
+### Download ohne Git-Checkout (auch per SSH)
+
+Der Release-Starter braucht Python 3.10+ und Node.js 20+, aber keinen Git-Checkout und kein `npm install`. Außerhalb von Windows braucht der Starter Bash und `curl`. Er wählt standardmäßig die neueste **stabile** Veröffentlichung, prüft die heruntergeladenen Assets gegen GitHubs SHA-256-Angaben und startet den Assistenten. Fehlt ein benötigtes Release-Asset, bricht er ab. Er wechselt nicht automatisch zur Vorschau und bezieht das Setup-ZIP nie aus dem Quellbranch.
+
+Lade `install.sh` bzw. `install.ps1` aus dem offiziellen Projektarchiv für einen von dir geprüften Tag oder Commit herunter und prüfe das Skript vor dem Start. Führe heruntergeladenen Code nicht direkt aus einer Pipeline aus. Auf einem entfernten Linux-Host öffnest du als Codex-Benutzer ein Terminal, z. B. mit `ssh -t owner@companion` (Benutzer und Rechner ersetzen, kein `sudo`). Speichere `install.sh` auf diesem Host und starte dort den Trockenlauf:
+
+```bash
+bash ./install.sh --dry-run --skip-flash
+```
+
+Unter Windows im Ordner mit dem geprüften `install.ps1` in PowerShell:
+
+```powershell
+.\install.ps1 --dry-run --skip-flash
+```
+
+`--skip-flash` ist für einen Begleithost mit bereits vorbereitetem Display. Zum Einrichten entferne `--dry-run`. Auf dem USB-Rechner verwende stattdessen `--flash-only` und beachte die Voraussetzungen und Wiederherstellung in Schritt 2 und 3. Für einen Host ohne WLAN nutze zusätzlich `--skip-pairing` und folge Schritt 4. Wenn du **bewusst auch Vorschauen** zulassen willst, füge beim Starter `--preview` hinzu (z. B. `bash ./install.sh --preview --dry-run --skip-flash`). Dann wird die jüngste veröffentlichte Version einschließlich Vorabversionen berücksichtigt. `--preview` gehört zum Starter, nicht zu `scripts/setup.mjs`.
+
+**Manuell ohne Starter:** Lade unter [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) `CodexMeter-Setup.zip` und `CodexMeter-Setup.zip.sha256` aus derselben stabilen Veröffentlichung, nicht „Source code (zip)“. Prüfe im Download-Ordner mit `shasum -a 256 -c CodexMeter-Setup.zip.sha256` oder vergleiche unter Windows `(Get-FileHash .\CodexMeter-Setup.zip -Algorithm SHA256).Hash` mit dem Hash aus der `.sha256`-Datei. Die Prüfsumme erkennt beschädigte Downloads, ersetzt aber keine unabhängige Vertrauensquelle. Entpacke erst bei Übereinstimmung in einen festen Ordner und fahre dort mit Schritt 2 fort. Das Setup-ZIP selbst enthält **keine Firmware**.
+
+## 2. Software vorbereiten und Ablauf ansehen
+
+Öffne im Projektordner ein Terminal als der Benutzer, der später Codex verwendet. Belasse den Projektordner anschließend an einem festen Ort. Für den Assistenten ist Node.js ab Version 20 nötig. Stecke das Display für den Trockenlauf noch nicht ein.
+
+```sh
+node --version
+node scripts/setup.mjs --dry-run
+```
+
+Der Trockenlauf ist kein Flash und kein Nachweis einer Verbindung. Für den USB-Schritt brauchst du ein **vertrauenswürdiges Begleitfirmware-Paket** für das Waveshare ESP32-S3-Touch-AMOLED-2.16, das passende Hersteller-Recovery-Image, ein USB-Datenkabel und den SHA-256-Wert aus einer vertrauenswürdigen Quelle. Das geschützte Standalone-Provisionierungspaket ist ausdrücklich nicht für diesen Assistenten gedacht. Details: [USB-Paket und Wiederherstellung](INSTALLATION.md).
+
+## 3. Assistenten starten
+
+Für den Flash Python ab 3.10 mit einer eigenen Umgebung verwenden. Unter Windows PowerShell:
+
+```powershell
+py -3 -m venv .venv-flash
+$env:Path = "$PWD\.venv-flash\Scripts;$env:Path"
+python -m pip install esptool==4.12.0
+```
+
+Unter Linux/macOS:
+
+```sh
+python3 -m venv .venv-flash
+. .venv-flash/bin/activate
+python -m pip install esptool==4.12.0
+```
+
+Unter Linux/macOS muss die offizielle `codex`-CLI für den Dienstbenutzer installiert sein (`codex --version`). Auf Windows kann der Assistent die signierte Laufzeit aus der installierten ChatGPT-Desktop-App vorbereiten. Das Board bleibt nach dem Flash nur bis zum bestätigten Neustart am Rechner.
+
+```sh
+node scripts/setup.mjs
+```
+
+Schließe das Board erst zum Flashen an. Prüfe das Modell auf der Platine und wähle bewusst den richtigen USB-Port. Bei mehreren identischen Geräten: alle bis auf das gewünschte abziehen. Ein Balken zeigt den Fortschritt beim Schreiben; ziehe das Kabel erst nach der abschließenden Erfolgsmeldung ab. Ist das Gerät schon mit kompatibler Begleitfirmware eingerichtet, nicht erneut flashen.
+
+## 4. Anmeldung, Dienst und WLAN koppeln
+
+Auf einem Server ohne Browser wähle `DEVICE` und bestätige die Anmeldung auf deinem Handy. Unter Linux installiert der Assistent eine systemd-Benutzereinheit (normalerweise ab Benutzeranmeldung; Start ohne Anmeldung erfordert bereits aktiviertes Lingering). Auf dem Mac startet der LaunchAgent bei der Benutzeranmeldung, unter Windows die geplante Aufgabe. Der eingerichtete Host fragt alle fünf Minuten ab. Er öffnet keine Router- oder Firewall-Regeln.
+
+**Laptop zum Flashen, separater Server als Dienst:** Auf dem Laptop `node scripts/setup.mjs --flash-only`, auf dem Server `node scripts/setup.mjs --skip-flash`. Hat der Server kein WLAN, auf ihm zusätzlich `--skip-pairing` angeben und die [Kopplung vom WLAN-Laptop per SSH](PAIR-DISPLAY.md) durchführen. Danach darf der Laptop aus sein. Nach einem Abbruch ebenfalls `--skip-flash` nutzen, sofern das Display bereits erfolgreich geflasht wurde.
+
+Zur Kopplung verbindet sich der WLAN-Rechner kurz mit dem passwortgeschützten `Codex-Meter-…`-Netz, dessen Namen und Schlüssel das Display zeigt. Danach zurück ins Heimnetz wechseln. Der Assistent unterscheidet gespeicherte Einstellungen von einem tatsächlich authentifizierten Abruf. Exitcode `2` bedeutet **noch nicht bestätigt**; nicht erneut flashen.
+
+Die Codex-Anmeldung gehört zum Benutzerkonto **auf dem Host**. Gib keine OpenAI-Zugangsdaten am Display, im WLAN-Portal oder im Chat ein. Richte nur den lokalen Netzwerkzugriff ein; Kontoanmeldung und Kopplung des Displays sind zwei verschiedene Schritte. Folge beim Einrichten den Anweisungen für die **Begleitfirmware**, nicht denen für die separate Standalone-Firmware. Die lokale Kopplung darf einen manuellen Schritt am Display bzw. Telefon erfordern. Host-ID und Pairing-Schlüssel sind kein OpenAI-Gerätecode. Behandle den Pairing-Schlüssel wie ein Passwort.
+
+## 5. Prüfen, bevor du das USB-Kabel wegräumst
+
+1. **Dienst:** Er läuft unter dem richtigen Benutzer. Ein laufender Prozess allein beweist noch keinen Kontozugriff.
+2. **Konto:** Eine aktuelle Abfrage meldet ein verfügbares Kontingent. `0 %` ist gültig; „unbekannt“ ist nicht dasselbe.
+3. **Display:** Das Gerät holt über WLAN eine authentifizierte Antwort. Prüfe auf dem physischen Display, dass die Daten aktuell sind. Teste anschließend mit Netzteil statt USB-Verbindung zum Computer.
+4. **Alltag:** Lege den Host einmal schlafen und wecke ihn wieder. Alte Werte dürfen nicht als frisch erscheinen; nach dem Wiederverbinden sollen neue Daten ohne erneutes Pairing erscheinen. Prüfe den Autostart außerdem nach einem Neustart bzw. einer Benutzeranmeldung.
+
+**Wenn etwas fehlt:** Läuft der Dienst, aber das Display wird nicht gefunden, prüfe Heimnetz, Gastnetz-Isolation und lokale Firewall. Ist nur die automatische Suche blockiert, verwende die LAN-Adresse des Hosts statt der automatischen Erkennung. Öffne keinen Port zum Internet. Wenn nur die Kontodaten fehlen, prüfe die Codex-Anmeldung unter demselben Benutzer, statt erneut zu flashen.

@@ -55,6 +55,53 @@ def run(script, *args):
 
 
 class UsbPackageTest(unittest.TestCase):
+    def test_guided_zip_requires_an_independent_hash_and_rejects_unsafe_entries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            build, archive = root / 'build', root / 'baseline.zip'
+            installer = ROOT / 'scripts/install-display.py'
+            build_fixture(build, 'baseline')
+            self.assertEqual(run(ROOT / 'scripts/package-display.py', build, archive).returncode, 0)
+            digest = lambda: hashlib.sha256(archive.read_bytes()).hexdigest()
+            valid = run(installer, '--archive', archive, '--sha256', digest().upper())
+            self.assertEqual(valid.returncode, 0, valid.stderr)
+            self.assertIn('No device accessed', valid.stdout)
+            for args in ([], ['--sha256', '0' * 64]):
+                _, error, flash = self.invoke_installer(installer, '--archive', str(archive), *args, '--flash',
+                                                        exit_code=1)
+                self.assertRegex(error, 'trusted (ZIP )?SHA-256')
+                flash.assert_not_called()
+            with zipfile.ZipFile(archive, 'a') as bundled:
+                bundled.writestr('../untrusted.py', b'not executed')
+            result = run(installer, '--archive', archive, '--sha256', digest())
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('unsafe or unexpected ZIP entries', result.stderr)
+
+    def test_guided_flash_guards_the_same_serial_connection(self):
+        code = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['GUARDED_FLASH']
+        argv = ['worker', '--chip', 'esp32s3', '--port', 'COM5', 'write_flash']
+        for encrypted, secure_boot, secure_download in ((0, False, False), (1, False, False),
+                                                        (0, True, False), (0, False, True)):
+            with self.subTest(encrypted=encrypted, secure_boot=secure_boot, secure_download=secure_download):
+                controller = SimpleNamespace(secure_download_mode=secure_download, get_security_info=lambda: {
+                    'chip_id': 9, 'flash_crypt_cnt': encrypted,
+                    'parsed_flags': {'SECURE_BOOT_EN': secure_boot, 'SECURE_DOWNLOAD_ENABLE': secure_download},
+                })
+                writer = Mock()
+                module = SimpleNamespace(__version__='4.12.0', main=writer,
+                                         get_default_connected_device=Mock(return_value=controller))
+                util = SimpleNamespace(FatalError=RuntimeError)
+                with (patch.dict(sys.modules, {'esptool': module, 'esptool.util': util}),
+                      patch.object(sys, 'argv', argv), redirect_stdout(io.StringIO())):
+                    if encrypted or secure_boot or secure_download:
+                        with self.assertRaisesRegex(SystemExit, 'No firmware was written'):
+                            exec(code, {})
+                        writer.assert_not_called()
+                    else:
+                        exec(code, {})
+                        writer.assert_called_once_with([*argv[1:5], '--after', 'hard_reset', 'write_flash'],
+                                                       esp=controller)
+
     def test_layouts_and_validation(self):
         for layout in ('baseline', 'ota'):
             with self.subTest(layout=layout), tempfile.TemporaryDirectory() as folder:
@@ -136,6 +183,11 @@ class UsbPackageTest(unittest.TestCase):
                 image.write(b'SECURE_FLASH_REQUIRE_ALREADY_ENABLED is set, refusing to boot.')
             result = run(package, '--layout', 'protected', build, archive)
             self.assertEqual(result.returncode, 0, result.stderr)
+            _, error, flash = self.invoke_installer(ROOT / 'scripts/install-display.py', '--archive', str(archive),
+                                                    '--sha256', hashlib.sha256(archive.read_bytes()).hexdigest(),
+                                                    '--flash', exit_code=1)
+            self.assertIn('protected/OTA packages are not flashable', error)
+            flash.assert_not_called()
             with zipfile.ZipFile(archive) as bundle:
                 bundle.extractall(installed)
             installer = installed / 'install-display.py'

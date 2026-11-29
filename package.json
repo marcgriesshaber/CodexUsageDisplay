@@ -2,7 +2,7 @@
   "name": "codex-meter-host",
   "private": true,
   "type": "module",
-  "description": "Windows host service for the CodexMeter host-and-device project",
+  "description": "Local companion host for the Codex Meter display",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -16,6 +16,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "setup": "node scripts/setup.mjs",
     "start": "node src/daemon.mjs",
     "probe": "node src/probe-usage.mjs",
     "test": "node --test",

@@ -46,3 +46,17 @@ test("merges a profile CODEX_HOME and removes conflicting credential variables",
   assert.equal(observedPath, processPath);
   await client.stop();
 });
+
+test("an app-server that closes stdin rejects initialization without crashing the host", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new Writable({
+    write(_chunk, _encoding, done) {
+      done(Object.assign(new Error("broken pipe"), { code: "EPIPE" }));
+    },
+  });
+  const client = new AppServerClient({ command: "codex", spawnImpl: () => child });
+  await assert.rejects(client.start(), /app-server input closed/);
+  child.emit("exit", 1, null);
+});
