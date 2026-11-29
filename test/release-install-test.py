@@ -3,6 +3,7 @@ from email.message import Message
 import hashlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -15,6 +16,7 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request
+from urllib.response import addinfourl
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +37,11 @@ def release(tag=TAG, assets=(), **options):
                      draft=False, prerelease=True), **options)
 
 
+def compatible(tag, **options):
+    return release(tag, [asset(installer.RUNTIME, b'runtime'),
+                         asset(f'CodexUsageDisplay-{tag}-USB-baseline.zip', b'firmware')], **options)
+
+
 def zip_bytes(*entries):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -44,33 +51,98 @@ def zip_bytes(*entries):
 
 
 class ReleaseInstallTest(unittest.TestCase):
-    def test_missing_releases_do_not_fall_back(self):
-        with patch.object(installer, 'api_json', side_effect=HTTPError('', 404, '', Message(), None)) as api:
-            with self.assertRaisesRegex(ValueError, 'No stable release.*--preview'):
-                installer.select_release(False)
-            api.assert_called_once_with('/latest')
-        with patch.object(installer, 'api_json', return_value=([release(draft=True), release(published_at=None)], False)):
-            with self.assertRaisesRegex(ValueError, 'No published release'):
-                installer.select_release(True)
+    def test_interactive_menu_filters_and_sorts_across_pages(self):
+        older = compatible('v0.1.0', prerelease=False, published_at='2026-11-27T12:00:00Z')
+        latest = compatible('v0.2.0', prerelease=False)
+        preview = compatible(TAG, published_at='2026-11-29T12:00:00Z')
+        draft = compatible('hidden-draft', prerelease=False, draft=True)
+        unpublished = compatible('hidden-unpublished', prerelease=False, published_at=None)
+        incomplete = release('hidden-incomplete', [asset(installer.RUNTIME, b'runtime')], prerelease=False)
+        invalid = release('hidden-digest', [asset(installer.RUNTIME, b'runtime'),
+                                            dict(asset('CodexUsageDisplay-hidden-digest-USB-baseline.zip', b'fw'), digest=None)],
+                          prerelease=False)
+        args = SimpleNamespace(preview=False, version=None, skip_flash=False)
+        for answers, expected in (([''], 'v0.2.0'), (['99', '2'], 'v0.1.0')):
+            pages = []
+            for group, page, relation in (([older, preview, draft, unpublished, incomplete, invalid], 2, 'next'),
+                                          ([latest], 1, 'prev')):
+                headers = Message()
+                headers['Link'] = f'<{installer.API}?per_page=100&page={page}>; rel="{relation}"'
+                pages.append(addinfourl(io.BytesIO(json.dumps(group).encode()), headers, installer.API))
+            with (patch.object(installer, 'urlopen', side_effect=pages) as api,
+                  patch('builtins.input', side_effect=answers) as prompt,
+                  contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err):
+                tag, _, firmware = installer.select_release(args, interactive=True)
+            self.assertEqual(tag, expected)
+            self.assertEqual(firmware[0], f'CodexUsageDisplay-{expected}-USB-baseline.zip')
+            self.assertEqual([call.args[0].full_url for call in api.call_args_list],
+                             [f'{installer.API}?per_page=100&page={page}' for page in (1, 2)])
+            self.assertEqual(out.getvalue().splitlines()[1:], ['  1. v0.2.0 (stable) [default]', '  2. v0.1.0 (stable)'])
+            self.assertEqual(prompt.call_count, len(answers))
+            self.assertEqual(bool(err.getvalue()), len(answers) > 1)
 
-    def test_selects_latest_stable_or_newest_published_across_pages(self):
-        stable = release('v0.1.0', prerelease=False)
-        newer = release(published_at='2026-11-29T12:00:00Z')
-        draft = release('v0.2.0', draft=True, published_at='2026-11-30T12:00:00Z')
-        with patch.object(installer, 'api_json', return_value=(stable, False)) as api:
-            self.assertIs(installer.select_release(False), stable)
-            api.assert_called_once_with('/latest')
-        with patch.object(installer, 'api_json', side_effect=[([draft, stable], True), ([newer], False)]) as api:
-            self.assertIs(installer.select_release(True), newer)
-            self.assertEqual([call.args[0] for call in api.call_args_list], ['?per_page=100&page=1', '?per_page=100&page=2'])
+    def test_noninteractive_default_and_preview_opt_in(self):
+        stable = compatible('v0.2.0', prerelease=False)
+        preview = compatible(TAG, published_at='2026-11-29T12:00:00Z')
+        tie = compatible('v0.1.0', prerelease=False)
+        for releases in ([tie, preview, stable], [stable, tie, preview]):
+            with (patch.object(installer, 'api_json', return_value=(releases, False)),
+                  patch('builtins.input') as prompt):
+                for opt_in, expected in ((False, 'v0.2.0'), (True, TAG)):
+                    args = SimpleNamespace(preview=opt_in, version=None, skip_flash=False)
+                    self.assertEqual(installer.select_release(args, interactive=False)[0], expected)
+                prompt.assert_not_called()
+
+    def test_empty_channel_is_actionable_and_does_not_fall_back(self):
+        for releases, flags, message in (([compatible(TAG)], [], r'No compatible stable release.*--preview'),
+                                         ([release(draft=True), release(published_at=None)], ['--preview'],
+                                          r'No compatible published release.*CodexMeter-Setup.zip')):
+            with (patch.object(installer, 'api_json', return_value=(releases, False)),
+                  patch.object(installer, 'download') as download, contextlib.redirect_stderr(io.StringIO()) as err):
+                self.assertEqual(installer.main(['--dry-run', *flags]), 1)
+            self.assertRegex(err.getvalue(), message)
+            download.assert_not_called()
+
+    def test_exact_tag_lookup_never_prompts_or_falls_back(self):
+        tag = 'v0.1.0+build'
+        metadata = compatible(tag, prerelease=False)
+        args = SimpleNamespace(preview=False, version=tag, skip_flash=False)
+        with (patch.object(installer, 'api_json', return_value=(metadata, False)) as api,
+              patch('builtins.input') as prompt):
+            self.assertEqual(installer.select_release(args, interactive=True)[0], tag)
+            api.assert_called_once_with('/tags/v0.1.0%2Bbuild')
+            prompt.assert_not_called()
+
+    def test_exact_tag_errors_do_not_download_or_fall_back(self):
+        not_found = HTTPError('', 404, '', Message(), None)
+        for metadata, hint in ((not_found, 'Check the exact GitHub release tag'),
+                               ((compatible('v0.2.0'), False), 'did not return the exact release tag'),
+                               ((compatible(TAG, draft=True), False), 'not published'),
+                               ((compatible(TAG), False), '--preview'),
+                               ((release(prerelease=False), False), 'missing CodexUsageDisplay')):
+            with (patch.object(installer, 'api_json', side_effect=[metadata]) as api,
+                  patch.object(installer, 'download') as download, patch('builtins.input') as prompt,
+                  contextlib.redirect_stderr(io.StringIO()) as err):
+                self.assertEqual(installer.main(['--dry-run', '--version', TAG]), 1)
+            self.assertIn(hint, err.getvalue())
+            api.assert_called_once_with(f'/tags/{TAG}')
+            download.assert_not_called()
+            prompt.assert_not_called()
+
+    def test_eof_cancels_without_installing_default(self):
+        with (patch.object(installer, 'api_json', return_value=([compatible(TAG)], False)),
+              patch('builtins.input', side_effect=EOFError), contextlib.redirect_stdout(io.StringIO())):
+            args = SimpleNamespace(preview=True, version=None, skip_flash=False)
+            with self.assertRaisesRegex(ValueError, 'No release choice received.*--version'):
+                installer.select_release(args, interactive=True)
 
     def test_no_protected_or_wrong_tag_fallback(self):
         assets = [asset(f'CodexUsageDisplay-{TAG}-USB-provisioning.zip', b'p'),
                   asset('CodexUsageDisplay-v0.0.1-USB-preview.zip', b'p'),
                   asset(FIRMWARE + '.sha256', b'p')]
-        with (patch.object(installer, 'select_release', return_value=release(assets=assets)),
+        with (patch.object(installer, 'api_json', return_value=(release(assets=assets), False)),
               patch.object(installer, 'urlopen') as network, contextlib.redirect_stderr(io.StringIO()) as errors):
-            self.assertEqual(installer.main(['--preview', '--dry-run']), 1)
+            self.assertEqual(installer.main(['--preview', '--dry-run', f'--version={TAG}']), 1)
         self.assertIn(f'USB-baseline.zip or {FIRMWARE}', errors.getvalue())
         network.assert_not_called()
 
@@ -108,7 +180,11 @@ class ReleaseInstallTest(unittest.TestCase):
             with self.subTest(extra=extra), tempfile.TemporaryDirectory() as folder:
                 dest = Path(folder) / 'runtime'
                 with self.assertRaisesRegex(ValueError, 'Unsafe|Conflicting'):
-                    installer.extract_runtime(io.BytesIO(zip_bytes(('scripts/setup.mjs', b'x'), *extra)), dest)
+                    # Windows ZIP writers normalize backslashes; preserve the intended on-disk fixture.
+                    raw = zip_bytes(('scripts/setup.mjs', b'x'), *extra)
+                    if extra[0][0] == r'scripts\escape':
+                        raw = raw.replace(b'scripts/escape', rb'scripts\escape')
+                    installer.extract_runtime(io.BytesIO(raw), dest)
                 self.assertFalse((Path(folder) / 'escape').exists())
         data = zip_bytes(('scripts/setup.mjs', b'xx'))
         for limit in ('MAX_EXPANDED', 'MAX_ENTRIES'):
@@ -131,7 +207,7 @@ class ReleaseInstallTest(unittest.TestCase):
                 installer.owner_directory()
 
     def test_forwards_wizard_options_with_verified_bundle_and_inherited_stdio(self):
-        self.exercise_wizard(['--dry-run', '--preview', '--flash-only', '--skip-pairing', '--port=port with spaces'])
+        self.exercise_wizard(['--dry-run', '--preview', f'--version={TAG}', '--flash-only', '--skip-pairing', '--port=port with spaces'])
         self.exercise_wizard(['--dry-run', '--skip-flash', '--skip-pairing'])
         self.exercise_wizard(['--preview', '--flash-only'], persistent=True)
 
@@ -140,7 +216,9 @@ class ReleaseInstallTest(unittest.TestCase):
         firmware = zip_bytes(('scripts/setup.mjs', b'not the runtime'))
         asset_data = {installer.RUNTIME: runtime, FIRMWARE: firmware}
         metadata = release(assets=[asset(name, data) for name, data in asset_data.items()
-                                   if name == installer.RUNTIME or '--skip-flash' not in args])
+                                   if name == installer.RUNTIME or '--skip-flash' not in args],
+                           prerelease='--preview' in args)
+        pinned = f'--version={TAG}' in args
         roots = []
         downloads = []
 
@@ -155,7 +233,7 @@ class ReleaseInstallTest(unittest.TestCase):
             roots.append(cwd)
             self.assertEqual(Path(command[1]), cwd / 'scripts' / 'setup.mjs')
             self.assertEqual(Path(command[1]).read_bytes(), b'// verified wizard')
-            expected = [arg for arg in args if arg not in ('--preview',)]
+            expected = [arg for arg in args if arg not in ('--preview', f'--version={TAG}')]
             if '--skip-flash' not in args:
                 bundle = Path(command[-3])
                 self.assertEqual(bundle.read_bytes(), firmware)
@@ -167,14 +245,16 @@ class ReleaseInstallTest(unittest.TestCase):
 
         with (tempfile.TemporaryDirectory() as owner,
               patch.object(installer, 'owner_directory', return_value=Path(owner)) as owner_directory,
-              patch.object(installer, 'select_release', return_value=metadata) as choose,
+              patch.object(installer, 'api_json', return_value=(metadata if pinned else [metadata], False)) as api,
               patch.object(installer, 'urlopen', side_effect=open_asset),
               patch.object(installer.shutil, 'which', side_effect=lambda path: path),
               patch.object(installer.subprocess, 'run', side_effect=wizard),
               patch.object(sys.stdin, 'isatty', return_value=True), contextlib.redirect_stdout(io.StringIO()) as output,
-              patch.object(output, 'isatty', return_value=True), patch.dict(os.environ, {'NODE_OPTIONS': 'untrusted'})):
+              patch.object(output, 'isatty', return_value=pinned or persistent), patch('builtins.input', return_value='') as prompt,
+              patch.dict(os.environ, {'NODE_OPTIONS': 'untrusted'})):
             self.assertEqual(installer.main(args), 2)
-            choose.assert_called_once_with('--preview' in args)
+            api.assert_called_once_with(f'/tags/{TAG}' if pinned else '?per_page=100&page=1')
+            self.assertEqual(prompt.call_count, int(persistent))
             self.assertEqual(downloads, [installer.RUNTIME] + ([] if '--skip-flash' in args else [FIRMWARE]))
             self.assertEqual(len(roots), 1)
             if persistent:
@@ -198,9 +278,9 @@ class ReleaseInstallTest(unittest.TestCase):
                                   for path in ROOT.glob(pattern)])
             assets = {installer.RUNTIME: runtime, FIRMWARE: firmware.read_bytes()}
             metadata = release(assets=[asset(name, data) for name, data in assets.items()])
-            with (patch.object(installer, 'select_release', return_value=metadata),
+            with (patch.object(installer, 'api_json', return_value=([metadata], False)),
                   patch.object(installer, 'urlopen', side_effect=lambda url, **_: io.BytesIO(assets[url.rsplit('/', 1)[1]])),
-                  patch.object(installer, 'owner_directory') as owner):
+                  patch.object(installer, 'owner_directory') as owner, patch.object(sys.stdin, 'isatty', return_value=False)):
                 self.assertEqual(installer.main(['--preview', '--dry-run', '--flash-only']), 0)
                 owner.assert_not_called()
 

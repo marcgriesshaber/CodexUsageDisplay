@@ -65,6 +65,10 @@ jobs:
           python3 "$RUNNER_TEMP/usb/install-display.py" --port COM5
           sha256sum "$name" > "$name.sha256"
           sha256sum --check "$name.sha256"
+          python3 scripts/package-setup.py "$RUNNER_TEMP/companion"
+          (cd "$RUNNER_TEMP/companion" && sha256sum --check CodexMeter-Setup.zip.sha256)
+          python3 -m zipfile -e "$RUNNER_TEMP/companion/CodexMeter-Setup.zip" "$RUNNER_TEMP/setup-check"
+          node "$RUNNER_TEMP/setup-check/scripts/setup.mjs" --dry-run --flash-only --bundle "$PWD/$name" --sha256 "$(sha256sum "$name" | cut -d' ' -f1)"
           {
             printf '### USB preview validated\n\nCommit: `%s`\n\n' "$GITHUB_SHA"
             printf '```text\n'
@@ -82,9 +86,10 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Fheads%2Fmain" --jq .sha)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$VERSION_TAG" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$VERSION_TAG" "$name" "$name.sha256" \
+            "$RUNNER_TEMP/companion/CodexMeter-Setup.zip" "$RUNNER_TEMP/companion/CodexMeter-Setup.zip.sha256" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false --generate-notes \
             --title "CodexUsageDisplay $VERSION_TAG – USB preview" \
             --notes 'Waveshare USB baseline only. No standalone Codex login or OTA. Read the bundled installation and recovery guide. Do not enter production credentials.'
           actual=$(gh release view "$VERSION_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets,body \
             --jq 'select(.isDraft and .isPrerelease and (.body | startswith("Waveshare USB baseline only."))) | .assets[].name' | LC_ALL=C sort)
-          test "$actual" = "$(printf '%s\n' "$name" "$name.sha256" | LC_ALL=C sort)"
+          test "$actual" = "$(printf '%s\n' "$name" "$name.sha256" CodexMeter-Setup.zip CodexMeter-Setup.zip.sha256 | LC_ALL=C sort)"

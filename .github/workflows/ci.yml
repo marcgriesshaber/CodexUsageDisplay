@@ -24,8 +24,13 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
       - run: npm run setup -- --dry-run
       - run: npm test
+      - run: python test/release-launchers-test.py
+      - run: python test/release-install-test.py
 
   esp32s3-baseline:
     runs-on: ubuntu-24.04
