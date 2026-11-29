@@ -14,6 +14,7 @@
 #include "meter_ui.h"
 #include "usage_model.h"
 #if CONFIG_METER_WIFI_STANDALONE
+#include "meter_wifi_phone.h"
 #include "meter_wifi_setup.h"
 #endif
 
@@ -69,6 +70,38 @@ static bool simulate_factory_reset(void)
 
 #if CONFIG_METER_WIFI_STANDALONE
 static unsigned wifi_fixture;
+static bool phone_fixture_active, phone_fixture_screenshot;
+static uint32_t phone_fixture_started;
+
+bool meter_wifi_phone_request(void)
+{
+    if (phone_fixture_active) return false;
+    phone_fixture_active = true;
+    phone_fixture_started = SDL_GetTicks() - (phone_fixture_screenshot ? 1800U : 0U);
+    return true;
+}
+
+void meter_wifi_phone_cancel(void)
+{
+    phone_fixture_active = false;
+}
+
+bool meter_wifi_phone_info(char *text, size_t capacity)
+{
+    const uint32_t elapsed = SDL_GetTicks() - phone_fixture_started;
+    if (elapsed >= 8000U) phone_fixture_active = false;
+    const char *instructions = "";
+    if (phone_fixture_active) {
+        if (elapsed >= 1800U) {
+            if (capacity) snprintf(text, capacity, METER_WIFI_PHONE_INSTRUCTIONS,
+                "PROV_SAMPLE", "0123456789abcdef01234567", "fedcba9876543210fedcba98");
+            return true;
+        }
+        instructions = "Starting phone setup...";
+    }
+    if (capacity) snprintf(text, capacity, "%s", instructions);
+    return phone_fixture_active;
+}
 
 const char *meter_wifi_setup_status(bool *can_edit)
 {
@@ -421,7 +454,11 @@ static bool page_from_name(const char *name, uint8_t *page)
         *page = 1;
         return true;
     }
-    static const char *const sections[] = {"settings", "wifi", "account", "display", "update", "system", "reset"};
+    static const char *const sections[] = {"settings", "wifi", "account", "display", "update", "system", "reset",
+#if CONFIG_METER_WIFI_STANDALONE
+                                          "wifi-phone",
+#endif
+    };
     for (uint8_t i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) {
         if (strcmp(name, sections[i]) == 0) {
             *page = i + 2;
@@ -532,6 +569,9 @@ int main(int argc, char **argv)
     simulator_state_t state = healthy_state();
     apply_action(initial_action, &state);
     render_fixture(&state);
+#if CONFIG_METER_WIFI_STANDALONE
+    phone_fixture_screenshot = screenshot_path != NULL;
+#endif
     meter_ui_simulator_set_page(initial_page);
     lv_refr_now(display);
     SDL_AddEventWatch(event_watch, NULL);

@@ -13,7 +13,7 @@ PC-Transports den eigenständigen WLAN-Dienst. `Settings → Wi-Fi` bietet dann
 die direkte Eingabe am Gerät für WPA2-kompatible 2,4-GHz-Netze mit einem
 ASCII-Netznamen und einer ASCII-Passphrase. Das Passwort wird nicht angezeigt.
 Erst nach IPv4-Verbindung wird die neue Konfiguration gespeichert; die
-Wiederverbindung läuft im Hintergrund. Das ist der Touch-Pfad, kein iPhone-Portal.
+Wiederverbindung läuft im Hintergrund. Zusätzlich startet **Set up with phone** auf Wunsch einen dreiminütigen, passwortgeschützten Geräte-Hotspot für die iOS-App **ESP SoftAP Provisioning**. Das ist kein Browserportal. [Bedienung und Testgrenzen](DISPLAY-UI.md); [Vergleich der Kontingentquellen](QUOTA-OPTIONS.md).
 Die Eingabe bleibt gesperrt, solange verschlüsselter Speicher oder dessen
 Schlüssel fehlen. Die gewöhnliche USB-Vorschau provisionsiert diesen Speicher
 nicht; sie bleibt unverändert PC-abhängig. Das verschlüsselte Profil nicht auf

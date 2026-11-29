@@ -8,6 +8,8 @@ from time import monotonic, sleep
 
 from PIL import Image, ImageChops, ImageGrab
 
+PHONE_DETAILS = ('prov_sample', '0123456789abcdef01234567', 'fedcba9876543210fedcba98')
+
 
 def snapshot(sim, target, scenario, page):
     bmp = target.with_suffix('.bmp')
@@ -77,7 +79,8 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
     output.mkdir(exist_ok=True)
     pointer = Pointer()
     process = subprocess.Popen([sim] + (['--reset-fails'] if reset_fails else []),
-                               env={**os.environ, 'SDL_VIDEODRIVER': 'x11'}, stdout=subprocess.PIPE)
+                               env={**os.environ, 'SDL_VIDEODRIVER': 'x11'},
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     click = pointer.click
 
     def frame():
@@ -130,7 +133,23 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         if standalone:
             click(240, 125)
             expect('wifi-idle', ref=direct['wifi'])
-            click(240, 240)
+            click(240, 218)
+            starting = text(expect('wifi-phone-starting', 'starting phone setup'))
+            assert not any(value in starting for value in PHONE_DETAILS)
+            click(240, 433)
+            expect('wifi-phone-cancel-starting', ref=direct['wifi'])
+            click(240, 218)
+            expect('wifi-phone-active', ref=direct['wifi-phone'])
+            click(240, 433)
+            expect('wifi-phone-cancel-active', ref=direct['wifi'])
+            click(240, 218)
+            expect('wifi-phone-reopened', ref=direct['wifi-phone'])
+            ended = text(expect('wifi-phone-ended', 'setup hotspot is off', timeout=10))
+            assert 'close' in ended and 'cancel' not in ended
+            assert not any(value in ended for value in PHONE_DETAILS)
+            click(240, 433)
+            expect('wifi-phone-closed', ref=direct['wifi'])
+            click(240, 286)
             empty_name = expect('wifi-ssid', 'network name')
             click(291, 433)
             expect('wifi-no-ssid', 'enter a network name')
@@ -219,6 +238,8 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         log = process.communicate(timeout=5)[0].decode()
         (output / 'simulator.log').write_text(log)
     assert log.count('reset confirmed') == 1, log
+    if standalone:
+        assert not any(value in log.lower() for value in PHONE_DETAILS)
 
 
 def main():
@@ -232,6 +253,12 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     direct = {p: snapshot(sim, output / f'{p}.png', 'healthy', p)
               for p in ('overview', 'details', 'settings', 'wifi', 'account', 'display', 'update', 'system', 'reset')}
+    if args.standalone:
+        direct['wifi-phone'] = snapshot(sim, output / 'wifi-phone.png', 'healthy', 'wifi-phone')
+        instructions = text(direct['wifi-phone'])
+        assert all(word in instructions for word in ('esp softap provisioning app', 'within 3 min', 'cancel', *PHONE_DETAILS)), instructions
+    else:
+        assert 'set up with phone' not in text(direct['wifi'])
     if not args.standalone and not args.burn_in:
         for scenario in ('cached', 'offline', 'setup', 'five-hour', 'no-secondary',
                          'primary-expired', 'extra-expired', 'long-labels'):
