@@ -62,7 +62,7 @@ class ReleaseInstallTest(unittest.TestCase):
                                             dict(asset('CodexUsageDisplay-hidden-digest-USB-baseline.zip', b'fw'), digest=None)],
                           prerelease=False)
         args = SimpleNamespace(preview=False, version=None, skip_flash=False)
-        for answers, expected in (([''], 'v0.2.0'), (['99', '2'], 'v0.1.0')):
+        for answers, expected in (([''], TAG), (['2'], 'v0.2.0'), (['99', '3'], 'v0.1.0')):
             pages = []
             for group, page, relation in (([older, preview, draft, unpublished, incomplete, invalid], 2, 'next'),
                                           ([latest], 1, 'prev')):
@@ -77,7 +77,7 @@ class ReleaseInstallTest(unittest.TestCase):
             self.assertEqual(firmware[0], f'CodexUsageDisplay-{expected}-USB-baseline.zip')
             self.assertEqual([call.args[0].full_url for call in api.call_args_list],
                              [f'{installer.API}?per_page=100&page={page}' for page in (1, 2)])
-            self.assertEqual(out.getvalue().splitlines()[1:], ['  1. v0.2.0 (stable) [default]', '  2. v0.1.0 (stable)'])
+            self.assertEqual(out.getvalue().splitlines()[1:], [f'  1. {TAG} (preview) [default]', '  2. v0.2.0 (stable)', '  3. v0.1.0 (stable)'])
             self.assertEqual(prompt.call_count, len(answers))
             self.assertEqual(bool(err.getvalue()), len(answers) > 1)
 
