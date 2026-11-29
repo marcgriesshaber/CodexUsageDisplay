@@ -37,7 +37,7 @@ enum {
 #define WIFI_INIT_CONFIG_DEFAULT() ((wifi_init_config_t){1})
 
 static bool release_mode, keys_ready, encrypted, radio, have_ip, associated, fail_write;
-static bool pending_valid, fail_commit;
+static bool pending_valid, fail_commit, fail_first_connect;
 static unsigned attempts, writes, bits;
 static TickType_t ticks;
 static esp_netif_t netif;
@@ -154,6 +154,7 @@ static esp_err_t esp_wifi_connect(void)
 {
     assert(radio);
     ++attempts;
+    if (fail_first_connect) { fail_first_connect = false; return ESP_FAIL; }
     associated = true;
     have_ip = strcmp(active_ssid, "No DHCP") != 0;
     return ESP_OK;
@@ -203,7 +204,9 @@ int main(void)
     assert(switch_network(NULL) == ESP_OK);
     s_netif = NULL;
     s_ready = false;
-    assert(meter_wifi_standalone_start() == ESP_OK && meter_wifi_standalone_poll());
+    fail_first_connect = true;
+    assert(meter_wifi_standalone_start() == ESP_OK && !associated);
+    assert(!meter_wifi_standalone_poll() && meter_wifi_standalone_poll());
     assert(!strcmp(active_ssid, stored));
     associated = have_ip = false;
     assert(!meter_wifi_standalone_poll() && meter_wifi_standalone_poll());

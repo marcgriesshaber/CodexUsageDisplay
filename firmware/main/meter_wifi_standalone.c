@@ -161,7 +161,12 @@ esp_err_t meter_wifi_standalone_start(void)
     s_ready = true;
     credentials_t saved = {0};
     err = load_credentials(&saved);
-    if (err == ESP_OK) err = switch_network(&saved);
+    if (err == ESP_OK) {
+        err = switch_network(&saved);
+        // A first connect request can fail while the initialized station is healthy.
+        // Keep the worker running so its normal reconnect policy can retry.
+        if (s_started && !s_fault) err = ESP_OK;
+    }
     else if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
     mbedtls_platform_zeroize(&saved, sizeof(saved));
     return err;

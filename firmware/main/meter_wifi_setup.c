@@ -32,7 +32,7 @@ static void wifi_task(void *arg)
 #if CONFIG_METER_OTA_ENABLED
             if (online) meter_ota_on_network_ready();
 #endif
-            if (previous == OFFLINE || previous == CONNECTED) {
+            if (previous == OFFLINE || previous == CONNECTED || (previous == REJECTED && online)) {
                 atomic_compare_exchange_strong(&state, &previous, online ? CONNECTED : OFFLINE);
             }
         }

@@ -1,10 +1,10 @@
 # Version 1: USB, WLAN und OTA
 
-**Verbindlich für das erste stabile Release.** Diese Seite beschreibt die Zielumsetzung. Die USB-Vorschau hat einen Installer, CI-Paketprüfung und ein Gerätemenü für Helligkeit, Nachtmodus und Firmware-Informationen. Das bisherige WLAN-Portal richtet einen gekoppelten Host ein. Eigenständiges WLAN-Setup, Konto und OTA sind nicht implementiert; die entsprechenden Menüseiten zeigen diesen Status an.
+**Ziel für das erste stabile Release, keine Gerätefreigabe.** Die flashbare USB-Vorschau braucht einen Windows-Begleitdienst. Im getrennten, geschützten Entwicklungsprofil sind WLAN-Eingabe per Touch und signierte OTA-Updates implementiert. Ein eigener Codex-Login, Token-Erneuerung und der direkte Abruf des Abonnementkontingents fehlen. Die Profile und ihre Prüfgrenzen sind in der [Abnahmematrix](AC-AUDIT.md) getrennt aufgeführt.
 
 ## Einmalige Installation und WLAN
 
-1. Unter Windows das USB-Paket entpacken und `install-display.py` mit dem COM-Port ausführen. Ohne `--flash` wird nur geprüft. Die Anleitung führt über Treiber/Port, vertrauenswürdiges Paket, Diagnose und Wiederherstellung.
+1. Unter Windows das passende USB-Paket entpacken und die **mitgelieferte** Anleitung verwenden. Neue Vorschaupakete erlauben die interaktive Portauswahl, ältere benötigen `--port COM…`. Ohne `--flash` wird nur das Paket geprüft. Das geschützte Paket erlaubt keinen Schreibvorgang.
 2. Am Gerät `WLAN einrichten` wählen. Nur nach physischer Freigabe startet der zeitlich begrenzte, zufällig passwortgeschützte Setup-Hotspot. Das Telefon verbindet sich lokal und wählt das 2,4-GHz-Heimnetz. ESP-IDF Unified Provisioning mit Security 2 ist der bevorzugte Weg; vor Festlegung Smartphone-Client und Gerätefluss praktisch prüfen. Falls das nicht verlässlich funktioniert, WLAN-Eingabe direkt per Touch statt eines unverschlüsselten Webformulars.
 3. Neue WLAN-Daten erst nach erfolgreicher Verbindung übernehmen; bei Fehler alte Einstellungen erhalten. Nach Erfolg oder Timeout Setup schließen. Reconnect ohne PC, Netzwerkwechsel erneut physisch freigeben. Codex-Anmeldung separat, nach Gate 0; kein OpenAI- oder GitHub-Token im WLAN-Setup.
 

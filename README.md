@@ -26,7 +26,7 @@ cache to the device over Wi-Fi or BLE.
 
 </div>
 
-> **Welche Firmware ist für mein Display gedacht?** Die USB-Beta ist die Variante mit Windows-Begleitdienst. Für dieses Paket gilt die [USB-Anleitung mit Wiederherstellung](docs/INSTALLATION.md). Die folgenden Upstream-Anweisungen und Hardwareergebnisse beziehen sich auf diesen PC-gestützten Ansatz, nicht auf eine Abnahme des neuen Builds.
+> **Welche Firmware ist für mein Display gedacht?** Die USB-Beta ist die Variante mit Windows-Begleitdienst. Das entpackte ZIP mit `py .\install-display.py` zuerst ohne Gerät prüfen. Erst nach Freigabe und gesicherter Wiederherstellung `py .\install-display.py --flash` aufrufen und den passenden COM-Port wählen. Voraussetzungen und Wiederherstellung stehen in der [USB-Anleitung](docs/INSTALLATION.md). Die folgenden Upstream-Anweisungen und Hardwareergebnisse beziehen sich auf den PC-gestützten Ansatz, nicht auf eine Abnahme des neuen Builds.
 >
 > Der **Standalone-Entwicklungsbuild** kombiniert geschütztes WLAN, signierte Updates, Nachtmodus und bestätigten Werksreset. Er zeigt ohne unterstützten direkten Codex-Kontozugang **keine Live-Kontingente**. Keine Tokens importieren. Sein USB-Paket dient zur Prüfung; ein fabrikneues Board nicht damit flashen. Siehe [Voraussetzungen](docs/PROVISIONING.md), [Bedienung und Simulatorprüfung](docs/DISPLAY-UI.md), [Stand des Kontozugangs](docs/CODEX-PROVIDER.md) und [Prüfliste am Gerät](docs/OWNER-ACCEPTANCE.md).
 >

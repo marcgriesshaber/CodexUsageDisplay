@@ -9,16 +9,37 @@
 ZIP entpacken, PowerShell im entpackten Ordner öffnen. Python 3.10+ vorausgesetzt:
 
 ```powershell
-py .\install-display.py --port COM5
-py -m pip install esptool==4.12.0
-py .\install-display.py --port COM5 --flash
+py .\install-display.py
 ```
 
-Den tatsächlichen COM-Port einsetzen. Der erste Aufruf prüft Layout und
-Prüfsummen, greift aber nicht auf das Gerät zu. Erst `--flash` schreibt. Die
-SHA-256-Prüfung erkennt Beschädigung, authentifiziert aber kein fremdes Paket.
-Nur ein selbst gebautes oder vom Projekt auf vertrauenswürdigem Weg erhaltenes
-Paket verwenden. Bei bestehender Firmware zuerst die Recovery-Hinweise lesen.
+Die veröffentlichte `v0.1.0-beta.2` hat den älteren Installer: dort ist `--port COM5` auch bei der Prüfung erforderlich. Die folgenden Schritte mit Portauswahl und Balken gelten für das neue Vorschaupaket.
+
+Dieser Aufruf prüft Layout und Prüfsummen, braucht kein esptool und greift
+nicht auf das Gerät zu. Die SHA-256-Prüfung erkennt Beschädigungen, authentifiziert
+aber kein fremdes Paket. Nur ein selbst gebautes oder vom Projekt auf
+vertrauenswürdigem Weg erhaltenes Paket verwenden. Ein geschütztes
+Provisionierungspaket ist ausschließlich zur Prüfung; es verweigert `--flash`.
+
+Das Flashen überschreibt Bootloader, Partitionstabelle und App. Nicht auf
+einem Board mit Secure Boot oder Flash-Verschlüsselung verwenden. Erst nach
+Besitzerfreigabe und geprüfter Wiederherstellung das Display per
+USB-C-Datenkabel anschließen und in PowerShell ausführen:
+
+```powershell
+py -m pip install esptool==4.12.0
+py .\install-display.py --flash
+```
+
+Den zum Display gehörenden COM-Port vorher im Windows-Geräte-Manager
+identifizieren (bei Unklarheit das Display ab- und wieder anstecken und die
+Liste vergleichen). Nach dem Umstecken die Portauswahl neu starten. Die USB-Liste
+erkennt nicht das Boardmodell. Die Nummer des passenden Ports eingeben, auch
+wenn nur einer angezeigt wird. In der Portauswahl bricht eine leere Eingabe
+oder `Ctrl+C` vor dem Schreiben ab. Wird kein Port gefunden, USB-Datenkabel
+und Download-Modus prüfen (siehe unten). Bei bekanntem Port, auch ohne
+interaktives Terminal: `py .\install-display.py --flash --port COM5` (`COM5`
+ersetzen). Erst `--flash` erlaubt das Schreiben. Der Balken zeigt den von esptool gemeldeten Schreibfortschritt **pro Image**. 100 % allein ist keine Erfolgsmeldung: Die Prüfung muss ebenfalls abgeschlossen sein. Das Kabel erst nach Abschluss trennen
+und danach prüfen, ob das Display startet.
 
 ### Aus dem Quellcode bauen
 
