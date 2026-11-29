@@ -16,6 +16,7 @@ static struct esp_tls {
     size_t sent, received;
 } handle;
 static const char *wire;
+static const char *expected_request = request;
 static size_t wire_len, fragment = 1;
 static int64_t now;
 static unsigned opened, destroyed, clocks;
@@ -46,14 +47,14 @@ ssize_t esp_tls_conn_write(esp_tls_t *tls, const void *data, size_t size)
     if (mode == WRITE_FAIL) return -1;
     if (!tls->writes++ || mode == WRITE_STALL) return ESP_TLS_ERR_SSL_WANT_WRITE;
     if (size > 3) size = 3;
-    assert(tls->sent + size <= sizeof(request) - 1 && !memcmp(data, request + tls->sent, size));
+    assert(tls->sent + size <= strlen(expected_request) && !memcmp(data, expected_request + tls->sent, size));
     tls->sent += size;
     return size;
 }
 
 ssize_t esp_tls_conn_read(esp_tls_t *tls, void *data, size_t size)
 {
-    assert(tls->sent == sizeof(request) - 1);
+    assert(tls->sent == strlen(expected_request));
     if (!tls->reads++) return ESP_TLS_ERR_SSL_WANT_READ;
     if (mode == READ_STALL) now += 400000; /* Progress must not reset the overall deadline. */
     assert(tls->received <= wire_len);
@@ -97,6 +98,41 @@ static void check(const char *response, int status, size_t body, uint64_t retry)
     }
     if (mode == CONNECT_STALL || mode == WRITE_STALL || mode == READ_STALL) assert(now >= 10000000 && now <= 10201000);
     if (mode == CONNECT_LATE) assert(!handle.writes);
+}
+
+static void check_post(void)
+{
+    const char url[] = METER_CODEX_OAUTH_DEVICE_URL;
+    meter_codex_https_clock_t clock = {.trusted_utc = clock_utc};
+    char body[2] = {'x', 'x'};
+    size_t size = sizeof(body);
+    mode = NORMAL;
+    clocks = 0;
+    unsigned before = opened;
+    assert(!meter_codex_https_post_form(&clock, "https://localhost/fixture/other", "x=y", 3,
+        body, sizeof(body), &size));
+    assert(!size && !body[0] && !body[1] && opened == before);
+    assert(!meter_codex_https_post_form(&clock, url, "x=y", METER_CODEX_HTTPS_FORM_MAX + 1,
+        body, sizeof(body), &size));
+    assert(opened == before);
+
+    expected_request = "POST /fixture/challenge HTTP/1.1\r\nHost: localhost:18443\r\nConnection: close\r\n"
+        "Accept: application/json\r\nAccept-Encoding: identity\r\n"
+        "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 3\r\n\r\nx=y";
+    wire = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}";
+    wire_len = strlen(wire);
+    now = 0;
+    assert(meter_codex_https_post_form(&clock, url, "x=y", 3, body, sizeof(body), &size) == 200);
+    assert(size == 2 && !memcmp(body, "{}", size));
+
+    now = 0;
+    clocks = 0;
+    mode = READ_STALL;
+    fragment = 512;
+    --wire_len; /* Copy the first body byte, then time out waiting for the rest. */
+    assert(meter_codex_https_post_form(&clock, url, "x=y", 3, body, sizeof(body), &size) ==
+        METER_CODEX_HTTPS_POST_TIMEOUT);
+    assert(!size && !body[0] && !body[1] && opened == before + 2 && destroyed == opened);
 }
 
 int main(void)
@@ -170,6 +206,7 @@ int main(void)
 
     fragment = 1;
     for (mode = CONNECT_FAIL; mode <= CLOCK_LOST; ++mode) check(okay, 0, 0, 0);
+    check_post();
     puts("Codex HTTPS stub checks passed");
     return 0;
 }
