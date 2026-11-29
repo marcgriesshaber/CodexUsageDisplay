@@ -6,6 +6,26 @@
 
 Am einfachsten installierst du alles auf demselben Rechner. Ein dauerhaft laufender Linux-Rechner mit systemd oder ein Mac mini am Netzwerkkabel eignet sich ebenfalls als Host. Das Display braucht ein **2,4-GHz-WLAN**. Kabel und WLAN am selben Router funktionieren; die Geräte müssen sich erreichen können. Kein Gastnetz mit Gerätesperre und keine Portweiterleitung im Router. Installiere den Dienst nicht auf einem öffentlich erreichbaren Interface.
 
+### Download ohne Git-Checkout (auch per SSH)
+
+Der Release-Starter braucht Python 3.10+ und Node.js 20+, aber keinen Git-Checkout und kein `npm install`. Außerhalb von Windows braucht der Starter Bash und `curl`. Er wählt standardmäßig die neueste **stabile** Veröffentlichung, prüft die heruntergeladenen Assets gegen GitHubs SHA-256-Angaben und startet den Assistenten. Fehlt ein benötigtes Release-Asset, bricht er ab. Er wechselt nicht automatisch zur Vorschau und bezieht das Setup-ZIP nie aus dem Quellbranch.
+
+Lade `install.sh` bzw. `install.ps1` aus dem offiziellen Projektarchiv für einen von dir geprüften Tag oder Commit herunter und prüfe das Skript vor dem Start. Führe heruntergeladenen Code nicht direkt aus einer Pipeline aus. Auf einem entfernten Linux-Host öffnest du als Codex-Benutzer ein Terminal, z. B. mit `ssh -t owner@companion` (Benutzer und Rechner ersetzen, kein `sudo`). Speichere `install.sh` auf diesem Host und starte dort den Trockenlauf:
+
+```bash
+bash ./install.sh --dry-run --skip-flash
+```
+
+Unter Windows im Ordner mit dem geprüften `install.ps1` in PowerShell:
+
+```powershell
+.\install.ps1 --dry-run --skip-flash
+```
+
+`--skip-flash` ist für einen Begleithost mit bereits vorbereitetem Display. Zum Einrichten entferne `--dry-run`. Auf dem USB-Rechner verwende stattdessen `--flash-only` und beachte die Voraussetzungen und Wiederherstellung in Schritt 2 und 3. Für einen Host ohne WLAN nutze zusätzlich `--skip-pairing` und folge Schritt 4. Wenn du **bewusst auch Vorschauen** zulassen willst, füge beim Starter `--preview` hinzu (z. B. `bash ./install.sh --preview --dry-run --skip-flash`). Dann wird die jüngste veröffentlichte Version einschließlich Vorabversionen berücksichtigt. `--preview` gehört zum Starter, nicht zu `scripts/setup.mjs`.
+
+**Manuell ohne Starter:** Lade unter [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) `CodexMeter-Setup.zip` und `CodexMeter-Setup.zip.sha256` aus derselben stabilen Veröffentlichung, nicht „Source code (zip)“. Prüfe im Download-Ordner mit `shasum -a 256 -c CodexMeter-Setup.zip.sha256` oder vergleiche unter Windows `(Get-FileHash .\CodexMeter-Setup.zip -Algorithm SHA256).Hash` mit dem Hash aus der `.sha256`-Datei. Die Prüfsumme erkennt beschädigte Downloads, ersetzt aber keine unabhängige Vertrauensquelle. Entpacke erst bei Übereinstimmung in einen festen Ordner und fahre dort mit Schritt 2 fort. Das Setup-ZIP selbst enthält **keine Firmware**.
+
 ## 2. Software vorbereiten und Ablauf ansehen
 
 Öffne im Projektordner ein Terminal als der Benutzer, der später Codex verwendet. Belasse den Projektordner anschließend an einem festen Ort. Für den Assistenten ist Node.js ab Version 20 nötig. Stecke das Display für den Trockenlauf noch nicht ein.

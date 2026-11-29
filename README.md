@@ -26,7 +26,7 @@ cache to the device over Wi-Fi or BLE.
 
 </div>
 
-**Einmal per USB, danach per WLAN:** [Schritt-für-Schritt-Anleitung für den Begleitdienst](docs/BEGLEITDIENST.md). Beginne mit `node scripts/setup.mjs --dry-run`; dazu brauchst du noch kein Gerät.
+**Einmal per USB, danach per WLAN:** [Deutsche Installationsanleitung für den Begleitdienst](docs/BEGLEITDIENST.md), mit [Release-Installation ohne Git-Checkout](docs/BEGLEITDIENST.md#download-ohne-git-checkout-auch-per-ssh). Der Release-Starter verwendet das stabile Release; Vorschauen sind nur mit `--preview` zugelassen. Für den Trockenlauf brauchst du kein angeschlossenes Gerät.
 
 > **Welche Firmware ist für mein Display gedacht?** Die USB-Beta ist die Variante mit Windows-Begleitdienst. Das entpackte ZIP mit `py .\install-display.py` zuerst ohne Gerät prüfen. Erst nach Freigabe und gesicherter Wiederherstellung `py .\install-display.py --flash` aufrufen und den passenden COM-Port wählen. Voraussetzungen und Wiederherstellung stehen in der [USB-Anleitung](docs/INSTALLATION.md). Die folgenden Upstream-Anweisungen und Hardwareergebnisse beziehen sich auf den PC-gestützten Ansatz, nicht auf eine Abnahme des neuen Builds.
 >

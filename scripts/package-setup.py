@@ -1,0 +1,93 @@
+"""Build CodexMeter-Setup.zip and its SHA-256 sidecar from committed HEAD."""
+import argparse
+import hashlib
+from io import BytesIO
+from pathlib import Path
+import subprocess
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = 'CodexMeter-Setup.zip'
+# Explicit allowlist: never pick up local state or new files by walking a directory.
+FILES = sorted('''
+LICENSE
+THIRD_PARTY_NOTICES.md
+ble/bridge.py
+ble/protocol.py
+ble/requirements-windows.txt
+docs/BEGLEITDIENST.md
+docs/INSTALLATION.md
+docs/PAIR-DISPLAY.md
+package.json
+public/app.js
+public/index.html
+public/styles.css
+scripts/host-service.mjs
+scripts/install-autostart.ps1
+scripts/install-display.py
+scripts/pair-display.mjs
+scripts/prepare-ble-windows.ps1
+scripts/prepare-windows.ps1
+scripts/run-host-hidden.ps1
+scripts/setup.mjs
+scripts/start-host.ps1
+src/account-registry.mjs
+src/app-server-client.mjs
+src/ble-helper-supervisor.mjs
+src/daemon.mjs
+src/device-payload.mjs
+src/device-response.mjs
+src/host-identity.mjs
+src/mdns-advertiser.mjs
+src/multi-account-meter.mjs
+src/normalize-usage.mjs
+src/plan-label.mjs
+src/poll-schedule.mjs
+src/probe-usage.mjs
+src/read-usage.mjs
+src/request-access.mjs
+src/resolve-codex.mjs
+src/single-instance-lock.mjs
+src/transport-options.mjs
+'''.split())
+
+
+def git(*args):
+    return subprocess.check_output(['git', '--no-replace-objects', '-C', str(ROOT), *args])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path, help='new output directory (must not exist)')
+    args = parser.parse_args()
+    try:
+        commit = git('rev-parse', '--verify', 'HEAD^{commit}').decode().strip()
+        objects = {}
+        for line in git('ls-tree', '-rz', commit, '--', *FILES).decode().split('\0')[:-1]:
+            info, name = line.split('\t', 1)
+            mode, kind, oid = info.split()
+            if kind == 'blob' and mode in ('100644', '100755'):
+                objects[name] = oid
+        if missing := sorted(set(FILES) - objects.keys()):
+            raise ValueError(f'missing or non-regular files in HEAD: {", ".join(missing)}')
+
+        archive = BytesIO()
+        with zipfile.ZipFile(archive, 'w') as bundle:
+            for name in FILES:
+                # Fixed metadata and no compression keep the ZIP independent of host and zlib.
+                entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+                entry.create_system = 3
+                entry.external_attr = 0o100644 << 16
+                bundle.writestr(entry, git('cat-file', 'blob', objects[name]))
+        data = archive.getvalue()
+        checksum = f'{hashlib.sha256(data).hexdigest()}  {NAME}'
+        args.output.mkdir()
+        (args.output / NAME).write_bytes(data)
+        (args.output / f'{NAME}.sha256').write_bytes(f'{checksum}\n'.encode('ascii'))
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        parser.error(str(exc))
+    print(f'Source: {commit}\n{checksum}')
+
+
+if __name__ == '__main__':
+    main()
