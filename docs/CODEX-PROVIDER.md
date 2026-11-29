@@ -16,36 +16,25 @@ No reviewed source establishes that an independent hardware client can use **the
 
 `firmware/main/meter_codex_poll.{c,h}` is an in-memory, single-owner policy with no timers, threads, transport, I/O or credentials. Automatic cadence is 5–15 minutes (pass `0` for default 5). Manual attempts can advance a healthy poll after 60 seconds since completion, but cannot overlap an attempt, ignore readiness, or bypass a failure deadline; denied taps are not queued. Transport failures, malformed HTTP 200 and other HTTP errors back off from 30 to 900 seconds with 0–15 seconds of caller-supplied jitter. For 429 the base is at least 300 seconds. For 429 or 503 a longer valid `Retry-After` is not capped. The last valid snapshot stays in RAM and becomes stale on failure, lost readiness or age of two poll intervals. A 401 or 403 suspends polling and cannot be retried by a tap.
 
+`firmware/main/meter_codex_fetch.{c,h}` joins those modules in one synchronous worker call. Inject a monotonic clock, a request callback, and optionally a refresh callback; the callbacks own all I/O and credentials. There is no request when readiness, cadence, cooldown, backoff or auth suspension denies it. A first 401 allows at most one refresh and, only if renewed for the same account, one retry in the original poll attempt. No refresh on 403. Missing or rejected refresh (or a second 401) suspends polling; a transient refresh failure takes transport backoff. The final reply alone is eligible to update the cache. For a successful 200 the receipt UTC must be trusted (otherwise the attempt is a transport failure); scheduling uses the monotonic time sampled at completion. Already-normalized `Retry-After` delays flow into the existing policy. This is executable orchestration, not a live provider or wire protocol implementation.
+
 ## Integration after authorization
 
-1. **Build:** add `meter_codex_usage.c` and `meter_codex_poll.c` to the ESP-IDF component source list; `REQUIRES json` is already present. Neither replaces the companion-host `usage_payload` or its model. The two modules have no effect without calls; do not feed fixtures into a normal firmware build.
-2. **Scheduling:** own one `meter_codex_poll_t` in the provider task. On a timer/readiness change call `meter_codex_poll_begin(poll, monotonic_s, ready, false)`; on a queued touch event use `true` for `manual`. `ready` means WLAN reachable, trusted UTC established and a supported authorized session available. Check due time (public `next_poll_s`) without busy looping; avoid holding UI locks across work. If `begin` claims an attempt, perform the bounded request in that task or another worker, never in LVGL. Ensure exactly one completion, including start failures, cancellations and timeout; stop/drain canceled work and discard old completions before a new account or request. Do not reset policy on reconnect to bypass a retry deadline.
-3. **Completion:** require hostname/certificate validation; no redirects to other origins. Enforce `METER_CODEX_BODY_MAX` while receiving and give only complete HTTP 200 bodies to `meter_codex_usage_parse`; pass its resulting snapshot (or `NULL` for a bad payload) to `meter_codex_poll_complete`. Pass status `0` for Wi-Fi/DNS/TLS/timeout, with detailed diagnostics kept as redacted categories at the transport boundary. For 429 or 503, normalize the wire header from decimal seconds or HTTP-date to a nonnegative relative delay at receipt with trusted UTC; pass `0` for absent/invalid headers and do not shorten a valid delay (round up when converting to whole monotonic seconds). Header decoding is a future transport responsibility, not implemented by the policy.[17] Supply random jitter within `METER_CODEX_JITTER_MAX_S`. If supported, one silent refresh and one retry on 401 owns the original attempt before reporting its final status; no OAuth retry loop and no automatic workaround for 403. Reopen a suspended same-account policy only after authorized reauthentication; reinitialize on sign-out or identity change.
+1. **Build:** the three Codex modules are in the standalone ESP-IDF component source list. Firmware does not call them; they do not replace the companion-host `usage_payload`. Do not feed fixtures into a normal firmware build.
+2. **Scheduling:** own one `meter_codex_poll_t` in the provider task and call `meter_codex_fetch_run` there, never in LVGL. Use `manual` only for a touch event and set `ready` only when WLAN, trusted UTC and an authorized session are available. Check `next_poll_s` without busy looping. The request and refresh callbacks must return on timeout or cancellation; stop and drain work before sign-out or identity change, then reinitialize. Do not reset policy on reconnect. Reopen a suspended same-account policy only after authorized reauthentication.
+3. **Transport and session:** require hostname/certificate validation; no redirects to other origins. Enforce `METER_CODEX_BODY_MAX` while receiving and return only complete 200 bodies with trusted receipt UTC. Return status `0` for Wi-Fi/DNS/TLS/timeout and keep diagnostics redacted. For 429 or 503, normalize decimal seconds or HTTP-date from the wire to a relative delay at receipt; pass `0` for absent/invalid headers and do not shorten a valid delay (round up for whole monotonic seconds).[17] Supply random jitter within `METER_CODEX_JITTER_MAX_S`. An authorized refresh implementation must handle token rotation and durable storage before reporting renewal; neither exists here.
 4. **Display:** send a copy of the normalized snapshot, freshness and error to the UI task; use `fetched_at_utc` for last successful fetch and compute countdowns against trusted UTC. Map absent values to N/A, cache to stale, and errors separately; use each window’s own duration instead of hard-coding primary as 5 h or secondary as 7 d. Do not expose raw payloads, headers or tokens in logs or UI. Do not label anything live until the real provider is proven.
 
 ## Independent tests
 
-From the repository root, **poll policy only** (C compiler, no cJSON or SDK):
+Run parser, poll policy and fetch orchestration from the repository root using ESP-IDF's pinned cJSON and no container network:
 
 ```sh
-work=$(mktemp -d)
-cc -std=c11 -Wall -Wextra -Werror -I firmware/main \
-  firmware/main/meter_codex_poll.c firmware/host_tests/codex/poll_test.c -o "$work/poll_test"
-"$work/poll_test"
+docker run --rm --network none -v "$PWD:/src:ro" -w /src espressif/idf:v5.5.5 \
+  bash scripts/test-codex-policy.sh
 ```
 
-**Parser only** (pinned SDK container, no network at runtime; pull the image first if needed):
-
-```sh
-docker run --rm --network none -v "$PWD:/src:ro" -w /src espressif/idf:v5.5.5 bash -ec '
-  d="$IDF_PATH/components/json/cJSON"
-  gcc -std=c11 -Wall -Wextra -Werror -I firmware/main -I "$d" \
-    firmware/main/meter_codex_usage.c "$d/cJSON.c" firmware/host_tests/codex/usage_test.c -o /tmp/usage_test
-  /tmp/usage_test firmware/host_tests/codex/full.json firmware/host_tests/codex/partial.json
-'
-```
-
-Both test paths passed with strict warnings, ASan and UBSan. Both modules also compiled separately with the ESP32-S3 compiler in ESP-IDF 5.5.5. The tests use only local synthetic JSON and in-memory completions. They do **not** verify firmware linkage, physical operation, live TLS, OpenAI access, token renewal, protected persistence, or 24-hour standalone operation.
+All three suites passed with strict warnings and UBSan. The fetch suite also passed with ASan and checks receipt/completion clocks, malformed and oversized replies, stale-cache retention, normalized `Retry-After` on 429/503 and bounded refresh outcomes. All three source files cross-compiled separately with the ESP32-S3 compiler in ESP-IDF 5.5.5. These checks do **not** verify full firmware linkage, physical operation, wire header decoding, live TLS, OpenAI access, token renewal, protected persistence, or 24-hour standalone operation.
 
 ## Sources
 

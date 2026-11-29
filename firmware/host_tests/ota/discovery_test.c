@@ -18,13 +18,20 @@ static int xTaskCreate(void (*fn)(void *),const char *name,int stack,void *arg,i
 static void vTaskDelete(void *p) {(void)p;}
 static int esp_netif_sntp_init(esp_sntp_config_t *p) {(void)p;return ESP_OK;}
 static int esp_netif_sntp_sync_wait(int t) {(void)t;return ESP_OK;}
-static int esp_ota_get_state_partition(const esp_partition_t *p,int *s) {(void)p;(void)s;return ESP_FAIL;}
-static int esp_ota_mark_app_valid_cancel_rollback(void) {return ESP_OK;}
-static int esp_ota_mark_app_invalid_rollback_and_reboot(void) {return ESP_OK;}
-static void esp_restart(void) {assert(0);}
+static const esp_partition_t running = {.address = 0x420000};
+static int image_state, valid_calls, invalid_calls, restarts;
+static esp_err_t image_state_result = ESP_ERR_NOT_SUPPORTED, valid_result = ESP_OK;
+static int esp_ota_get_state_partition(const esp_partition_t *p,int *s) {
+    assert(p == &running);
+    if (image_state_result == ESP_OK) *s = image_state;
+    return image_state_result;
+}
+static int esp_ota_mark_app_valid_cancel_rollback(void) {++valid_calls;return valid_result;}
+static int esp_ota_mark_app_invalid_rollback_and_reboot(void) {++invalid_calls;return ESP_FAIL;}
+static void esp_restart(void) {++restarts;}
 #include "meter_ota.c"
 const char _binary_meter_ota_public_pem_start[]="fixture";
-const esp_partition_t *esp_ota_get_running_partition(void) {return NULL;}
+const esp_partition_t *esp_ota_get_running_partition(void) {return &running;}
 const esp_app_desc_t *esp_app_get_description(void) {static esp_app_desc_t app;return &app;}
 int64_t esp_timer_get_time(void) {return clock_us;}
 esp_err_t meter_ota_check(const char *u,const char *k,const char *v,meter_ota_offer_t *o) {(void)u;(void)k;(void)v;(void)o;++checks;return checks==1?ESP_ERR_NOT_FOUND:ESP_OK;}
@@ -37,4 +44,14 @@ int main(void) {
     clock_us*=2;meter_ota_on_network_ready();assert(!pending && calls==2);
     meter_ota_request(true);run();assert(installs==1);
     puts("PASS: first connection, daily limit, retain offer, install only after confirmation");
+    meter_ota_confirm_boot(false); assert(!valid_calls && !invalid_calls && !restarts);
+    image_state_result=ESP_OK;
+    meter_ota_confirm_boot(false); assert(!valid_calls && !invalid_calls && !restarts);
+    image_state=ESP_OTA_IMG_PENDING_VERIFY;
+    meter_ota_confirm_boot(true); assert(valid_calls==1 && !invalid_calls && !restarts);
+    meter_ota_confirm_boot(false); assert(valid_calls==1 && invalid_calls==1 && restarts==1);
+    puts("PASS: existing image retained; pending boot accepted if healthy, rollback requested if unhealthy");
+    valid_result=ESP_FAIL;
+    meter_ota_confirm_boot(true); assert(valid_calls==2 && invalid_calls==2 && restarts==2);
+    puts("PASS: failed boot confirmation requests rollback and restarts when rollback call returns");
 }

@@ -14,6 +14,7 @@
 #include "meter_activity_policy.h"
 #include "meter_battery_policy.h"
 #if CONFIG_METER_WIFI_STANDALONE
+#include "meter_wifi_phone.h"
 #include "meter_wifi_setup.h"
 #include "mbedtls/platform_util.h"
 #endif
@@ -25,7 +26,7 @@
 #define COLOR_CARD 0x1C1C1E
 #define COLOR_TRACK 0x3A3A3C
 #define COLOR_PRIMARY_TEXT 0xF5F5F7
-#define COLOR_SECONDARY_TEXT 0xA1A1A6
+#define COLOR_SECONDARY_TEXT 0xBBBBBF
 #define COLOR_TERTIARY_TEXT 0x929299
 #define COLOR_HEALTHY 0x30D158
 #define COLOR_ATTENTION 0xFF9F0A
@@ -51,6 +52,10 @@
 #define METER_PIXEL_SHIFT_MS 60000
 #endif
 #define METER_FOOTER_Y 410
+#define METER_FOOTER_LEFT 82
+#define METER_FOOTER_RIGHT 252
+#define METER_FOOTER_WIDTH 146
+#define METER_FOOTER_HEIGHT 52
 
 _Static_assert(METER_HEADER_X + METER_HEADER_WIDTH ==
                    METER_SCREEN_WIDTH - METER_HEADER_RIGHT_MARGIN,
@@ -826,10 +831,10 @@ static void create_overview_page(lv_obj_t *screen)
     lv_obj_set_pos(s_ui.reset, 44, 350);
 
     s_ui.sync = make_label(s_ui.overview_page, "Connecting to host",
-                           &lv_font_montserrat_14, lv_color_hex(COLOR_SECONDARY_TEXT));
-    lv_obj_set_width(s_ui.sync, 310);
+                           &lv_font_montserrat_16, lv_color_hex(COLOR_SECONDARY_TEXT));
+    lv_obj_set_width(s_ui.sync, 392);
     lv_obj_set_style_text_align(s_ui.sync, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(s_ui.sync, 85, 385);
+    lv_obj_set_pos(s_ui.sync, 44, 381);
 
 }
 
@@ -861,11 +866,11 @@ static void create_details_page(lv_obj_t *screen)
                                        lv_color_hex(COLOR_PRIMARY_TEXT));
     lv_obj_set_pos(s_ui.detail_remaining, 20, 33);
 
-    s_ui.detail_used = make_label(main_card, "-- used", &lv_font_montserrat_14,
+    s_ui.detail_used = make_label(main_card, "-- used", &lv_font_montserrat_16,
                                   lv_color_hex(COLOR_SECONDARY_TEXT));
     lv_obj_set_pos(s_ui.detail_used, 122, 40);
 
-    s_ui.detail_reset = make_label(main_card, "Resets in --", &lv_font_montserrat_14,
+    s_ui.detail_reset = make_label(main_card, "Resets in --", &lv_font_montserrat_16,
                                    lv_color_hex(COLOR_SECONDARY_TEXT));
     lv_obj_set_width(s_ui.detail_reset, 182);
     lv_obj_set_style_text_align(s_ui.detail_reset, LV_TEXT_ALIGN_RIGHT, 0);
@@ -884,12 +889,12 @@ static void create_details_page(lv_obj_t *screen)
                                       lv_color_hex(COLOR_PRIMARY_TEXT));
     lv_obj_set_pos(s_ui.extra_remaining, 20, 33);
 
-    s_ui.extra_used = make_label(extra_card, "-- used", &lv_font_montserrat_14,
+    s_ui.extra_used = make_label(extra_card, "-- used", &lv_font_montserrat_16,
                                  lv_color_hex(COLOR_SECONDARY_TEXT));
     lv_obj_set_pos(s_ui.extra_used, 122, 40);
 
     s_ui.extra_reset = make_label(extra_card, "No separate model limit",
-                                  &lv_font_montserrat_14,
+                                  &lv_font_montserrat_16,
                                   lv_color_hex(COLOR_SECONDARY_TEXT));
     lv_obj_set_width(s_ui.extra_reset, 182);
     lv_obj_set_style_text_align(s_ui.extra_reset, LV_TEXT_ALIGN_RIGHT, 0);
@@ -920,7 +925,7 @@ static void create_details_page(lv_obj_t *screen)
     lv_obj_set_style_text_align(s_ui.link_state, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_pos(s_ui.link_state, 331, 14);
 
-    s_ui.host_sync = make_label(link_card, "Waiting for host", &lv_font_montserrat_12,
+    s_ui.host_sync = make_label(link_card, "Waiting for host", &lv_font_montserrat_14,
                                 lv_color_hex(COLOR_SECONDARY_TEXT));
     lv_obj_set_pos(s_ui.host_sync, 20, 40);
 
@@ -928,16 +933,23 @@ static void create_details_page(lv_obj_t *screen)
 }
 
 enum { SETTINGS_HOME, SETTINGS_WIFI, SETTINGS_ACCOUNT, SETTINGS_DISPLAY,
-       SETTINGS_UPDATE, SETTINGS_SYSTEM, SETTINGS_RESET, SETTINGS_OTA_CONFIRM, SETTINGS_CLOSE, SETTINGS_SETUP,
+       SETTINGS_UPDATE, SETTINGS_SYSTEM, SETTINGS_RESET,
+#if CONFIG_METER_WIFI_STANDALONE
+       SETTINGS_WIFI_PHONE,
+#endif
+       SETTINGS_OTA_CONFIRM, SETTINGS_CLOSE, SETTINGS_SETUP,
        SETTINGS_RESET_APPLY,
        SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT, SETTINGS_OTA_CHECK, SETTINGS_OTA_INSTALL,
-       SETTINGS_WIFI_EDIT, SETTINGS_WIFI_NEXT, SETTINGS_WIFI_CONNECT };
+       SETTINGS_WIFI_EDIT, SETTINGS_WIFI_NEXT, SETTINGS_WIFI_CONNECT, SETTINGS_WIFI_BACK };
 static void show_settings(int section);
 static lv_obj_t *settings_text(const char *text, int y);
 #if CONFIG_METER_WIFI_STANDALONE
 static void show_wifi_entry(bool password);
 static char wifi_name[33], wifi_password[64];
-static lv_obj_t *wifi_status, *wifi_input_label, *wifi_input_error, *wifi_edit;
+static lv_obj_t *wifi_status, *wifi_input_label, *wifi_input_error, *wifi_edit, *wifi_phone;
+static lv_obj_t *wifi_phone_info, *wifi_phone_action;
+static char wifi_phone_instructions[384];
+static bool wifi_phone_running;
 static bool wifi_password_field;
 static unsigned wifi_keys_page;
 
@@ -946,8 +958,39 @@ static void refresh_wifi_status(void)
     if (!wifi_status || lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN)) return;
     bool enabled;
     set_label_text(wifi_status, meter_wifi_setup_status(&enabled));
-    if (enabled) lv_obj_remove_flag(wifi_edit, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(wifi_edit, LV_OBJ_FLAG_HIDDEN);
+    if (enabled) {
+        lv_obj_remove_flag(wifi_edit, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(wifi_phone, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(wifi_edit, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(wifi_phone, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void refresh_wifi_phone(void)
+{
+    if (!wifi_phone_running) return;
+    char text[sizeof(wifi_phone_instructions)] = {0};
+    wifi_phone_running = meter_wifi_phone_info(text, sizeof(text));
+    if (!wifi_phone_running) {
+        mbedtls_platform_zeroize(wifi_phone_instructions, sizeof(wifi_phone_instructions));
+        lv_label_set_text_static(wifi_phone_info, "The setup hotspot is off.\nCheck Wi-Fi status or try again.");
+        lv_label_set_text_static(wifi_phone_action, "Close");
+    } else if (strcmp(text, wifi_phone_instructions) != 0) {
+        memcpy(wifi_phone_instructions, text, sizeof(text));
+        // Use owned text so LVGL does not keep a separate copy of the passphrase.
+        lv_label_set_text_static(wifi_phone_info, wifi_phone_instructions);
+    }
+    mbedtls_platform_zeroize(text, sizeof(text));
+}
+
+static void leave_wifi_phone(void)
+{
+    if (!wifi_phone_running) return;
+    meter_wifi_phone_cancel();
+    wifi_phone_running = false;
+    lv_label_set_text_static(wifi_phone_info, "");
+    mbedtls_platform_zeroize(wifi_phone_instructions, sizeof(wifi_phone_instructions));
 }
 #endif
 
@@ -963,6 +1006,16 @@ static void refresh_ota_controls(void)
     else lv_obj_add_flag(ota_install_button, LV_OBJ_FLAG_HIDDEN);
 }
 #endif
+
+static void show_brightness(void)
+{
+    if (night_mode) {
+        set_label_text_fmt(settings_value, "Screen: %d%% (Night)\nNormal brightness: %u%%",
+                           meter_ui_initial_brightness(), (unsigned)active_brightness);
+    } else {
+        set_label_text_fmt(settings_value, "Screen: %d%%  |  Night mode: Off", meter_ui_initial_brightness());
+    }
+}
 
 static void settings_click(lv_event_t *event)
 {
@@ -988,6 +1041,11 @@ static void settings_click(lv_event_t *event)
     if (action == SETTINGS_WIFI_NEXT) {
         if (*wifi_name) show_wifi_entry(true);
         else set_label_text(wifi_input_error, "Enter a network name.");
+        return;
+    }
+    if (action == SETTINGS_WIFI_BACK) {
+        mbedtls_platform_zeroize(wifi_password, sizeof(wifi_password));
+        show_wifi_entry(false);
         return;
     }
     if (action == SETTINGS_WIFI_CONNECT) {
@@ -1035,8 +1093,7 @@ static void settings_click(lv_event_t *event)
             lv_label_set_text(settings_value, "Could not save. Previous setting kept.");
             return;
         }
-        lv_label_set_text_fmt(settings_value, "Screen: %d%%  |  Night mode: %s",
-                              meter_ui_initial_brightness(), night_mode ? "On" : "Off");
+        show_brightness();
         return;
     }
     show_settings(action);
@@ -1051,7 +1108,7 @@ static lv_obj_t *settings_button(lv_obj_t *parent, int x, int y, int width, int 
     lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
     lv_obj_set_style_border_color(button, lv_color_hex(0x77777F), LV_PART_MAIN);
     lv_obj_set_style_bg_color(button, lv_color_hex(COLOR_TRACK), LV_STATE_PRESSED);
-    lv_obj_center(make_label(button, text, &lv_font_montserrat_16,
+    lv_obj_center(make_label(button, text, &lv_font_montserrat_18,
                              lv_color_hex(COLOR_PRIMARY_TEXT)));
     lv_obj_add_event_cb(button, page_event_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(button, page_event_cb, LV_EVENT_PRESS_LOST, NULL);
@@ -1061,12 +1118,12 @@ static lv_obj_t *settings_button(lv_obj_t *parent, int x, int y, int width, int 
 
 static lv_obj_t *settings_text(const char *text, int y)
 {
-    lv_obj_t *label = make_label(settings_page, text, &lv_font_montserrat_16,
+    lv_obj_t *label = make_label(settings_page, text, &lv_font_montserrat_18,
                                  lv_color_hex(COLOR_PRIMARY_TEXT));
-    lv_obj_set_width(label, 290);
+    lv_obj_set_width(label, 368);
     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(label, 95, y);
+    lv_obj_set_pos(label, 56, y);
     return label;
 }
 
@@ -1110,7 +1167,8 @@ static void show_wifi_entry(bool password)
     wifi_password_field = password;
     wifi_keys_page = 0;
     lv_obj_clean(settings_page);
-    settings_text(password ? "Wi-Fi password (hidden)" : "Wi-Fi network name (SSID)", 53);
+    lv_obj_t *title = settings_text(password ? "Wi-Fi password (hidden)" : "Wi-Fi network name (SSID)", 43);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
     wifi_input_label = settings_text(password ? "Password: 0 characters" : wifi_name, 80);
     lv_label_set_long_mode(wifi_input_label, LV_LABEL_LONG_DOT);
     wifi_input_error = settings_text("", 382);
@@ -1126,10 +1184,13 @@ static void show_wifi_entry(bool password)
     lv_obj_set_style_border_width(matrix, 1, LV_PART_ITEMS);
     lv_obj_set_style_border_color(matrix, lv_color_hex(0x77777F), LV_PART_ITEMS);
     lv_obj_set_style_text_color(matrix, lv_color_hex(COLOR_PRIMARY_TEXT), LV_PART_ITEMS);
+    lv_obj_set_style_text_font(matrix, &lv_font_montserrat_18, LV_PART_ITEMS);
     lv_buttonmatrix_set_map(matrix, wifi_keys[0]);
     lv_obj_add_event_cb(matrix, wifi_key, LV_EVENT_VALUE_CHANGED, NULL);
-    settings_button(settings_page, 142, METER_FOOTER_Y, 94, 46, "Cancel", SETTINGS_WIFI);
-    settings_button(settings_page, 244, METER_FOOTER_Y, 94, 46, password ? "Connect" : "Next",
+    settings_button(settings_page, METER_FOOTER_LEFT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
+                    password ? "Edit name" : "Cancel", password ? SETTINGS_WIFI_BACK : SETTINGS_WIFI);
+    settings_button(settings_page, METER_FOOTER_RIGHT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
+                    password ? "Connect" : "Next",
                     password ? SETTINGS_WIFI_CONNECT : SETTINGS_WIFI_NEXT);
 }
 #endif
@@ -1138,10 +1199,14 @@ static void show_settings(int section)
 {
     static const char *const titles[] = {
         "Settings", "Wi-Fi", "Codex account", "Display", "Software update", "System", "Factory reset",
+#if CONFIG_METER_WIFI_STANDALONE
+        "Set up with phone",
+#endif
         "Install update?"
     };
     if (reset_restarting || section < SETTINGS_HOME || section > SETTINGS_OTA_CONFIRM) return;
 #if CONFIG_METER_WIFI_STANDALONE
+    leave_wifi_phone();
     wifi_status = NULL;
     mbedtls_platform_zeroize(wifi_name, sizeof(wifi_name));
     mbedtls_platform_zeroize(wifi_password, sizeof(wifi_password));
@@ -1155,8 +1220,13 @@ static void show_settings(int section)
     lv_obj_remove_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(make_label(settings_page, titles[section], &lv_font_montserrat_24,
                             lv_color_hex(COLOR_PRIMARY_TEXT)), LV_ALIGN_TOP_MID, 0, 57);
-    if (section != SETTINGS_RESET && section != SETTINGS_OTA_CONFIRM) {
-        settings_button(settings_page, 184, METER_FOOTER_Y, 112, 46,
+    if (section != SETTINGS_RESET && section != SETTINGS_OTA_CONFIRM
+#if CONFIG_METER_WIFI_STANDALONE
+        && section != SETTINGS_WIFI_PHONE
+#endif
+    ) {
+        settings_button(settings_page, (METER_SCREEN_WIDTH - METER_FOOTER_WIDTH) / 2,
+                        METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
                         section == SETTINGS_HOME ? "Close" : "Back",
                         section == SETTINGS_HOME ? SETTINGS_CLOSE : SETTINGS_HOME);
     }
@@ -1169,7 +1239,8 @@ static void show_settings(int section)
     case SETTINGS_WIFI:
 #if CONFIG_METER_WIFI_STANDALONE
         wifi_status = settings_text("", 111);
-        wifi_edit = settings_button(settings_page, 110, 217, 260, 52, "Enter Wi-Fi details", SETTINGS_WIFI_EDIT);
+        wifi_phone = settings_button(settings_page, 110, 192, 260, 52, titles[SETTINGS_WIFI_PHONE], SETTINGS_WIFI_PHONE);
+        wifi_edit = settings_button(settings_page, 110, 260, 260, 52, "Use device keyboard", SETTINGS_WIFI_EDIT);
         refresh_wifi_status();
 #else
         settings_text("This preview uses a paired PC. Its local setup portal configures the host connection, not a standalone Codex account.", 111);
@@ -1180,13 +1251,24 @@ static void show_settings(int section)
         }
 #endif
         break;
+#if CONFIG_METER_WIFI_STANDALONE
+    case SETTINGS_WIFI_PHONE:
+        wifi_phone_running = meter_wifi_phone_request();
+        wifi_phone_info = settings_text(wifi_phone_running ? "Starting the setup hotspot..." :
+                                       "Could not start phone setup. Try again or use the on-device keyboard.", 116);
+        lv_obj_set_style_text_line_space(wifi_phone_info, 5, 0);
+        wifi_phone_action = lv_obj_get_child(settings_button(settings_page, 167, METER_FOOTER_Y,
+                                             METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
+                                             wifi_phone_running ? "Cancel" : "Close", SETTINGS_WIFI), 0);
+        refresh_wifi_phone();
+        break;
+#endif
     case SETTINGS_ACCOUNT:
         settings_text("This firmware cannot sign in to Codex. To check your usage, enter /status in an active Codex CLI session.", 111);
         break;
     case SETTINGS_DISPLAY:
-        settings_value = settings_text("", 111);
-        lv_label_set_text_fmt(settings_value, "Screen: %d%%  |  Night mode: %s",
-                              meter_ui_initial_brightness(), night_mode ? "On" : "Off");
+        settings_value = settings_text("", 101);
+        show_brightness();
         settings_button(settings_page, 95, 153, 137, 50, "Dimmer", SETTINGS_DIMMER);
         settings_button(settings_page, 248, 153, 137, 50, "Brighter", SETTINGS_BRIGHTER);
         settings_button(settings_page, 110, 217, 260, 52, "Toggle night mode", SETTINGS_NIGHT);
@@ -1206,12 +1288,14 @@ static void show_settings(int section)
 #if CONFIG_METER_OTA_ENABLED
     case SETTINGS_OTA_CONFIRM:
         settings_text("Install the offered update? The display will restart. Keep USB power connected.", 120);
-        settings_button(settings_page, 138, METER_FOOTER_Y, 96, 46, "Cancel", SETTINGS_UPDATE);
-        settings_button(settings_page, 246, METER_FOOTER_Y, 96, 46, "Install", SETTINGS_OTA_INSTALL);
+        settings_button(settings_page, METER_FOOTER_LEFT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
+                        "Cancel", SETTINGS_UPDATE);
+        settings_button(settings_page, METER_FOOTER_RIGHT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
+                        "Install", SETTINGS_OTA_INSTALL);
         break;
 #endif
     case SETTINGS_SYSTEM:
-        settings_text("Waveshare ESP32-S3 Touch AMOLED 2.16\nCodexUsageDisplay  |  480 x 480", 112);
+        settings_text("Waveshare ESP32-S3\nTouch AMOLED 2.16\nCodexUsageDisplay  |  480 x 480", 112);
         lv_label_set_text_fmt(settings_text("", 184), "Firmware: %s", firmware_version);
         if (reset_boot_error) settings_text(reset_boot_error, 236);
         if (request_factory_reset) {
@@ -1226,9 +1310,10 @@ static void show_settings(int section)
 #endif
         settings_text("Firmware and other data are kept. This cannot be undone.", 210);
         settings_value = settings_text("", 268);
-        settings_button(settings_page, 138, METER_FOOTER_Y, 96, 46, "Cancel", SETTINGS_SYSTEM);
-        lv_obj_t *confirm = settings_button(settings_page, 246, METER_FOOTER_Y, 96, 46,
-                                             "Reset", SETTINGS_RESET_APPLY);
+        settings_button(settings_page, METER_FOOTER_LEFT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
+                        "Cancel", SETTINGS_SYSTEM);
+        lv_obj_t *confirm = settings_button(settings_page, METER_FOOTER_RIGHT, METER_FOOTER_Y,
+                                             METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT, "Reset", SETTINGS_RESET_APPLY);
         lv_obj_set_style_bg_color(confirm, lv_color_hex(0x842B2B), LV_STATE_DEFAULT);
         break;
     }
@@ -1246,8 +1331,10 @@ void meter_ui_create(lv_display_t *display)
     create_overview_page(layer);
     create_details_page(layer);
     create_header(layer);
-    s_ui.view_button = settings_button(layer, 138, METER_FOOTER_Y, 96, 46, "Details", 0);
-    settings_button(layer, 246, METER_FOOTER_Y, 96, 46, "Settings", SETTINGS_HOME);
+    s_ui.view_button = settings_button(layer, METER_FOOTER_LEFT, METER_FOOTER_Y,
+                                       METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT, "Details", 0);
+    settings_button(layer, METER_FOOTER_RIGHT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
+                    "Settings", SETTINGS_HOME);
     settings_page = make_page(layer);
     lv_obj_set_style_bg_color(settings_page, lv_color_hex(COLOR_BACKGROUND), 0);
     lv_obj_set_style_bg_opa(settings_page, LV_OPA_COVER, 0);
@@ -1281,6 +1368,7 @@ void meter_ui_render(
 {
 #if CONFIG_METER_WIFI_STANDALONE
     refresh_wifi_status();
+    refresh_wifi_phone();
 #endif
 #if CONFIG_METER_OTA_ENABLED
     refresh_ota_controls();
@@ -1450,6 +1538,9 @@ void meter_ui_simulator_set_page(uint8_t page)
 {
     if (reset_restarting) return;
     if (page < 2) {
+#if CONFIG_METER_WIFI_STANDALONE
+        leave_wifi_phone();
+#endif
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
         set_active_page(page);
     } else {

@@ -122,6 +122,10 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Test packaged USB installer on Windows without a device
+        shell: pwsh
+        run: python test/usb-package-test.py
+
       - name: Run host tests
         shell: pwsh
         run: npm test

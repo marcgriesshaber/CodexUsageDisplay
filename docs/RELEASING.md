@@ -26,8 +26,10 @@ GitHub übertragen. `--draft` erlaubt einen unveröffentlichten GitHub-Entwurf m
 Release Notes. Ohne die Option erstellt das Skript nur lokale Dateien.
 
 ```bash
-bash scripts/package-stable-release.sh OWNER/REPO v1.0.0 /secure/ota-signing.pem /path/to/new-output-dir
+METER_OTA_ASSET_REPO=OWNER/PUBLIC-ASSETS bash scripts/package-stable-release.sh OWNER/REPO v1.0.0 /secure/ota-signing.pem /path/to/new-output-dir
 ```
+
+Das Skript verlangt ein öffentliches, aktives OTA-Ziel. Ohne explizites Ziel prüft es das Quellrepo und bricht bei einem privaten Repo ab. Tag, CI und optionaler Entwurf bleiben im Quellrepo. Bei getrenntem Ziel nach Freigabe nur `ota-manifest.json`, `ota-manifest.sig` und `codex_usage_meter.bin` unverändert im stabilen Release des Asset-Repos bereitstellen, als neuestes Release markieren und alle drei Downloads ohne Anmeldung prüfen. Das Skript veröffentlicht nichts und ändert keine Sichtbarkeit.
 
 Das ZIP `CodexUsageDisplay-v1.0.0-USB-provisioning.zip` ist **nur zur Prüfung**.
 Es enthält unverschlüsselte Build-Artefakte, keine fertigen Installations- oder

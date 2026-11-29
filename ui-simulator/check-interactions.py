@@ -8,6 +8,8 @@ from time import monotonic, sleep
 
 from PIL import Image, ImageChops, ImageGrab
 
+PHONE_DETAILS = ('prov_sample', '0123456789abcdef01234567', 'fedcba9876543210fedcba98')
+
 
 def snapshot(sim, target, scenario, page):
     bmp = target.with_suffix('.bmp')
@@ -33,6 +35,15 @@ def text(frame):
     return content.replace('password: o characters', 'password: 0 characters').replace('cached im ago', 'cached 1m ago')
 
 
+def matches_static(shot, ref):
+    if not ImageChops.difference(shot, ref).getbbox():
+        return True
+    # A busy runner may cross the production pixel-shift interval mid-flow.
+    inner = ref.crop((3, 3, 477, 477))
+    return any(not ImageChops.difference(shot.crop((3 + x, 3 + y, 477 + x, 477 + y)), inner).getbbox()
+               for x, y in ((-3, -3), (3, -3), (3, 3), (-3, 3), (0, 0)))
+
+
 class Pointer:
     def __init__(self):
         self.x11 = c.CDLL('libX11.so.6')
@@ -41,8 +52,18 @@ class Pointer:
         self.display = self.x11.XOpenDisplay(None)
         assert self.display, 'Run under Xvfb'
         self.x11.XSync.argtypes = [c.c_void_p, c.c_int]
+        self.x11.XKeysymToKeycode.argtypes = [c.c_void_p, c.c_ulong]
+        self.x11.XKeysymToKeycode.restype = c.c_ubyte
         self.xtst.XTestFakeMotionEvent.argtypes = [c.c_void_p, c.c_int, c.c_int, c.c_int, c.c_ulong]
         self.xtst.XTestFakeButtonEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
+        self.xtst.XTestFakeKeyEvent.argtypes = self.xtst.XTestFakeButtonEvent.argtypes
+
+    def key(self, keysym):
+        keycode = self.x11.XKeysymToKeycode(self.display, keysym)
+        assert keycode
+        assert self.xtst.XTestFakeKeyEvent(self.display, keycode, 1, 0)
+        assert self.xtst.XTestFakeKeyEvent(self.display, keycode, 0, 0)
+        self.x11.XSync(self.display, 0)
 
     def click(self, x, y):
         assert self.xtst.XTestFakeMotionEvent(self.display, -1, x, y, 0)
@@ -58,7 +79,8 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
     output.mkdir(exist_ok=True)
     pointer = Pointer()
     process = subprocess.Popen([sim] + (['--reset-fails'] if reset_fails else []),
-                               env={**os.environ, 'SDL_VIDEODRIVER': 'x11'}, stdout=subprocess.PIPE)
+                               env={**os.environ, 'SDL_VIDEODRIVER': 'x11'},
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     click = pointer.click
 
     def frame():
@@ -72,7 +94,7 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         while monotonic() < deadline:
             shot = frame()
             if ref is not None:
-                if not ImageChops.difference(shot, ref).getbbox():
+                if matches_static(shot, ref):
                     break
             elif words and words in text(shot):
                 break
@@ -85,9 +107,14 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
 
     try:
         expect('overview', 'no codex provider' if standalone else 'remaining')
-        click(185, 434)
+        if not burn_in:
+            pointer.key(0xff53)  # XK_Right
+            expect('keyboard-details', 'usage details')
+            pointer.key(0xff51)  # XK_Left
+            expect('keyboard-overview', 'no codex provider' if standalone else 'remaining')
+        click(110, 434)
         expect('details', 'usage details')
-        click(293, 434)
+        click(370, 434)
         home = expect('settings-from-details', ref=direct['settings'])
         if burn_in:
             # Test the production interval, not a separately shortened simulator timer.
@@ -106,23 +133,53 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         if standalone:
             click(240, 125)
             expect('wifi-idle', ref=direct['wifi'])
-            click(240, 240)
-            expect('wifi-ssid', 'network name')
+            click(240, 218)
+            starting = text(expect('wifi-phone-starting', 'starting phone setup'))
+            assert not any(value in starting for value in PHONE_DETAILS)
+            click(240, 433)
+            expect('wifi-phone-cancel-starting', ref=direct['wifi'])
+            click(240, 218)
+            expect('wifi-phone-active', ref=direct['wifi-phone'])
+            click(240, 433)
+            expect('wifi-phone-cancel-active', ref=direct['wifi'])
+            click(240, 218)
+            expect('wifi-phone-reopened', ref=direct['wifi-phone'])
+            ended = text(expect('wifi-phone-ended', 'setup hotspot is off', timeout=10))
+            assert 'close' in ended and 'cancel' not in ended
+            assert not any(value in ended for value in PHONE_DETAILS)
+            click(240, 433)
+            expect('wifi-phone-closed', ref=direct['wifi'])
+            click(240, 286)
+            empty_name = expect('wifi-ssid', 'network name')
             click(291, 433)
             expect('wifi-no-ssid', 'enter a network name')
             click(32, 144)
-            expect('wifi-ssid-entered', 'network name')
+            entered = expect('wifi-ssid-entered', 'network name')
+            assert ImageChops.difference(empty_name, entered).getbbox()
             click(291, 433)
-            expect('wifi-password', 'password: 0 characters')
+            empty_password = expect('wifi-password', 'password: 0 characters')
             click(291, 433)
             expect('wifi-short-password', 'use at least 8 characters')
             for _ in range(8):
                 click(32, 144)
             masked = expect('wifi-hidden-password', 'password: 8 characters')
             assert '11111111' not in text(masked)
+            click(110, 433)
+            expect('wifi-edit-name-preserved', ref=entered)
+            click(370, 433)
+            expect('wifi-password-cleared', ref=empty_password)
+            for _ in range(8):
+                click(32, 144)
             click(291, 433)
             expect('wifi-fixture-failed', 'connection failed')
             click(240, 433)
+        else:
+            click(240, 125)
+            expect('wifi-preview', ref=direct['wifi'])
+            click(240, 433)
+        click(240, 182)
+        expect('account-no-sign-in', ref=direct['account'])
+        click(240, 433)
         click(240, 239)
         expect('display', ref=direct['display'])
         click(160, 178)
@@ -130,7 +187,11 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         click(319, 178)
         expect('display-restored', ref=direct['display'])
         click(240, 243)
-        expect('display-night', 'screen: 20%')
+        assert 'normal brightness: 65%' in text(expect('display-night', 'screen: 20%'))
+        click(160, 178)
+        assert 'screen: 20%' in text(expect('display-night-dimmer', 'normal brightness: 55%'))
+        click(240, 243)
+        expect('display-night-off', 'screen: 55%')
         click(240, 433)
         if standalone:
             click(240, 295)
@@ -149,19 +210,23 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
             click(240, 216)
             expect('update-retry', 'verified update available')
             click(240, 433)
+        else:
+            click(240, 295)
+            expect('update-usb-only', ref=direct['update'])
+            click(240, 433)
         click(240, 352)
         expect('system', ref=direct['system'])
         click(240, 336)
         expect('reset-confirm', ref=direct['reset'])
-        click(185, 433)
+        click(110, 433)
         expect('reset-cancel', ref=direct['system'])
         click(240, 433)
         click(240, 433)
         expect('details-restored', 'usage details')
-        click(293, 433)
+        click(370, 433)
         click(240, 352)
         click(240, 336)
-        click(293, 433)
+        click(370, 433)
         if reset_fails:
             expect('reset-failed', 'could not schedule reset')
         else:
@@ -173,6 +238,8 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         log = process.communicate(timeout=5)[0].decode()
         (output / 'simulator.log').write_text(log)
     assert log.count('reset confirmed') == 1, log
+    if standalone:
+        assert not any(value in log.lower() for value in PHONE_DETAILS)
 
 
 def main():
@@ -186,6 +253,12 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     direct = {p: snapshot(sim, output / f'{p}.png', 'healthy', p)
               for p in ('overview', 'details', 'settings', 'wifi', 'account', 'display', 'update', 'system', 'reset')}
+    if args.standalone:
+        direct['wifi-phone'] = snapshot(sim, output / 'wifi-phone.png', 'healthy', 'wifi-phone')
+        instructions = text(direct['wifi-phone'])
+        assert all(word in instructions for word in ('esp softap provisioning app', 'within 3 min', 'cancel', *PHONE_DETAILS)), instructions
+    else:
+        assert 'set up with phone' not in text(direct['wifi'])
     if not args.standalone and not args.burn_in:
         for scenario in ('cached', 'offline', 'setup', 'five-hour', 'no-secondary',
                          'primary-expired', 'extra-expired', 'long-labels'):

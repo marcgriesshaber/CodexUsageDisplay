@@ -1,4 +1,6 @@
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
+import io
 import json
 from pathlib import Path
 import runpy
@@ -6,7 +8,9 @@ import struct
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,12 +72,14 @@ class UsbPackageTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 with zipfile.ZipFile(archive) as bundle:
                     self.assertEqual(OTA_DATA in bundle.namelist(), ota)
+                    self.assertIn(b'py .\\install-display.py --flash', bundle.read('README.md'))
                     bundle.extractall(installed)
                 installer = installed / 'install-display.py'
-                result = run(installer, '--port', 'COM5')
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn('No device accessed', result.stdout)
-                _, cmd = runpy.run_path(str(installer))['command'](installed, 'COM5')
+                for args in ([], ['--port', 'COM5']):
+                    result = run(installer, *args)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn('No device accessed', result.stdout)
+                cmd = runpy.run_path(str(installer))['flash_command'](layout, 'COM5')
                 self.assertEqual(cmd[-2:], ['0xc10000', OTA_DATA] if ota else ['0x10000', APP])
 
                 if ota:
@@ -96,6 +102,9 @@ class UsbPackageTest(unittest.TestCase):
                     with (installed / APP).open('ab') as app:
                         app.write(b'corruption')
                     self.assertIn(f'checksum mismatch: {APP}', run(installer, '--port', 'COM5').stderr)
+                    _, error, flash = self.invoke_installer(installer, '--flash', exit_code=1)
+                    self.assertIn(f'checksum mismatch: {APP}', error)
+                    flash.assert_not_called()
                     with (build / 'flash_args').open('a') as flash_args:
                         flash_args.write('0xc10000 ota_data_initial.bin\n')
                     self.assertIn('flash_args does not match', run(package, build, archive).stderr)
@@ -131,9 +140,107 @@ class UsbPackageTest(unittest.TestCase):
                 bundle.extractall(installed)
             installer = installed / 'install-display.py'
             self.assertIn('No device accessed', run(installer, '--port', 'COM5').stdout)
-            result = run(installer, '--port', 'COM5', '--flash')
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('protected package is validation-only', result.stderr)
+            for args in ([], ['--port', 'COM5']):
+                _, error, flash = self.invoke_installer(installer, '--flash', *args, exit_code=1)
+                self.assertIn('protected package is validation-only', error)
+                flash.assert_not_called()
+
+    def invoke_installer(self, installer, *args, interactive=False, exit_code=0, write=None):
+        main = runpy.run_path(str(installer))['main']
+        output, error = io.StringIO(), io.StringIO()
+        with (patch.object(sys, 'argv', [str(installer), *args]),
+              patch.object(sys, 'stdin', SimpleNamespace(isatty=lambda: interactive)),
+              redirect_stdout(output), redirect_stderr(error),
+              patch.object(output, 'isatty', return_value=interactive),
+              patch.dict(main.__globals__, {'write_with_progress': (flash := Mock(side_effect=write))})):
+            if exit_code:
+                with self.assertRaises(SystemExit) as result:
+                    main()
+                self.assertEqual(result.exception.code, exit_code, error.getvalue())
+            else:
+                main()
+        return output.getvalue(), error.getvalue(), flash
+
+    def test_flash_port_menu_refuses_ambiguous_invocation_and_shows_esptool_progress(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            build, archive = root / 'build', root / 'bundle.zip'
+            build_fixture(build, 'baseline')
+            result = run(ROOT / 'scripts/package-display.py', build, archive)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with zipfile.ZipFile(archive) as bundle:
+                bundle.extractall(root)
+            installer = root / 'install-display.py'
+            com5 = SimpleNamespace(device='COM5', description='USB Serial/JTAG', vid=0x303a, pid=0x1001)
+            com9 = SimpleNamespace(device='COM9', description='USB UART', vid=0x10c4, pid=0xea60)
+            com1 = SimpleNamespace(device='COM1', description='Internal UART', vid=None, pid=None)
+            comports = Mock(return_value=[com9, com1, com5])
+            list_ports = SimpleNamespace(comports=comports)
+            with (patch.dict(sys.modules, {'serial.tools.list_ports': list_ports}),
+                  patch('builtins.input') as prompt):
+                for args, code in (([], 0), (['--f'], 2), (['--flash', '--port='], 1)):
+                    _, _, flash = self.invoke_installer(installer, *args, exit_code=code)
+                    flash.assert_not_called()
+                _, error, flash = self.invoke_installer(installer, '--flash', exit_code=1)
+                self.assertIn('specify --port', error)
+                flash.assert_not_called()
+                comports.assert_not_called()
+                prompt.assert_not_called()
+
+                def write(*args, **kwargs):
+                    print('Writing at 0x00010000... (42 %)')
+                    print('Hash of data verified.')
+
+                prompt.return_value = '2'
+                output, _, flash = self.invoke_installer(installer, '--flash', interactive=True, write=write)
+                self.assertIn('1. COM5 (USB Serial/JTAG)', output)
+                self.assertIn('2. COM9 (USB UART)', output)
+                self.assertNotIn('Internal UART', output)
+                self.assertLess(output.index('Flashing on COM9'), output.index('Writing at'))
+                self.assertLess(output.index('Hash of data verified.'), output.index('Flash complete.'))
+                cmd = [sys.executable, '-u', '-m', 'esptool', '--chip', 'esp32s3', '--port', 'COM9', 'write_flash',
+                       '--flash_mode', 'dio', '--flash_size', '16MB', '--flash_freq', '80m',
+                       '0x0', 'bootloader/bootloader.bin', '0x8000', TABLE, '0x10000', APP]
+                flash.assert_called_once_with(cmd, cwd=root.resolve())
+
+                for ports, choice, interrupt, code, expected in (
+                    ([], '', None, 1, 'no USB serial ports'),
+                    ([com5], '', None, 1, 'port selection cancelled'),
+                    ([com5], '0', None, 1, 'invalid port selection'),
+                    ([com5], '2', None, 1, 'invalid port selection'),
+                    ([com5], '', EOFError, 1, 'port selection cancelled'),
+                    ([com5], '', KeyboardInterrupt, 130, 'Installation interrupted'),
+                ):
+                    with self.subTest(choice=choice, interrupt=interrupt, expected=expected):
+                        comports.return_value = ports
+                        prompt.return_value, prompt.side_effect = choice, interrupt
+                        _, error, flash = self.invoke_installer(installer, '--flash', interactive=True, exit_code=code)
+                        self.assertIn(expected, error)
+                        flash.assert_not_called()
+
+                comports.reset_mock()
+                prompt.reset_mock()
+                output, error, flash = self.invoke_installer(
+                    installer, '--flash', '--port', 'COM9', exit_code=1,
+                    write=subprocess.CalledProcessError(2, cmd),
+                )
+                flash.assert_called_once_with(cmd, cwd=root.resolve())
+                self.assertNotIn('Flash complete.', output)
+                self.assertIn('Installation failed', error)
+                comports.assert_not_called()
+                prompt.assert_not_called()
+
+
+    def test_progress_uses_esptool_records_and_propagates_failure(self):
+        writer = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['write_with_progress']
+        output = io.StringIO()
+        child = 'import sys; print("Writing at 0x00010000... (42 %)\\rWriting at 0x00101000... (100 %)"); print("Verification failed", file=sys.stderr); sys.exit(2)'
+        with redirect_stdout(output), self.assertRaises(subprocess.CalledProcessError) as failure:
+            writer([sys.executable, '-u', '-c', child], ROOT)
+        self.assertEqual(failure.exception.returncode, 2)
+        self.assertIn('[########------------]  42%', output.getvalue())
+        self.assertIn('[####################] 100%', output.getvalue())
+        self.assertIn('Verification failed', output.getvalue())
 
 
 if __name__ == '__main__':

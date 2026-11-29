@@ -15,6 +15,20 @@ These are display pixels, not a claim of WCAG certification.
   builds without a Codex provider, quota is unavailable even when Wi-Fi is
   connected. There is no manual quota refresh or device login to initiate.
   The Account screen directs users to `/status` in an active Codex CLI session.
+- **Wi-Fi (standalone):** choose **Set up with phone** to start the display's
+  temporary hotspot. On the phone, join the hotspot shown on the display, then
+  use Espressif's **ESP SoftAP Provisioning** iOS app (not Safari). Choose manual
+  setup, Security 2, username `meter`, and the proof of possession shown on the
+  display. Enter the 2.4 GHz network name manually and its password. The hotspot
+  expires after three minutes; start it again if needed. A candidate replaces
+  the saved network only after obtaining an IPv4 address.
+  **Cancel** stops phone setup and returns to the Wi-Fi menu. It prevents saving
+  before the new network obtains IPv4; it cannot undo a save already in progress.
+  When the hotspot
+  stops, the display removes its connection details; **Close** returns to Wi-Fi
+  status. **Use device keyboard** is the fallback and does not start the hotspot.
+  This menu does not set up a Codex account and is separate from the paired-PC
+  preview's local setup.
 - **Display:** the screen shows the effective active brightness. Night mode
   caps it at 20%; the usage pages dim on inactivity. A touch that wakes a dimmed
   screen does not also press a control. The UI moves by three pixels around its
@@ -40,6 +54,10 @@ companion view; `standalone/` shows combined Wi-Fi and OTA fixtures with real
 SDL mouse interactions in `interactions/`; `burn-in/` shows the measured pixel
 shift. `review.png` is the contact sheet; the PNG originals in each directory
 are 480 × 480. Reproduction commands are in the [simulator README](../ui-simulator/README.md).
+
+The standalone simulator also supports `--page wifi-phone --screenshot phone.bmp`.
+This frame uses synthetic values and the same instruction format as the device. The SDL pointer check covers starting, canceling,
+reopening, automatic removal of hotspot details, closing, and the keyboard fallback.
 
 The checks do not verify a physical touchscreen, panel brightness or wear, real
 Wi-Fi or Codex login, OTA downloads/restarts, or persistence across physical

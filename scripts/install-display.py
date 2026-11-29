@@ -64,7 +64,7 @@ def validate_images(layout, files):
         raise ValueError('flash_args does not match the USB layout')
 
 
-def command(bundle, port):
+def validate_bundle(bundle):
     manifest = read_file(bundle, 'flasher_args.json')
     layout = flash_layout(manifest)
     checksums = {}
@@ -80,27 +80,74 @@ def command(bundle, port):
             raise ValueError(f'checksum mismatch: {name}')
         files[name] = data
     validate_images(layout, files)
-    if layout == 'protected':
-        return layout, None
-    result = [sys.executable, '-m', 'esptool', '--chip', 'esp32s3', '--port', port, 'write_flash']
+    return layout
+
+
+def select_port():
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise ValueError('specify --port when flashing without an interactive terminal')
+    try:
+        from serial.tools.list_ports import comports
+    except ImportError as exc:
+        raise ValueError(f'install esptool first: {sys.executable} -m pip install esptool==4.12.0') from exc
+
+    ports = sorted((port for port in comports() if port.vid is not None and port.pid is not None),
+                   key=lambda port: port.device)
+    if not ports:
+        raise ValueError('no USB serial ports found; check the USB data cable and boot mode, or specify --port')
+    print('Select the port of your Waveshare ESP32-S3-Touch-AMOLED-2.16. USB entries are not board identification.')
+    for number, port in enumerate(ports, start=1):
+        print(f'  {number}. {port.device} ({port.description})')
+    try:
+        choice = input('Port number (Enter to cancel): ').strip()
+    except EOFError:
+        choice = ''
+    if not choice:
+        raise ValueError('port selection cancelled; no device accessed')
+    for number, port in enumerate(ports, start=1):
+        if choice == str(number):
+            return port.device
+    raise ValueError('invalid port selection; no device accessed')
+
+
+def flash_command(layout, port):
+    if not port or port.startswith('-') or any(char.isspace() for char in port):
+        raise ValueError('invalid port; use a device name such as COM5 or /dev/ttyACM0')
+    result = [sys.executable, '-u', '-m', 'esptool', '--chip', 'esp32s3', '--port', port, 'write_flash']
     for key, value in SETTINGS.items():
         result.extend((f'--{key}', value))
     for offset, name in LAYOUTS[layout].items():
         result.extend((offset, name))
-    return layout, result
+    return result
+
+
+def write_with_progress(cmd, cwd):
+    # esptool 4.x reports percentages for each image, not for the entire package.
+    with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, errors='replace') as child:
+        assert child.stdout is not None  # opened with PIPE
+        for line in child.stdout:
+            match = re.search(r'Writing at 0x[0-9a-fA-F]+.*?\(\s*(\d{1,3})\s*%\)', line)
+            if match and (percent := int(match[1])) <= 100:
+                filled = percent // 5
+                print(f'Image [{"#" * filled}{"-" * (20 - filled)}] {percent:3}%  {line.strip()}', flush=True)
+            elif line.strip():
+                print(line.rstrip(), flush=True)
+        if child.wait():
+            raise subprocess.CalledProcessError(child.returncode, cmd)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--bundle', type=Path, default=Path(__file__).resolve().parent)
-    parser.add_argument('--port', required=True, help='Windows: COM5; Linux: /dev/ttyACM0')
-    parser.add_argument('--flash', action='store_true', help='write to the specified board; default validates only')
+    parser.add_argument('--port', help='e.g. COM5 or /dev/ttyACM0; select interactively if omitted with --flash')
+    parser.add_argument('--flash', action='store_true', help='write to the selected board; default validates only')
     args = parser.parse_args()
     try:
         bundle = args.bundle.resolve(strict=True)
-        layout, cmd = command(bundle, args.port)
+        layout = validate_bundle(bundle)
         print(f'USB package checksums and {layout} layout verified.', flush=True)
-        if cmd is None:
+        if layout == 'protected':
             if args.flash:
                 raise ValueError('protected package is validation-only; separate owner-approved provisioning is required')
             print('No device accessed. Plaintext images are not flashable by this installer.', flush=True)
@@ -108,9 +155,15 @@ def main():
         if layout == 'ota':
             print('OTA USB flash resets slot selection to the factory image; this is not an in-place update.', flush=True)
         if args.flash:
-            subprocess.run(cmd, cwd=bundle, check=True)
+            port = select_port() if args.port is None else args.port
+            cmd = flash_command(layout, port)
+            print(f'Flashing on {port}. Keep USB connected; esptool reports write and verification progress.', flush=True)
+            write_with_progress(cmd, cwd=bundle)
+            print('Flash complete. Check that the display boots.', flush=True)
         else:
             print('No device accessed. Add --flash only for the Waveshare 2.16-inch board after securing recovery.')
+    except KeyboardInterrupt:
+        parser.exit(130, '\nInstallation interrupted.\n')
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f'Installation failed: {exc}\n')
 

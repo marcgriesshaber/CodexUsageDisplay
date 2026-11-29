@@ -1,5 +1,7 @@
 # Verifikationsbericht – Waveshare-Baseline
 
+Aktueller Abgleich der Produktanforderungen: [AC01–AC12 und USB-Installer](AC-AUDIT.md). Die folgenden Abschnitte sind historische Prüfergebnisse; zur Bedienung des inzwischen implementierten Werksresets siehe [Display-Bedienung](DISPLAY-UI.md).
+
 | Prüfung | Ergebnis |
 |---|---|
 | Sauberer Original-Build im ESP-IDF-5.5.5-Container | Exit 0. App-BIN 1.817.904 Byte; Bootloader 22.272 Byte. Keine Hardware angeschlossen. |

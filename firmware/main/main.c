@@ -357,6 +357,9 @@ void app_main(void)
 
     if (reset_error) {
         on_transport_link(METER_LINK_OFFLINE, NULL);
+#if CONFIG_METER_OTA_ENABLED
+        meter_ota_confirm_boot(false);
+#endif
         return;
     }
 #if CONFIG_METER_WIFI_STANDALONE

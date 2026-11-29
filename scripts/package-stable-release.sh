@@ -14,6 +14,7 @@ output=$(realpath -m -- "$4")
 cd -- "$(dirname -- "$0")/.."
 root=$(pwd -P)
 [[ $key != "$root/"* ]] || die 'Keep the signing key outside the repository'
+ota_url=$(bash scripts/ota-release-url.sh "${METER_OTA_ASSET_REPO-$repo}")
 
 sha=$(git rev-parse --verify HEAD)
 [[ $(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") == "$sha" ]] || die 'Tag must point to local HEAD'
@@ -35,7 +36,7 @@ mkdir -- "$work/src" "$work/assets"
 git archive "$sha" | tar -x -C "$work/src"
 openssl pkey -in "$key" -pubout -out "$work/src/firmware/.release-public.pem"
 profile="$work/src/firmware/.release-profile"
-printf 'CONFIG_METER_OTA_RELEASE_URL="https://github.com/%s/releases/latest/download"\n' "$repo" > "$profile"
+printf 'CONFIG_METER_OTA_RELEASE_URL="%s"\n' "$ota_url" > "$profile"
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PROJECT_VERSION="${tag#v}" \
     -v "$work/src:/src" -w /src/firmware \
     espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
@@ -45,7 +46,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PROJECT_VERSION="${ta
             -DMETER_OTA_PUBLIC_KEY=/src/firmware/.release-public.pem -DPROJECT_VER="$PROJECT_VERSION" build
     '
 git show "$sha:firmware/dependencies.lock" | cmp - "$work/src/firmware/dependencies.lock"
-grep -Fxq "CONFIG_METER_OTA_RELEASE_URL=\"https://github.com/$repo/releases/latest/download\"" "$work/src/firmware/sdkconfig"
+grep -Fxq "CONFIG_METER_OTA_RELEASE_URL=\"$ota_url\"" "$work/src/firmware/sdkconfig"
 
 bundle="CodexUsageDisplay-$tag-USB-provisioning.zip"
 python3 "$work/src/scripts/package-display.py" --layout protected "$work/src/firmware/build" "$work/assets/$bundle"
