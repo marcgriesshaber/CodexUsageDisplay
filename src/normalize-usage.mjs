@@ -1,18 +1,16 @@
 function normalizeWindow(window) {
   if (!window) return null;
-  const usedPercent = Number(window.usedPercent);
-  const windowDurationMins = Number(window.windowDurationMins);
-  const resetsAt = Number(window.resetsAt);
+  const { usedPercent, windowDurationMins, resetsAt } = window;
+  // null is unknown, never 0% consumed (Number(null) would invent 100% left).
+  if (!Number.isFinite(usedPercent) || usedPercent < 0 || usedPercent > 100) return null;
 
   return {
-    usedPercent: Number.isFinite(usedPercent) ? usedPercent : null,
-    remainingPercent: Number.isFinite(usedPercent)
-      ? Math.max(0, 100 - usedPercent)
-      : null,
-    windowDurationMins: Number.isFinite(windowDurationMins)
+    usedPercent,
+    remainingPercent: 100 - usedPercent,
+    windowDurationMins: Number.isSafeInteger(windowDurationMins) && windowDurationMins > 0
       ? windowDurationMins
       : null,
-    resetsAt: Number.isFinite(resetsAt) ? resetsAt : null,
+    resetsAt: Number.isSafeInteger(resetsAt) && resetsAt > 0 ? resetsAt : null,
   };
 }
 

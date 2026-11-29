@@ -51,6 +51,15 @@ test("normalizes a Pro account with primary and secondary windows", () => {
   assert.equal(result.buckets.codex.credits.balance, "12.50");
 });
 
+test("unknown or malformed quota is not full, and a real zero is preserved", () => {
+  const window = (usedPercent) => normalizeUsage(null, { rateLimits: {
+    primary: { usedPercent, windowDurationMins: null, resetsAt: null },
+  } }).preferred.primary;
+  for (const bad of [null, undefined, '', '50', false, -1, 101]) assert.equal(window(bad), null);
+  assert.deepEqual(window(0), { usedPercent: 0, remainingPercent: 100, windowDurationMins: null, resetsAt: null });
+  assert.equal(window(100).remainingPercent, 0);
+});
+
 test("keeps the full account/read email but does not trust other identity fields", () => {
   const result = normalizeUsage(
     {
