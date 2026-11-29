@@ -26,6 +26,7 @@ RUNTIME = 'CodexMeter-Setup.zip'
 MAX_DOWNLOAD = 32 * 1024 * 1024
 MAX_EXPANDED = 128 * 1024 * 1024
 MAX_ENTRIES = 1024
+RELEASE_TAG = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}')
 WINDOWS_DEVICE = re.compile(r'(?i)(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])')
 
 
@@ -53,50 +54,92 @@ def api_json(suffix):
         return json.loads(data), 'rel="next"' in response.headers.get('Link', '')
 
 
-def select_release(preview):
-    channel = 'published' if preview else 'stable'
-    missing = f'No {channel} release found at {REPO}.'
-    if not preview:
-        missing += ' To allow a prerelease, explicitly rerun with --preview.'
-    try:
-        if preview:
-            newest = None
-            page, more = 1, True
-            while more:
-                releases, more = api_json(f'?per_page=100&page={page}')
-                for release in releases:
-                    if not release.get('draft') and release.get('published_at') and (
-                            newest is None or release['published_at'] > newest['published_at']):
-                        newest = release
-                page += 1
-            if newest is not None:
-                return newest
-        else:
-            release, _ = api_json('/latest')
-            if not release.get('draft') and not release.get('prerelease') and release.get('published_at'):
-                return release
-    except HTTPError as error:
-        if error.code != 404:
-            raise
-        error.close()
-    raise ValueError(missing)
-
-
 def release_asset(release, *names):
     for name in names:
-        matches = [asset for asset in release['assets'] if asset['name'] == name]
+        matches = [asset for asset in release.get('assets') or [] if asset.get('name') == name]
         if not matches:
             continue
         if len(matches) != 1 or matches[0].get('state') != 'uploaded':
             raise ValueError(f'Expected one uploaded asset named {name}')
         asset = matches[0]
-        digest = re.fullmatch(r'sha256:([0-9a-fA-F]{64})', asset.get('digest') or '')
+        raw_digest = asset.get('digest')
+        digest = isinstance(raw_digest, str) and re.fullmatch(r'sha256:([0-9a-fA-F]{64})', raw_digest)
         if not digest:
             raise ValueError(f'GitHub did not supply a valid SHA-256 for {name}')
         if type(asset.get('size')) is not int or not 0 < asset['size'] <= MAX_DOWNLOAD:
             raise ValueError(f'Unexpected GitHub asset size for {name}')
         return name, digest[1].lower(), asset['size']
     raise ValueError(f"Release {release['tag_name']} is missing {' or '.join(names)}")
+
+
+def release_assets(release, args):
+    tag = release.get('tag_name')
+    if not isinstance(tag, str) or not RELEASE_TAG.fullmatch(tag):
+        raise ValueError('Unsupported GitHub release tag')
+    published_at = release.get('published_at')
+    if release.get('draft') is not False or not isinstance(published_at, str) or not published_at:
+        raise ValueError(f'Release {tag} is not published; choose a published tag.')
+    prerelease = release.get('prerelease')
+    if not isinstance(prerelease, bool):
+        raise ValueError(f'Release {tag} has no valid prerelease flag.')
+    if prerelease and not args.preview:
+        raise ValueError(f'Release {tag} is a prerelease; explicitly rerun with --preview to allow it.')
+    firmware = None if args.skip_flash else release_asset(
+        release, f'CodexUsageDisplay-{tag}-USB-baseline.zip', f'CodexUsageDisplay-{tag}-USB-preview.zip')
+    return tag, release_asset(release, RUNTIME), firmware
+
+
+def select_release(args, interactive):
+    required = RUNTIME if args.skip_flash else f'{RUNTIME} and a matching USB baseline or preview ZIP'
+    if args.version is not None:
+        try:
+            release, _ = api_json(f'/tags/{quote(args.version, safe="")}')
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            error.close()
+            raise ValueError(f'No published release tagged {args.version} at {REPO}. Check the exact GitHub release tag.') from None
+        if release.get('tag_name') != args.version:
+            raise ValueError(f'GitHub did not return the exact release tag {args.version}. Check the requested tag.')
+        try:
+            return release_assets(release, args)
+        except ValueError as error:
+            raise ValueError(f'{error} Check GitHub Releases or choose another tag with --version.') from None
+
+    eligible = {}
+    page, more = 1, True
+    while more:
+        releases, more = api_json(f'?per_page=100&page={page}')
+        for release in releases:
+            try:
+                assets = release_assets(release, args)
+            except ValueError:
+                continue
+            eligible[assets[0]] = release['published_at'], release['prerelease'], assets
+        page += 1
+    choices = sorted(eligible.values(), key=lambda choice: (choice[0], choice[2][0]), reverse=True)
+    if not choices:
+        channel = 'published' if args.preview else 'stable'
+        hint = '' if args.preview else ' To allow prereleases, explicitly rerun with --preview.'
+        raise ValueError(f'No compatible {channel} release at {REPO}. Check GitHub Releases for one with {required} '
+                         f'with valid SHA-256 metadata.{hint}')
+    if not interactive:
+        return choices[0][2]
+
+    print('Compatible releases (newest first):')
+    options = {}
+    for index, (_, preview, assets) in enumerate(choices, 1):
+        options[str(index)] = assets
+        channel = 'preview' if preview else 'stable'
+        print(f'  {index}. {assets[0]} ({channel})' + (' [default]' if index == 1 else ''))
+    while True:
+        try:
+            answer = input('Select a release number [Enter = 1]: ').strip() or '1'
+        except EOFError:
+            raise ValueError('No release choice received. Rerun in a terminal or use --version TAG.') from None
+        if answer in options:
+            return options[answer]
+        print(f'Enter a number from 1 to {len(options)}, or press Enter for the default.', file=sys.stderr)
 
 
 def download(tag, asset, folder):
@@ -177,23 +220,19 @@ def owner_directory():
 
 
 def run(args):
-    release = select_release(args.preview)
-    tag = release['tag_name']
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}', tag):
-        raise ValueError('Unsupported GitHub release tag')
-    firmware = None if args.skip_flash else release_asset(
-        release, f'CodexUsageDisplay-{tag}-USB-baseline.zip', f'CodexUsageDisplay-{tag}-USB-preview.zip')
-    runtime = release_asset(release, RUNTIME)
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    tag, runtime, firmware = select_release(args, interactive)
     executable = 'node.exe' if os.name == 'nt' else 'node'
     node = next((found for entry in os.get_exec_path() if Path(entry).is_absolute()
                  if (found := shutil.which(str(Path(entry) / executable)))), None)
     if not node:
         raise ValueError('Install Node.js 20+ and put it on PATH')
     if not args.dry_run:
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        if not interactive:
             raise ValueError('Run setup in an interactive terminal or use --dry-run')
         if not args.flash_only and os.name != 'nt' and os.getuid() == 0:
             raise ValueError('Run setup as the signed-in Codex owner, not root or sudo')
+    print(f'Selected release: {tag}', flush=True)
     with tempfile.TemporaryDirectory(prefix='codex-meter-download-') as temp:
         temp = Path(temp)
         runtime_zip = download(tag, runtime, temp)
@@ -224,7 +263,8 @@ def run(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--preview', action='store_true', help='allow the newest published release, including prereleases')
+    parser.add_argument('--preview', action='store_true', help='include prereleases when choosing a compatible release')
+    parser.add_argument('--version', metavar='TAG', help='use this exact published GitHub release tag without prompting')
     parser.add_argument('--dry-run', action='store_true', help='verify the selected release and run setup without installing')
     flash = parser.add_mutually_exclusive_group()
     flash.add_argument('--skip-flash', action='store_true')
@@ -232,6 +272,8 @@ def main(argv=None):
     parser.add_argument('--skip-pairing', action='store_true')
     parser.add_argument('--port', metavar='USB_PORT')
     args = parser.parse_args(argv)
+    if args.version is not None and not RELEASE_TAG.fullmatch(args.version):
+        parser.error('--version must be an exact GitHub release tag (for example, v1.2.3)')
     if args.skip_flash and args.port is not None:
         parser.error('--port cannot be used with --skip-flash')
     try:

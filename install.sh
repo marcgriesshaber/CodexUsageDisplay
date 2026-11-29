@@ -2,7 +2,7 @@
 # Parse the whole launcher before doing anything when piped into bash.
 {
     set -eu
-    expected='8f129f388323d19c1ac7d3d756a773eedae9e754ce44a11e4c30cb576089208a'
+    expected='aad6b001baab1b8669b1ebe15c418b67d55af5fd8a8d9635edc1f9eb158e31c5'
     raw='https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
     fail() { printf '%s\n' "$1" >&2; exit 1; }
 
@@ -23,7 +23,8 @@
     trap 'exit 143' TERM
     bootstrap=$tmp/release-install.py
     verified=false
-    for ref in feature/guided-host-install main; do
+    # The feature ref also lets a reviewed launcher run before its bootstrap reaches main.
+    for ref in main feature/release-picker; do
         if status=$(curl -q --fail --silent --show-error --max-time 30 \
             --output "$bootstrap" --write-out '%{http_code}' "$raw/$ref/scripts/release-install.py") &&
             [[ $status == 200 ]] &&

@@ -8,7 +8,7 @@ Am einfachsten installierst du alles auf demselben Rechner. Ein dauerhaft laufen
 
 ### Download ohne Git-Checkout (auch per SSH)
 
-Der Release-Starter braucht Python 3.10+ und Node.js 20+, aber keinen Git-Checkout und kein `npm install`. Außerhalb von Windows braucht der Starter Bash und `curl`. Er wählt standardmäßig die neueste **stabile** Veröffentlichung, prüft die heruntergeladenen Assets gegen GitHubs SHA-256-Angaben und startet den Assistenten. Fehlt ein benötigtes Release-Asset, bricht er ab. Er wechselt nicht automatisch zur Vorschau und bezieht das Setup-ZIP nie aus dem Quellbranch.
+Der Release-Starter braucht Python 3.10+ und Node.js 20+, aber keinen Git-Checkout und kein `npm install`. Außerhalb von Windows braucht der Starter Bash und `curl`. Im Terminal zeigt er die **stabilen Veröffentlichungen**, die alle für den gewählten Modus benötigten Dateien enthalten. Wähle eine Nummer oder drücke Enter für die neueste passende Version. Ohne interaktives Terminal wird diese Version ohne Rückfrage gewählt. Der Starter prüft die heruntergeladenen Assets gegen GitHubs SHA-256-Angaben und bezieht das Setup-ZIP nie aus dem Quellbranch.
 
 Lade `install.sh` bzw. `install.ps1` aus dem offiziellen Projektarchiv für einen von dir geprüften Tag oder Commit herunter und prüfe das Skript vor dem Start. Führe heruntergeladenen Code nicht direkt aus einer Pipeline aus. Auf einem entfernten Linux-Host öffnest du als Codex-Benutzer ein Terminal, z. B. mit `ssh -t owner@companion` (Benutzer und Rechner ersetzen, kein `sudo`). Speichere `install.sh` auf diesem Host und starte dort den Trockenlauf:
 
@@ -22,7 +22,20 @@ Unter Windows im Ordner mit dem geprüften `install.ps1` in PowerShell:
 .\install.ps1 --dry-run --skip-flash
 ```
 
-`--skip-flash` ist für einen Begleithost mit bereits vorbereitetem Display. Zum Einrichten entferne `--dry-run`. Auf dem USB-Rechner verwende stattdessen `--flash-only` und beachte die Voraussetzungen und Wiederherstellung in Schritt 2 und 3. Für einen Host ohne WLAN nutze zusätzlich `--skip-pairing` und folge Schritt 4. Wenn du **bewusst auch Vorschauen** zulassen willst, füge beim Starter `--preview` hinzu (z. B. `bash ./install.sh --preview --dry-run --skip-flash`). Dann wird die jüngste veröffentlichte Version einschließlich Vorabversionen berücksichtigt. `--preview` gehört zum Starter, nicht zu `scripts/setup.mjs`.
+`--skip-flash` ist für einen Begleithost mit bereits vorbereitetem Display. Zum Einrichten entferne `--dry-run`. Auf dem USB-Rechner verwende stattdessen `--flash-only` und beachte die Voraussetzungen und Wiederherstellung in Schritt 2 und 3. Für einen Host ohne WLAN nutze zusätzlich `--skip-pairing` und folge Schritt 4.
+
+- `--preview` nimmt **auch Vorabversionen** in die Auswahl auf. Ohne diese Option wechselt der Starter nie automatisch zu einer Vorschau.
+- `--version TAG` überspringt die Auswahl und verwendet genau den angegebenen GitHub-Release-Tag. Ersetze `v1.2.3` unten durch den gewünschten Tag. Für einen Vorschau-Tag musst du zusätzlich `--preview` angeben. Fehlen beim angegebenen Release benötigte Dateien, bricht der Starter ab, statt eine andere Version zu wählen.
+
+```bash
+bash ./install.sh --version v1.2.3 --dry-run --skip-flash
+```
+
+```powershell
+.\install.ps1 --version v1.2.3 --dry-run --skip-flash
+```
+
+`--version` und `--preview` gehören zum Starter, nicht zu `scripts/setup.mjs`. Auch mit `--version` können spätere Schritte des Einrichtungsassistenten eine Eingabe im Terminal benötigen.
 
 **Manuell ohne Starter:** Lade unter [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) `CodexMeter-Setup.zip` und `CodexMeter-Setup.zip.sha256` aus derselben stabilen Veröffentlichung, nicht „Source code (zip)“. Prüfe im Download-Ordner mit `shasum -a 256 -c CodexMeter-Setup.zip.sha256` oder vergleiche unter Windows `(Get-FileHash .\CodexMeter-Setup.zip -Algorithm SHA256).Hash` mit dem Hash aus der `.sha256`-Datei. Die Prüfsumme erkennt beschädigte Downloads, ersetzt aber keine unabhängige Vertrauensquelle. Entpacke erst bei Übereinstimmung in einen festen Ordner und fahre dort mit Schritt 2 fort. Das Setup-ZIP selbst enthält **keine Firmware**.
 

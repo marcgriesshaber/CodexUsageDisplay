@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$expected = '8f129f388323d19c1ac7d3d756a773eedae9e754ce44a11e4c30cb576089208a'
+$expected = 'aad6b001baab1b8669b1ebe15c418b67d55af5fd8a8d9635edc1f9eb158e31c5'
 $raw = 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
 
 if ($expected -cnotmatch '^[0-9a-f]{64}$') {
@@ -42,7 +42,8 @@ if (-not $python) { throw 'Python 3.10 or newer is required. Install it and run 
 $bootstrap = [IO.Path]::GetTempFileName()
 try {
     $verified = $false
-    foreach ($ref in 'feature/guided-host-install', 'main') {
+    # The feature ref also lets a reviewed launcher run before its bootstrap reaches main.
+    foreach ($ref in 'main', 'feature/release-picker') {
         try {
             Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 -OutFile $bootstrap -Uri "$raw/$ref/scripts/release-install.py"
         } catch {
