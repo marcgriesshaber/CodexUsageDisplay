@@ -8,7 +8,7 @@ import { resolveCodexCommand } from '../src/resolve-codex.mjs';
 
 const check = process.argv[2] === '--check';
 if ((process.argv.length !== 2 && !(check && process.argv.length === 3)) || (!check && !process.stdin.isTTY)) {
-  console.error('Run in your own interactive terminal: node scripts/test-openai-live.mjs [--check]'); process.exit(1);
+  console.error('Run in your own interactive terminal: node scripts/openai-live.mjs [--check]'); process.exit(1);
 }
 const exe = await resolveCodexCommand();
 const home = mkdtempSync(path.join(tmpdir(), 'codex-meter-login-'));
