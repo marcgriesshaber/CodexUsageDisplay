@@ -72,7 +72,7 @@ def release_asset(release, *names):
     raise ValueError(f"Release {release['tag_name']} is missing {' or '.join(names)}")
 
 
-def release_assets(release, args):
+def release_assets(release, args, *, menu=False):
     tag = release.get('tag_name')
     if not isinstance(tag, str) or not RELEASE_TAG.fullmatch(tag):
         raise ValueError('Unsupported GitHub release tag')
@@ -82,7 +82,7 @@ def release_assets(release, args):
     prerelease = release.get('prerelease')
     if not isinstance(prerelease, bool):
         raise ValueError(f'Release {tag} has no valid prerelease flag.')
-    if prerelease and not args.preview:
+    if prerelease and not (menu or args.preview):
         raise ValueError(f'Release {tag} is a prerelease; explicitly rerun with --preview to allow it.')
     firmware = None if args.skip_flash else release_asset(
         release, f'CodexUsageDisplay-{tag}-USB-baseline.zip', f'CodexUsageDisplay-{tag}-USB-preview.zip')
@@ -112,29 +112,44 @@ def select_release(args, interactive):
         releases, more = api_json(f'?per_page=100&page={page}')
         for release in releases:
             try:
-                assets = release_assets(release, args)
+                assets = release_assets(release, args, menu=interactive)
             except ValueError:
                 continue
             eligible[assets[0]] = release['published_at'], release['prerelease'], assets
         page += 1
     choices = sorted(eligible.values(), key=lambda choice: (choice[0], choice[2][0]), reverse=True)
     if not choices:
-        channel = 'published' if args.preview else 'stable'
-        hint = '' if args.preview else ' To allow prereleases, explicitly rerun with --preview.'
+        channel = 'published' if interactive or args.preview else 'stable'
+        hint = '' if interactive or args.preview else ' To allow prereleases, explicitly rerun with --preview.'
         raise ValueError(f'No compatible {channel} release at {REPO}. Check GitHub Releases for one with {required} '
                          f'with valid SHA-256 metadata.{hint}')
     if not interactive:
         return choices[0][2]
 
+    available = {item[1] for item in choices}
+    print('1. Stable' + (' [default]' if False in available else ' (unavailable)'))
+    print('2. Preview' + ('' if True in available else ' (unavailable)'))
+    while True:
+        try:
+            channel = input('Select channel (Stable / Preview): ').strip().lower()
+        except EOFError:
+            raise ValueError('No release choice received. Rerun in a terminal or use --version TAG.') from None
+        selected = {'': False, 'stable': False, '1': False, 'preview': True, '2': True}.get(channel)
+        if selected in available:
+            break
+        print('Choose an available channel; Preview requires an explicit choice.', file=sys.stderr)
+    choices = [item for item in choices if item[1] == selected]
     print('Compatible releases (newest first):')
     options = {}
     for index, (_, preview, assets) in enumerate(choices, 1):
         options[str(index)] = assets
         channel = 'preview' if preview else 'stable'
-        print(f'  {index}. {assets[0]} ({channel})' + (' [default]' if index == 1 else ''))
+        print(f'  {index}. {assets[0]} ({channel})' + (' [Latest]' if index == 1 else ''))
     while True:
         try:
-            answer = input('Select a release number [Enter = 1]: ').strip() or '1'
+            answer = input('Select a number or Latest [Enter = Latest]: ').strip().lower()
+            if answer in ('', 'latest'):
+                answer = '1'
         except EOFError:
             raise ValueError('No release choice received. Rerun in a terminal or use --version TAG.') from None
         if answer in options:

@@ -8,7 +8,7 @@ Am einfachsten installierst du alles auf demselben Rechner. Ein dauerhaft laufen
 
 ### Download ohne Git-Checkout (auch per SSH)
 
-Der Release-Starter braucht Python 3.10+ und Node.js 20+, aber keinen Git-Checkout und kein `npm install`. Außerhalb von Windows braucht der Starter Bash und `curl`. Im Terminal zeigt er die **stabilen Veröffentlichungen**, die alle für den gewählten Modus benötigten Dateien enthalten. Wähle eine Nummer oder drücke Enter für die neueste passende Version. Ohne interaktives Terminal wird diese Version ohne Rückfrage gewählt. Der Starter prüft die heruntergeladenen Assets gegen GitHubs SHA-256-Angaben und bezieht das Setup-ZIP nie aus dem Quellbranch.
+Der Release-Starter braucht Python 3.10+ und Node.js 20+, aber keinen Git-Checkout und kein `npm install`. Außerhalb von Windows braucht der Starter Bash und `curl`. Im Terminal zeigt er die **veröffentlichten stabilen Versionen und gekennzeichneten Betas**, die alle für den gewählten Modus benötigten Dateien enthalten. Wähle zuerst Stable (Standard) oder Preview, danach Latest (Enter) oder eine nummerierte Version dieses Kanals. Ist Stable leer, wähle Preview ausdrücklich. Ohne interaktives Terminal gilt standardmäßig nur der stabile Kanal. Der Starter prüft die heruntergeladenen Assets gegen GitHubs SHA-256-Angaben und bezieht das Setup-ZIP nie aus dem Quellbranch.
 
 Lade `install.sh` bzw. `install.ps1` aus dem offiziellen Projektarchiv für einen von dir geprüften Tag oder Commit herunter und prüfe das Skript vor dem Start. Führe heruntergeladenen Code nicht direkt aus einer Pipeline aus. Auf einem entfernten Linux-Host öffnest du als Codex-Benutzer ein Terminal, z. B. mit `ssh -t owner@companion` (Benutzer und Rechner ersetzen, kein `sudo`). Speichere `install.sh` auf diesem Host und starte dort den Trockenlauf:
 
@@ -24,7 +24,7 @@ Unter Windows im Ordner mit dem geprüften `install.ps1` in PowerShell:
 
 `--skip-flash` ist für einen Begleithost mit bereits vorbereitetem Display. Zum Einrichten entferne `--dry-run`. Auf dem USB-Rechner verwende stattdessen `--flash-only` und beachte die Voraussetzungen und Wiederherstellung in Schritt 2 und 3. Für einen Host ohne WLAN nutze zusätzlich `--skip-pairing` und folge Schritt 4.
 
-- `--preview` nimmt **auch Vorabversionen** in die Auswahl auf. Ohne diese Option wechselt der Starter nie automatisch zu einer Vorschau.
+- Im Menü sind Betas ohne Parameter wählbar. `--preview` wird nur für die automatische Auswahl ohne Terminal oder für einen expliziten Vorschau-Tag benötigt.
 - `--version TAG` überspringt die Auswahl und verwendet genau den angegebenen GitHub-Release-Tag. Ersetze `v1.2.3` unten durch den gewünschten Tag. Für einen Vorschau-Tag musst du zusätzlich `--preview` angeben. Fehlen beim angegebenen Release benötigte Dateien, bricht der Starter ab, statt eine andere Version zu wählen.
 
 ```bash
