@@ -5,6 +5,7 @@ import http from "node:http";
 import { isIP } from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
+import { choose } from "./terminal-choice.mjs";
 import { Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -144,7 +145,7 @@ export function newEvidence(data, { transport, device }, since) {
     && typeof at === "string" && Date.parse(at) > since && state === "synced";
 }
 
-export async function selectWifiDisplay(readStatus, prompt, report = (line) => process.stderr.write(`${line}\n`)) {
+export async function selectWifiDisplay(readStatus, select = choose, report = (line) => process.stderr.write(`${line}\n`)) {
   while (true) {
     report("Looking for displays that recently authenticated to this companion (no LAN scan)...");
     const data = await readStatus();
@@ -154,16 +155,16 @@ export async function selectWifiDisplay(readStatus, prompt, report = (line) => p
       .filter(({ at }) => Date.parse(at) <= now && Date.parse(at) > now - 120_000)
       .map(({ address }) => normalize(address)))];
     if (addresses.length) {
-      addresses.forEach((address, i) => report(`  ${i + 1}. Display at ${address}`));
       report("Match the IP to your display (for example in your router); an address is not a hardware ID.");
     } else report("No recently authenticated display found. Wake or power on the meter, then refresh; a new display must be paired first.");
-    const answer = (await prompt("Select a display number to verify, r to refresh, pair for secured setup, or Enter to cancel: ")).trim().toLowerCase();
-    if (answer === "r") continue;
-    if (answer === "pair") return { command: "pair" };
-    if (!answer) throw new PairError("Pairing cancelled.");
-    const selected = addresses.find((_, i) => answer === String(i + 1));
-    if (selected) return { command: "verify", device: selected };
-    report("Choose a displayed number, refresh, or use secured setup.");
+    const selected = await select("Welches Display möchtest du verbinden oder überprüfen?", [
+      [null, "Abbrechen"], ...addresses.map((address) => [address, `Display unter ${address} überprüfen`]),
+      ["refresh", "Erneut nach Displays suchen"], ["pair", "Neues Display sicher koppeln"],
+    ]);
+    if (selected === "refresh") continue;
+    if (selected === "pair") return { command: "pair" };
+    if (addresses.includes(selected)) return { command: "verify", device: selected };
+    throw new PairError("Pairing cancelled.");
   }
 }
 
@@ -253,12 +254,8 @@ async function readInput(options) {
 
 async function run(options) {
   if (options.guided) {
-    if (!process.stdin.isTTY) throw new PairError("Guided pairing needs an owner terminal. See --help for headless verification.");
-    const rl = createInterface({ input: process.stdin, output: process.stderr });
-    try {
-      Object.assign(options, await selectWifiDisplay(async () => (await readHost(options, "status")).data,
-        (question) => rl.question(question)));
-    } finally { rl.close(); }
+    if (!process.stdin.isTTY || !process.stderr.isTTY) throw new PairError("Guided pairing needs an owner terminal. See --help for headless verification.");
+    Object.assign(options, await selectWifiDisplay(async () => (await readHost(options, "status")).data));
   }
   const pair = options.command === "pair";
   if (pair && !options.stdin && !process.stdin.isTTY) {

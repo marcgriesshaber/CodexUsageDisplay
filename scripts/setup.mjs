@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import os from "node:os";
 import path from "node:path";
 import { resolveCodexCommand } from "../src/resolve-codex.mjs";
+import { ask, choose } from "./terminal-choice.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const script = (name) => path.join(root, "scripts", name);
@@ -26,18 +27,52 @@ const options = {
   port: { type: "string" },
 };
 
-function ask(question) {
-  const input = createInterface({ input: process.stdin, output: process.stdout });
-  let timer;
-  return new Promise((resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("Timed out waiting for terminal input.")), 15 * 60_000);
-    input.once("close", () => reject(new Error("Terminal input closed before an answer was received.")));
-    input.once("SIGINT", () => reject(new Error("Terminal input interrupted.")));
-    input.question(question, resolve);
-  }).finally(() => { clearTimeout(timer); input.close(); });
+const portKinds = new Map([["usb", "USB"], ["unidentified", "nicht eindeutig erkannt"],
+  ["bluetooth", "Bluetooth"], ["virtual", "virtuell"]]);
+
+async function usbAnswer(message, { prompt, select }) {
+  const { type, step, question, choices, refresh, detect, manual } = message;
+  const cancel = ["", "Abbrechen"];
+  if (type !== "prompt" || typeof question !== "string") throw new Error("Invalid USB prompt; no answer sent.");
+  if (step === "manual-port") {
+    const port = (await prompt(question)).trim();
+    if (/[\r\n]/.test(port)) throw new Error("Expected a single-line COM port.");
+    return port;
+  }
+  let title, options;
+  if (step === "install") {
+    const packageName = question.match(/\besptool==[\d.]+\b/)?.[0];
+    if (!packageName) throw new Error("USB tool version missing; no answer sent.");
+    title = `${packageName} und Abhängigkeiten von PyPI in eine temporäre Python-Umgebung laden?`;
+    options = [cancel, ["INSTALL", "USB-Werkzeug herunterladen und temporär installieren"]];
+  } else if (step === "detect-port") {
+    title = "Display abziehen, bevor die Suche beginnt.";
+    options = [["Z", "Zurück zur Anschlussauswahl"], ["", "Display ist abgezogen – Suche starten"]];
+  } else if (step === "port-selection" && Array.isArray(choices)
+      && [refresh, detect, manual].every((value) => typeof value === "boolean")) {
+    title = "USB-Anschluss für das Display auswählen";
+    options = [cancel];
+    if (refresh) options.push(["R", "Anschlüsse erneut suchen"]);
+    if (detect) options.push(["D", "Display durch Umstecken finden"]);
+    if (manual) options.push(["M", "Bestätigten COM-Anschluss eingeben"]);
+    for (const { answer, device, description, kind, selectable, new: added } of choices) {
+      if (typeof device !== "string" || typeof description !== "string" || !portKinds.has(kind)
+          || typeof selectable !== "boolean" || typeof added !== "boolean"
+          || (selectable ? typeof answer !== "string" || !/^[1-9][0-9]*$/.test(answer) : answer !== null)) {
+        throw new Error("Invalid USB port choice; no answer sent.");
+      }
+      const label = `${device} (${description}; ${portKinds.get(kind)})${added ? " – neu nach Einstecken" : ""}`;
+      if (selectable) options.push([answer, label]);
+      else process.stderr.write(`  Nicht auswählbar: ${label.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")}\n`);
+    }
+  } else throw new Error("Unknown USB prompt; no answer sent.");
+  if (new Set(options.map(([value]) => value)).size !== options.length) throw new Error("Duplicate USB option; no answer sent.");
+  const answer = (await select(title, options)) ?? options[0][0];
+  if (!options.some(([value]) => value === answer)) throw new Error("Invalid USB selection; no answer sent.");
+  return answer;
 }
 
-async function flashUsb(exe, args, { env, prompt }) {
+async function flashUsb(exe, args, { env, select, prompt }) {
   // Only Node reads the console; the flasher uses stdin/stdout solely for questions and answers.
   const child = spawn(exe, args, { cwd: root, env, windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
   let spawnError, result;
@@ -46,9 +81,8 @@ async function flashUsb(exe, args, { env, prompt }) {
   const closed = new Promise((resolve) => child.once("close", (status) => resolve({ status })));
   const questions = createInterface({ input: child.stdout, crlfDelay: Infinity });
   try {
-    for await (const question of questions) {
-      const answer = (await prompt(question)).trim();
-      if (/[\r\n]/.test(answer)) throw new Error("Expected a single-line USB answer.");
+    for await (const line of questions) {
+      const answer = await usbAnswer(JSON.parse(line), { select, prompt });
       await new Promise((resolve, reject) => child.stdin.write(`${answer}\n`, (error) => error ? reject(error) : resolve()));
     }
   } finally {
@@ -106,9 +140,9 @@ export function hasFreshOwnerUsage(result, now = Date.now()) {
   });
 }
 
-export async function setup(argv, { execute = run, prompt = ask, log = console.log, local = getLocal,
+export async function setup(argv, { execute = run, prompt = ask, select = choose, log = console.log, local = getLocal,
   flash = flashUsb,
-  resolveCodex = resolveCodexCommand, tty = process.stdin.isTTY && process.stdout.isTTY,
+  resolveCodex = resolveCodexCommand, tty = process.stdin.isTTY && process.stderr.isTTY,
   pause = delay, platform = process.platform, uid = process.getuid?.() } = {}) {
   let opts;
   try { ({ values: opts } = parseArgs({ args: argv, options })); }
@@ -128,7 +162,7 @@ export async function setup(argv, { execute = run, prompt = ask, log = console.l
   if (!["win32", "darwin", "linux"].includes(platform)) throw new Error("Supported platforms: Windows, macOS and Linux.");
   if (!dry && !tty) throw new Error("Run setup in an interactive terminal. Use --dry-run for non-interactive validation.");
   if (!dry && !only && platform !== "win32" && uid === 0) throw new Error("Run as the signed-in Codex owner, not root or sudo.");
-  const confirm = async (question, word) => (await prompt(`${question} Type ${word} to continue: `)).trim() === word;
+  const confirm = async (question, label) => await select(question, [[false, "Abbrechen"], [true, label]]) === true;
   const requireOk = (result, message) => {
     if (result.status !== 0) throw new Error(message);
   };
@@ -140,9 +174,12 @@ export async function setup(argv, { execute = run, prompt = ask, log = console.l
   if (dry) log("Dry run: no USB access, service changes, sign-in, or pairing.");
 
   if (!dry && !skip && !only && opts.port === undefined) {
-    const choice = (await prompt("Press Enter to look for a Wi-Fi display without flashing, type USB to install firmware, or CANCEL: ")).trim();
-    if (choice !== "USB" && choice !== "") return 1;
-    skip = choice === "";
+    const choice = await select("Wie möchtest du das Display einrichten?", [
+      ["wifi", "Mit vorhandenem WLAN-Display fortfahren (ohne Flash)"],
+      ["usb", "Firmware per USB installieren"], [null, "Abbrechen"],
+    ]);
+    if (choice === null) return 1;
+    skip = choice === "wifi";
   }
 
   if (!skip) {
@@ -173,9 +210,11 @@ export async function setup(argv, { execute = run, prompt = ask, log = console.l
       requireOk(execute(exe, args, { env }), "ZIP validation failed. Nothing was flashed.");
       if (!dry) {
         log("Check the exact board model and revision, save the manufacturer's matching recovery image, and disconnect other boards. Flash overwrites the bootloader, partition table and application. Keep the chosen device connected until verification finishes.");
-        if (!await confirm("Only proceed for an unprotected board with a replaceable baseline or factory image.", "FLASH")) return 1;
-        requireOk(await flash(exe, [...args, "--flash", "--stdio-prompts", ...(opts.port === undefined ? [] : [`--port=${opts.port}`])], { env, prompt }), "USB flash did not complete. See the diagnostic above; do not assume the firmware is installed.");
-        if (!await confirm("Confirm the physical display boots after flashing.", "BOOTED")) return 1;
+        if (!await confirm("Nur für ein ungeschütztes Board mit passendem Wiederherstellungsimage fortfahren.", "Firmware auf dem Board überschreiben")) return 1;
+        requireOk(await flash(exe, [...args, "--flash", "--stdio-prompts", "--structured-prompts",
+          ...(opts.port === undefined ? [] : [`--port=${opts.port}`])], { env, select, prompt }),
+        "USB flash did not complete. See the diagnostic above; do not assume the firmware is installed.");
+        if (!await confirm("Ist das Display nach dem Flashen gestartet?", "Ja, das Display ist gestartet")) return 1;
       }
     }
     if (only) {
@@ -192,12 +231,12 @@ export async function setup(argv, { execute = run, prompt = ask, log = console.l
     return 0;
   }
   log("The host can serve the display only on a trusted LAN. Use the same non-guest network; do not forward port 8787 to the internet. This does not change your firewall.");
-  if (!await confirm("Allow the companion to listen on all IPv4 interfaces (TCP 8787) for local display access?", "LAN")) return 1;
+  if (!await confirm("Begleitdienst installieren und lokalen Zugriff auf allen IPv4-Schnittstellen erlauben (TCP 8787)?", "Begleitdienst mit LAN-Zugriff installieren")) return 1;
 
   let codex;
   try { codex = await resolveCodex({ env }); } catch (error) {
     if (platform !== "win32" || env.CODEX_EXECUTABLE) throw error;
-    if (!await confirm("Prepare the locally installed, OpenAI-signed Windows Codex runtime?", "PREPARE")) return 1;
+    if (!await confirm("Lokal installierte, von OpenAI signierte Windows-Codex-Laufzeit vorbereiten?", "Laufzeit vorbereiten")) return 1;
     requireOk(ps("prepare-windows.ps1"), "Could not prepare the signed Windows Codex runtime. See the diagnostic above.");
     codex = await resolveCodex({ env });
   }
@@ -208,9 +247,11 @@ export async function setup(argv, { execute = run, prompt = ask, log = console.l
     const status = execute(codex, ["login", "status"], { capture: true, env });
     if (status.status !== 0 || !/\bLogged in using ChatGPT\b/i.test(`${status.stdout}\n${status.stderr}`)) {
       log("Sign in as the owner, not with an API key or an agent account. Setup never accepts tokens or copies auth files.");
-      const choice = (await prompt("Type LOGIN for browser sign-in, DEVICE for headless sign-in, or press Enter to cancel: ")).trim();
-      if (!["LOGIN", "DEVICE"].includes(choice)) return 1;
-      requireOk(execute(codex, ["login", ...(choice === "DEVICE" ? ["--device-auth"] : [])], { env }),
+      const choice = await select("Wie möchtest du dich bei Codex anmelden?", [
+        [null, "Abbrechen"], ["browser", "Im Browser anmelden"], ["device", "Mit Gerätecode anmelden"],
+      ]);
+      if (choice === null) return 1;
+      requireOk(execute(codex, ["login", ...(choice === "device" ? ["--device-auth"] : [])], { env }),
         "Codex sign-in did not complete. Sign in as the service user and resume with --skip-flash.");
     }
   }

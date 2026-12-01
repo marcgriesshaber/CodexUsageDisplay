@@ -60,6 +60,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Launchers(unittest.TestCase):
+    def test_bootstrap_pins(self):
+        digest = hashlib.sha256((ROOT / 'scripts/release-install.py').read_bytes()).hexdigest()
+        for launcher in ('install.ps1', 'install.sh'):
+            self.assertRegex((ROOT / launcher).read_text(), rf"(?m)^\s*\$?expected\s*=\s*'{digest}'$")
+
     def assert_windows_prompt(self, command, env, exchange=(('terminal: True', 'answer'),), code=23):
         if sys.platform != 'win32':
             self.fail('Need a native Windows console')
@@ -99,9 +104,16 @@ class Launchers(unittest.TestCase):
                             time.sleep(0.05)
                         if answer is not None:
                             # INPUT_RECORD / KEY_EVENT_RECORD, submitted only when the prompt is visible.
-                            events = b''.join(struct.pack('<HHIHHHHI', 1, 0, 1, 1, ord(ch.upper()), 0, ord(ch), 0)
-                                              for ch in answer + '\r')
-                            size = len(answer) + 1
+                            special = {'Up': (0x26, 0x48, 0, 0x100), 'Down': (0x28, 0x50, 0, 0x100),
+                                       'Enter': (0x0d, 0x1c, 13, 0), 'Esc': (0x1b, 1, 27, 0)}
+                            records = answer if isinstance(answer, tuple) else (*answer, 'Enter')
+                            events = []
+                            for key in records:
+                                vk, scan, char, flags = special[key] if key in special else (ord(key.upper()), 0, ord(key), 0)
+                                events.extend(struct.pack('<HHIHHHHI', 1, 0, pressed, 1, vk, scan, char, flags)
+                                              for pressed in (1, 0))
+                            size = len(events)
+                            events = b''.join(events)
                             self.assertTrue(console.WriteConsoleInputW(keys, c.create_string_buffer(events), size,
                                                                        c.byref(count)), c.get_last_error())
                             self.assertEqual(count.value, size)
@@ -122,12 +134,13 @@ class Launchers(unittest.TestCase):
         os.close(slave)
         try:
             output = b""
+            offset = 0
             if exchange is None:
                 exchange = ((b'release: ' + release, None), (b'terminal: True', 'answer'), (b'stdin: answer', None))
             for expected, answer in exchange:
                 if isinstance(expected, str):
-                    expected = expected.encode('ascii')
-                while expected not in output:
+                    expected = expected.encode('utf-8')
+                while output.find(expected, offset) == -1:
                     self.assertTrue(select.select([tty], [], [], 20)[0], output)
                     try:
                         chunk = os.read(tty, 4096)
@@ -135,6 +148,7 @@ class Launchers(unittest.TestCase):
                         chunk = b''
                     self.assertTrue(chunk, f'Missing {expected!r} (exit={process.poll()}): {output!r}')
                     output += chunk
+                offset = output.index(expected, offset) + len(expected)
                 if answer is not None:
                     os.write(tty, b'\x04' if answer == '\x04' else answer.encode('ascii') + b'\n')
             self.assertEqual(process.wait(timeout=20), code, output)
@@ -216,9 +230,32 @@ class Launchers(unittest.TestCase):
                 if os.name == 'nt':
                     self.assert_windows_prompt(pipeline, env)
                     print('Native console: exact irm | iex preserved TTY, live answer, and exit 23', flush=True)
+                    # Preserve the real release picker, substituting only GitHub metadata and the action after selection.
+                    bootstrap = (ROOT / 'scripts/release-install.py').read_text(encoding='utf-8')
+                    bootstrap = bootstrap[:bootstrap.rindex("if __name__ == '__main__':")] + '''
+from types import SimpleNamespace
+assert sys.stdin.isatty() and sys.stdout.isatty()
+tags = ['v1.0.0', 'v1.1.0-beta.2', 'v1.1.0-beta.1']
+releases = [dict(tag_name=tag, prerelease='-' in tag, published_at='2026-11-30T12:00:00Z', draft=False,
+                 assets=[dict(name=RUNTIME, state='uploaded', size=1, digest='sha256:' + '0' * 64)]) for tag in tags]
+api_json = lambda _: (releases, False)
+github_json = lambda _: ([], False)
+args = SimpleNamespace(version=None, preview=False, skip_flash=True)
+tag, *_ = select_release(args, True)
+assert tag == 'v1.1.0-beta.1', tag
+raise SystemExit(23)
+'''
+                    bootstrap = bootstrap.encode('utf-8')
+                    server.responses = {MAIN: bootstrap, '/install.ps1': source.replace(RAW, local)
+                                        .replace('RELEASE_BOOTSTRAP_HASH', hashlib.sha256(bootstrap).hexdigest()).encode('ascii')}
+                    self.assert_windows_prompt(pipeline, env, exchange=(
+                        ('> 1/3 Stable', ('Down',)), ('> 2/3 Preview', ('Enter',)),
+                        ('> 1/3 v1.1.0-beta.2', ('Down',)), ('> 2/3 v1.1.0-beta.1', ('Enter',)),
+                    ))
+                    server.responses = {MAIN: BOOTSTRAP}
                 else:
                     self.assert_prompt(pipeline, env, release=b'interactive')
-                self.assertEqual(server.requests, ['/install.ps1', MAIN])
+                self.assertEqual(server.requests, ['/install.ps1', MAIN] * (2 if os.name == 'nt' else 1))
                 self.assertEqual(list(temp.iterdir()), [])
 
                 server.requests, server.responses = [], {MAIN: b'stall', FALLBACK: BOOTSTRAP}
@@ -252,7 +289,8 @@ class Launchers(unittest.TestCase):
             root = Path(folder)
             (root / 'scripts').mkdir()
             (root / 'src').mkdir()
-            shutil.copyfile(ROOT / 'scripts/setup.mjs', root / 'scripts/setup.mjs')
+            for name in ('setup.mjs', 'terminal-choice.mjs'):
+                shutil.copyfile(ROOT / 'scripts' / name, root / 'scripts' / name)
             shutil.copyfile(ROOT / 'src/resolve-codex.mjs', root / 'src/resolve-codex.mjs')
             flasher = (ROOT / 'scripts/install-display.py').read_text(encoding='utf-8')
             entry = "if __name__ == '__main__':\n    main()"
@@ -267,8 +305,13 @@ def provision(cmd, **kwargs):
         print('Fixture provision: esptool==4.12.0', flush=True)
         time.sleep(0.15)
 
+port_scans = 0
+
 def ports(cmd, **kwargs):
-    return b'[["COM5", "USB Serial/JTAG"], ["COM9", "USB UART"]]'
+    global port_scans
+    port_scans += 1
+    return json.dumps([['COM5', 'USB JTAG', 'USB', 1, 1],
+                       ['COM9', 'USB UART' + (' nach Aktualisierung' if port_scans > 1 else ''), 'USB', 1, 1]]).encode()
 
 def write_with_progress(cmd, cwd):
     assert cmd[cmd.index('--port') + 1] == 'COM9', cmd
@@ -291,19 +334,25 @@ subprocess.check_output = ports
             command = [node, str(runtime / 'scripts/setup.mjs'), '--flash-only', '--bundle', str(archive), '--sha256', digest]
             env = dict(os.environ, PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ['PATH'])
             terminal = self.assert_windows_prompt if os.name == 'nt' else self.assert_prompt
-            board = ('Type FLASH to continue:', 'FLASH')
-            install = ('Type INSTALL to continue:', 'INSTALL')
-            port = 'Port number (Enter to cancel):'
+            def choose(*keys, number):
+                return keys if os.name == 'nt' else number
+
+            confirm = choose('Down', 'Enter', number='2')
+            default = choose('Enter', number='')
+            board = ('Firmware auf dem Board überschreiben', confirm)
+            install = ('USB-Werkzeug herunterladen', confirm)
+            port = 'USB UART; USB'
             cases = [
-                ('decline', (board, (install[0], ''), ('USB tool installation declined', None)), 1),
-                ('invalid', (board, (install[0], 'yes'), ('invalid USB tool installation', None)), 1),
-                ('cancel port', (board, install, (port, ''), ('port selection cancelled', None)), 1),
-                ('select port', (board, install, ('Fixture provision:', None), ('2. COM9 (USB UART)', None),
-                                 (port, '2'), ('Fixture flash boundary: COM9', None),
-                                 ('Type BOOTED to continue:', 'BOOTED')), 0),
+                ('default board cancellation', ((board[0], default),), 1),
+                ('decline', (board, (install[0], default), ('USB tool installation declined', None)), 1),
+                ('cancel port', (board, install, (port, choose('Esc', number='')), ('port selection cancelled', None)), 1),
+                ('retry and select port', (board, install, ('Fixture provision:', None), (port, confirm),
+                    ('USB UART nach Aktualisierung', choose(*(('Down',) * 4), 'Enter', number='4')),
+                    ('Fixture flash boundary: COM9', None), ('Ja, das Display ist gestartet', confirm)), 0),
             ]
             if os.name == 'posix':
-                cases.append(('EOF', (board, (install[0], '\x04'), ('input closed before USB tool installation', None),
+                cases.append(('EOF', (board, (install[0], None), ('Nummer eingeben', '\x04'),
+                                      ('input closed before USB tool installation', None),
                                       ('Terminal input closed before an answer', None)), 1))
             for name, exchange, code in cases:
                 with self.subTest(case=name):
@@ -311,8 +360,8 @@ subprocess.check_output = ports
                     provisioned.unlink(missing_ok=True)
                     write.unlink(missing_ok=True)
                     terminal(command, env, exchange=exchange, code=code)
-                    self.assertEqual(provisioned.exists(), name in ('cancel port', 'select port'))
-                    self.assertEqual(write.exists(), name == 'select port')
+                    self.assertEqual(provisioned.exists(), name in ('cancel port', 'retry and select port'))
+                    self.assertEqual(write.exists(), name == 'retry and select port')
                     print(f'{sys.platform} console USB flow: {name} passed (no hardware)', flush=True)
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("curl"), "Unix Bash and curl required")

@@ -89,16 +89,16 @@ test("guided discovery refreshes, filters and requires explicit selection or sec
     { address: "192.168.1.10", at: "2000-01-01T00:00:00Z" }, { address: "not an IP", at: now },
     { address: "192.168.1.11", at: "2999-01-01T00:00:00Z" },
   ] } };
-  const answers = ["r", "9", "2"], output = [];
+  const answers = ["refresh", "192.168.1.9"], output = [], choices = [];
   let probes = 0;
   const options = await selectWifiDisplay(async () => ++probes === 1 ? {} : state,
-    async () => answers.shift(), (line) => output.push(line));
+    async (_, options) => { choices.push(options.map(([value]) => value)); return answers.shift(); },
+    (line) => output.push(line));
   assert.deepEqual(options, { command: "verify", device: "192.168.1.9" });
-  assert.deepEqual([...new Set(output.filter((line) => line.includes("Display at")))],
-    ["  1. Display at 192.168.1.8", "  2. Display at 192.168.1.9"]);
+  assert.deepEqual(choices, [[null, "refresh", "pair"], [null, "192.168.1.8", "192.168.1.9", "refresh", "pair"]]);
   assert.match(output.join("\n"), /No recently authenticated display found/);
   assert.deepEqual(await selectWifiDisplay(async () => ({}), async () => "pair", () => {}), { command: "pair" });
-  await assert.rejects(selectWifiDisplay(async () => state, async () => "", () => {}), /cancelled/);
+  await assert.rejects(selectWifiDisplay(async () => state, async () => null, () => {}), /cancelled/);
   assert.equal(newEvidence(state, { transport: "wifi", device: options.device }, Date.parse(now)), false);
   assert.equal(newEvidence(state, { transport: "wifi", device: options.device }, Date.parse(now) - 1), true);
 });

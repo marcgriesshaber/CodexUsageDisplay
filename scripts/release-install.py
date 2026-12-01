@@ -31,6 +31,7 @@ RELEASE_TAG = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}')
 SEMVER = re.compile(r'v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
                     r'(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?')
 WINDOWS_DEVICE = re.compile(r'(?i)(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])')
+WINDOWS = os.name == 'nt'
 
 
 class ReleaseRedirects(HTTPRedirectHandler):
@@ -153,6 +154,27 @@ def select_draft(args, token):
     return release_assets(matches[0], args, draft=True)
 
 
+def windows_choice(question, options):
+    from msvcrt import getwch  # type: ignore[attr-defined]  # Windows-only stdlib API.
+
+    print(question, flush=True)
+    for _, label in options:
+        print(f'  {label}')
+    print('Pfeiltasten: Auswahl | Enter: OK | Esc: Abbrechen')
+    index = width = 0
+    while True:
+        mark = f'> {index + 1}/{len(options)} {options[index][1]}'[:max(1, shutil.get_terminal_size().columns - 1)]
+        print('\r' + mark.ljust(width), end='', flush=True)
+        width = max(width, len(mark))
+        key = getwch()
+        if key in ('\x00', '\xe0'):
+            key = getwch()
+            index = max(0, min(len(options) - 1, index + {'H': -1, 'P': 1}.get(key, 0)))
+        elif key in ('\r', '\x1b'):
+            print()
+            return options[index][0] if key == '\r' else None
+
+
 def select_release(args, interactive):
     required = RUNTIME if args.skip_flash else f'{RUNTIME} and a matching USB baseline or preview ZIP'
     if args.version is not None:
@@ -208,6 +230,22 @@ def select_release(args, interactive):
     if not choices:
         raise ValueError(f'No compatible published release at {REPO}. Check GitHub Releases for one with {required} '
                          'with valid SHA-256 metadata.')
+    if WINDOWS:
+        channels: list[tuple[bool | None, str]] = (
+            [(False, 'Stable')] if False in newest_installable else [(None, 'Abbrechen')])
+        if True in newest_installable:
+            channels.append((True, 'Preview'))
+        if False in newest_installable:
+            channels.append((None, 'Abbrechen'))
+        selected = windows_choice('Kanal auswählen', channels)
+        if selected is not None:
+            versions = [(assets, assets[0]) for _, preview, assets in choices if preview == selected]
+            assets, label = versions[0]
+            versions[0] = assets, f'{label} (neueste installierbare Version)'
+            version = windows_choice('Version auswählen', [*versions, (None, 'Abbrechen')])
+            if version is not None:
+                return version
+        raise ValueError('Versionsauswahl abgebrochen.')
     while True:
         try:
             channel = input('Select channel (Stable / Preview): ').strip().lower()

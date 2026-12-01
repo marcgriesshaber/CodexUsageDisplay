@@ -18,7 +18,10 @@ function harness({ answers = [], usage = fresh, platform = "linux", pairStatus =
   const options = {
     platform, uid: 1000, tty: true, local: async () => usage(), pause: async () => {},
     resolveCodex: async () => "/owner/codex", log: (line) => output.push(line),
-    prompt: async (question) => { questions.push(question); return answers.shift() ?? ""; },
+    select: async (question, choices) => {
+      questions.push([question, choices]);
+      return answers.length ? answers.shift() : choices[0][0];
+    },
     execute: (exe, args, opts) => {
       const file = args.find((x) => /\.(mjs|py|ps1)$/.test(x));
       const name = file ? path.basename(file) : exe;
@@ -60,7 +63,7 @@ test("dry ZIP run validates without asking, writing or invoking the service on t
 });
 
 test("ZIP/board and LAN gates precede writes; flash-only reports the separate host command", async () => {
-  for (const [answers, code, willFlash] of [[[], 1, false], [["FLASH", "BOOTED"], 0, true]]) {
+  for (const [answers, code, willFlash] of [[[], 1, false], [[true, true], 0, true]]) {
     const { calls, options, output } = harness({ answers });
     assert.equal(await setup(["--flash-only", "--bundle", "bundle.zip", "--sha256", digest], options), code);
     assert.equal(calls.some((call) => call.includes("--flash")), willFlash);
@@ -74,18 +77,18 @@ test("ZIP/board and LAN gates precede writes; flash-only reports the separate ho
 });
 
 test("interactive installer defaults to Wi-Fi discovery without even probing USB", async () => {
-  const { calls, questions, options } = harness({ answers: ["", "LAN"] });
+  const { calls, questions, options } = harness({ answers: ["wifi", true] });
   assert.equal(await setup(["--bundle", "bundle.zip", "--sha256", digest], options), 0);
-  assert.match(questions[0], /look for a Wi-Fi display without flashing/);
+  assert.deepEqual(questions[0][1][0], ["wifi", "Mit vorhandenem WLAN-Display fortfahren (ohne Flash)"]);
   assert.deepEqual(calls, [["host-service.mjs", "install"], ["host-service.mjs", "status"], ["pair-display.mjs"]]);
 
-  const usb = harness({ answers: ["USB", "FLASH", "BOOTED", "LAN"] });
+  const usb = harness({ answers: ["usb", true, true, true] });
   assert.equal(await setup(["--bundle", "bundle.zip", "--sha256", digest], usb.options), 0);
   assert.ok(usb.calls.some(([name, ...args]) => name === "install-display.py" && args.includes("--flash")));
 });
 
 test("Windows uses the resolved Python for validation and USB; a failed flash never proceeds to boot or LAN", async () => {
-  const { calls, questions, options } = harness({ platform: "win32", answers: ["FLASH"],
+  const { calls, questions, options } = harness({ platform: "win32", answers: [true],
     onExec: (name, args, opts, exe) => {
       if (name === "py") {
         assert.equal(args[0], "-3");
@@ -100,9 +103,9 @@ test("Windows uses the resolved Python for validation and USB; a failed flash ne
   await assert.rejects(() => setup(["--bundle", "bundle.zip", "--sha256", digest, "--port", "COM5"], options),
     /USB flash did not complete/);
   assert.deepEqual(calls.map(([name]) => name), ["py", "install-display.py", "install-display.py"]);
-  assert.deepEqual(calls.at(-1).slice(-3), ["--flash", "--stdio-prompts", "--port=COM5"]);
+  assert.deepEqual(calls.at(-1).slice(-4), ["--flash", "--stdio-prompts", "--structured-prompts", "--port=COM5"]);
   assert.equal(questions.length, 1);
-  assert.match(questions[0], /FLASH/);
+  assert.deepEqual(questions[0][1][0], [false, "Abbrechen"]);
 });
 
 test("owner login is private, and the service runs before pairing without flashing again", async (t) => {
@@ -114,7 +117,7 @@ test("owner login is private, and the service runs before pairing without flashi
     if (original === undefined) delete env[key]; else env[key] = original;
   } });
   let started = false;
-  const { calls, output, options } = harness({ answers: ["LAN", "DEVICE"], loggedIn: false,
+  const { calls, output, options } = harness({ answers: [true, "device"], loggedIn: false,
     usage: () => started ? fresh() : null, onExec: (name, args, opts) => {
       assert.equal(opts.env.HOME, "/synthetic-owner");
       assert.equal("OPENAI_API_KEY" in opts.env, false);
@@ -129,7 +132,7 @@ test("owner login is private, and the service runs before pairing without flashi
 });
 
 test("Windows uses the owner task wrapper and reports pairing timeout, not success", async () => {
-  const { calls, output, options } = harness({ platform: "win32", answers: ["LAN"], pairStatus: 2 });
+  const { calls, output, options } = harness({ platform: "win32", answers: [true], pairStatus: 2 });
   assert.equal(await setup(["--skip-flash"], options), 2);
   const [install, status] = calls.filter(([file]) => file === "install-autostart.ps1");
   assert.ok(install.includes("-OwnerAuthOnly"));
@@ -141,10 +144,10 @@ test("Windows uses the owner task wrapper and reports pairing timeout, not succe
 });
 
 test("missing daemon quota or explicit pairing deferral are incomplete", async () => {
-  const missing = harness({ usage: () => null, answers: ["LAN"] });
+  const missing = harness({ usage: () => null, answers: [true] });
   assert.equal(await setup(["--skip-flash"], missing.options), 2);
   assert.match(missing.output.join("\n"), /fresh owner-account quota is not verified/);
-  const deferred = harness({ answers: ["LAN"] });
+  const deferred = harness({ answers: [true] });
   assert.equal(await setup(["--skip-flash", "--skip-pairing"], deferred.options), 2);
   assert.ok(!deferred.calls.some(([name]) => name === "pair-display.mjs"));
 });

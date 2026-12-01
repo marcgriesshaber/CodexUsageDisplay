@@ -72,6 +72,7 @@ class ReleaseInstallTest(unittest.TestCase):
                 headers['Link'] = f'<{installer.API}?per_page=100&page={page}>; rel="{relation}"'
                 pages.append(addinfourl(io.BytesIO(json.dumps(group).encode()), headers, installer.API))
             with (patch.object(installer, 'urlopen', side_effect=pages) as api,
+                  patch.object(installer, 'WINDOWS', False),
                   patch('builtins.input', side_effect=answers) as prompt,
                   contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err):
                 tag, _, firmware = installer.select_release(args, interactive=True)
@@ -88,6 +89,20 @@ class ReleaseInstallTest(unittest.TestCase):
                              else ['  1. v0.2.0 (stable) [Latest installable]', '  2. v0.1.0 (stable)'])
             self.assertEqual(prompt.call_count, len(answers))
             self.assertEqual(bool(err.getvalue()), len(answers) > 2)
+
+    def test_windows_only_preview_requires_explicit_selection(self):
+        args = SimpleNamespace(preview=False, version=None, skip_flash=False)
+        for keys, expected in (['\r'], None), (['\xe0', 'P', '\r', '\r'], TAG), (['\x1b'], None):
+            with (patch.object(installer, 'api_json', return_value=([compatible(TAG)], False)),
+                  patch.object(installer, 'github_json', return_value=([], False)),
+                  patch.object(installer, 'WINDOWS', True),
+                  patch.dict(sys.modules, msvcrt=SimpleNamespace(getwch=iter(keys).__next__)),
+                  contextlib.redirect_stdout(io.StringIO())):
+                if expected:
+                    self.assertEqual(installer.select_release(args, interactive=True)[0], expected)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'abgebrochen'):
+                        installer.select_release(args, interactive=True)
 
     def test_noninteractive_default_and_preview_opt_in(self):
         stable = compatible('v0.2.0', prerelease=False)
@@ -304,6 +319,7 @@ class ReleaseInstallTest(unittest.TestCase):
               patch.object(installer, 'urlopen', side_effect=open_asset),
               patch.object(installer.shutil, 'which', side_effect=lambda path: path),
               patch.object(installer.subprocess, 'run', side_effect=wizard),
+              patch.object(installer, 'WINDOWS', False),
               patch.object(sys.stdin, 'isatty', return_value=True), contextlib.redirect_stdout(io.StringIO()) as output,
               patch.object(output, 'isatty', return_value=pinned or persistent), patch('builtins.input', side_effect=['preview', '']) as prompt,
               patch.dict(os.environ, {'NODE_OPTIONS': 'untrusted'})):
@@ -328,10 +344,11 @@ class ReleaseInstallTest(unittest.TestCase):
             build, firmware = Path(folder) / 'build', Path(folder) / FIRMWARE
             build_fixture(build, 'baseline')
             subprocess.run([sys.executable, ROOT / 'scripts/package-display.py', build, firmware], check=True)
-            runtime = zip_bytes(*[(path.relative_to(ROOT).as_posix(), path.read_bytes())
-                                  for pattern in ('scripts/setup.mjs', 'scripts/install-display.py', 'src/*.mjs')
-                                  for path in ROOT.glob(pattern)])
-            assets = {installer.RUNTIME: runtime, FIRMWARE: firmware.read_bytes()}
+            runtime = Path(folder) / 'runtime'
+            subprocess.run([sys.executable, ROOT / 'scripts/package-setup.py', runtime], check=True)
+            assets = {installer.RUNTIME: (runtime / installer.RUNTIME).read_bytes(), FIRMWARE: firmware.read_bytes()}
+            self.assertEqual(hashlib.sha256(assets[installer.RUNTIME]).hexdigest(),
+                             (runtime / f'{installer.RUNTIME}.sha256').read_text().split()[0])
             metadata = release(assets=[asset(name, data) for name, data in assets.items()])
             with (patch.object(installer, 'api_json', return_value=([metadata], False)),
                   patch.object(installer, 'urlopen', side_effect=lambda url, **_: io.BytesIO(assets[url.rsplit('/', 1)[1]])),
