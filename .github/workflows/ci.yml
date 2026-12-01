@@ -36,15 +36,26 @@ jobs:
   esp32s3-baseline:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      CCACHE_PROFILE: baseline
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - &firmware-ccache
+        name: Cache ESP-IDF compiler objects
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/idf-ccache
+          # Exact inputs only; no build directory or fallback across firmware/profile changes.
+          key: idf-ccache-${{ runner.arch }}-${{ env.CCACHE_PROFILE }}-${{ hashFiles('firmware/**', '.github/workflows/ci.yml', '.gitattributes') }}
       - name: Build locked ESP32-S3 baseline
         run: |
           docker run --rm -v "$PWD:/src" -w /src/firmware \
+            -v "$RUNNER_TEMP/idf-ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_CONFIGPATH=/dev/null \
             espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
-            bash -ec 'idf.py set-target esp32s3; idf.py build; idf.py size'
+            bash -ec 'ccache -z; idf.py set-target esp32s3; idf.py build; idf.py size; ccache -s'
           git diff --exit-code -- firmware/dependencies.lock
       - name: Validate OTA layout, signatures and slot selection
         run: |
@@ -86,6 +97,8 @@ jobs:
   esp32s3-ota-development:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      CCACHE_PROFILE: ${{ matrix.mode }}
     strategy:
       matrix:
         mode: [ota, protected]
@@ -93,6 +106,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - *firmware-ccache
       - name: Build OTA firmware and validate the USB package
         env:
           BUILD_MODE: ${{ matrix.mode }}
@@ -110,8 +124,9 @@ jobs:
             printf 'CONFIG_METER_OTA_ENABLED=y\n' >> firmware/ota-ci.cfg
           fi
           docker run --rm -e BUILD_PROFILE="$profile" -v "$PWD:/src" -w /src/firmware \
+            -v "$RUNNER_TEMP/idf-ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_CONFIGPATH=/dev/null \
             espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
-            bash -ec 'idf.py -DIDF_TARGET=esp32s3 -DMETER_INCLUDE_LOCAL_CONFIG=OFF "-DMETER_SDKCONFIG_PROFILE=$BUILD_PROFILE" -DMETER_OTA_PUBLIC_KEY=/src/firmware/ota-ci-public.pem -DPROJECT_VER=1.0.0 build'
+            bash -ec 'ccache -z; idf.py -DIDF_TARGET=esp32s3 -DMETER_INCLUDE_LOCAL_CONFIG=OFF "-DMETER_SDKCONFIG_PROFILE=$BUILD_PROFILE" -DMETER_OTA_PUBLIC_KEY=/src/firmware/ota-ci-public.pem -DPROJECT_VER=1.0.0 build; ccache -s'
           grep -Fxq CONFIG_METER_OTA_ENABLED=y firmware/sdkconfig
           git diff --exit-code -- firmware/dependencies.lock
           python3 scripts/package-display.py --layout "$BUILD_MODE" firmware/build "$RUNNER_TEMP/ota-usb.zip"
