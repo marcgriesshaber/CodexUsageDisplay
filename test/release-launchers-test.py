@@ -133,7 +133,7 @@ class Launchers(unittest.TestCase):
                         chunk = os.read(tty, 4096)
                     except OSError:
                         chunk = b''
-                    self.assertTrue(chunk, f'Missing {expected!r}: {output!r}')
+                    self.assertTrue(chunk, f'Missing {expected!r} (exit={process.poll()}): {output!r}')
                     output += chunk
                 if answer is not None:
                     os.write(tty, b'\x04' if answer == '\x04' else answer.encode('ascii') + b'\n')
@@ -283,7 +283,12 @@ subprocess.check_output = ports
             build_fixture(build, 'baseline')
             subprocess.run([sys.executable, ROOT / 'scripts/package-display.py', build, archive], check=True, timeout=20)
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-            command = [node, str(root / 'scripts/setup.mjs'), '--flash-only', '--bundle', str(archive), '--sha256', digest]
+            runtime = root
+            if os.name == 'posix':
+                # macOS temp paths can go through /var -> /private/var.
+                runtime = root / 'alias'
+                runtime.symlink_to(root, target_is_directory=True)
+            command = [node, str(runtime / 'scripts/setup.mjs'), '--flash-only', '--bundle', str(archive), '--sha256', digest]
             env = dict(os.environ, PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ['PATH'])
             terminal = self.assert_windows_prompt if os.name == 'nt' else self.assert_prompt
             board = ('Type FLASH to continue:', 'FLASH')
