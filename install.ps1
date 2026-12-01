@@ -71,6 +71,7 @@ $handler.AllowAutoRedirect = $false
 $client = [Net.Http.HttpClient]::new($handler)
 $client.Timeout = [TimeSpan]::FromSeconds(30)
 $client.MaxResponseContentBufferSize = 1MB
+$sha256 = [Security.Cryptography.SHA256]::Create()
 $bootstrap = $null
 try {
     $bootstrap = [IO.Path]::GetTempFileName()
@@ -81,12 +82,13 @@ try {
         try {
             $download = $client.GetByteArrayAsync("$raw/$ref/scripts/release-install.py")
             if (-not $download.Wait(30000)) { throw 'Download timed out (30 seconds).' }
-            [IO.File]::WriteAllBytes($bootstrap, $download.Result)
+            $bytes = $download.Result
         } catch {
             Write-Warning "Bootstrap download failed (${ref}): $($_.Exception.GetBaseException().Message)"
             continue
         }
-        if ((Get-FileHash -LiteralPath $bootstrap -Algorithm SHA256).Hash -eq $expected) {
+        if ([BitConverter]::ToString($sha256.ComputeHash($bytes)).Replace('-', '') -eq $expected) {
+            [IO.File]::WriteAllBytes($bootstrap, $bytes)
             $verified = $true
             break
         }
@@ -99,6 +101,7 @@ try {
     & $python -I -u $bootstrap @args
     exit $LASTEXITCODE
 } finally {
+    $sha256.Dispose()
     $client.Dispose()
     if ($bootstrap) { Remove-Item -LiteralPath $bootstrap -Force }
 }

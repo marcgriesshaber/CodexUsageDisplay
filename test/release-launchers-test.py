@@ -137,6 +137,9 @@ class Launchers(unittest.TestCase):
             temp.mkdir()
             launcher = Path(parent) / name
             env = dict(os.environ, TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp), NO_PROXY="127.0.0.1")
+            if os.name == 'nt':
+                # Do not let the CI step's PowerShell 7 module path shadow inbox 5.1 modules.
+                env.pop('PSModulePath', None)
             original = (ROOT / name).read_text()
             source, count = re.subn(r"(?m)^([ \t]*\$?expected[ \t]*=[ \t]*)'(?:RELEASE_BOOTSTRAP_HASH|[0-9a-f]{64})'$",
                                     r"\1'RELEASE_BOOTSTRAP_HASH'", original)
