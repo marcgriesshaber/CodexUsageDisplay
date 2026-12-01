@@ -155,6 +155,7 @@ class ReleaseInstallTest(unittest.TestCase):
     def test_eof_cancels_without_installing_default(self):
         with (patch.object(installer, 'api_json', return_value=([compatible(TAG)], False)),
               patch.object(installer, 'github_json', return_value=([], False)),
+              patch.object(installer, 'WINDOWS', False),
               patch('builtins.input', side_effect=EOFError), contextlib.redirect_stdout(io.StringIO())):
             args = SimpleNamespace(preview=True, version=None, skip_flash=False)
             with self.assertRaisesRegex(ValueError, 'No release choice received.*--version'):

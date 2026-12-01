@@ -306,10 +306,13 @@ def provision(cmd, **kwargs):
         time.sleep(0.15)
 
 port_scans = 0
+replug = os.environ.get('FIXTURE_REPLUG') == '1'
 
 def ports(cmd, **kwargs):
     global port_scans
     port_scans += 1
+    if replug:
+        return b'[]' if port_scans < 3 else b'[["COM9", "Replug fixture", "USB", 1, 1]]'
     return json.dumps([['COM5', 'USB JTAG', 'USB', 1, 1],
                        ['COM9', 'USB UART' + (' nach Aktualisierung' if port_scans > 1 else ''), 'USB', 1, 1]]).encode()
 
@@ -320,6 +323,7 @@ def write_with_progress(cmd, cwd):
 
 subprocess.run = provision
 subprocess.check_output = ports
+windows_usb_devices = set
 ''' + entry)
             (root / 'scripts/install-display.py').write_text(flasher, encoding='utf-8')
             build, archive = root / 'build', root / 'baseline.zip'
@@ -350,6 +354,11 @@ subprocess.check_output = ports
                     ('USB UART nach Aktualisierung', choose(*(('Down',) * 4), 'Enter', number='4')),
                     ('Fixture flash boundary: COM9', None), ('Ja, das Display ist gestartet', confirm)), 0),
             ]
+            if os.name == 'nt':
+                cases.append(('replug from zero ports', (board, install,
+                    ('  Display durch Umstecken finden', ('Down', 'Down', 'Enter')),
+                    ('  Display ist abgezogen', ('Down', 'Enter')),
+                    ('Replug fixture; USB) – neu nach Einstecken', ('Esc',)), ('port selection cancelled', None)), 1))
             if os.name == 'posix':
                 cases.append(('EOF', (board, (install[0], None), ('Nummer eingeben', '\x04'),
                                       ('input closed before USB tool installation', None),
@@ -359,8 +368,9 @@ subprocess.check_output = ports
                     provisioned, write = (root / 'scripts' / record for record in ('provisioned', 'write-boundary'))
                     provisioned.unlink(missing_ok=True)
                     write.unlink(missing_ok=True)
-                    terminal(command, env, exchange=exchange, code=code)
-                    self.assertEqual(provisioned.exists(), name in ('cancel port', 'retry and select port'))
+                    terminal(command, dict(env, FIXTURE_REPLUG=str(int(name == 'replug from zero ports'))),
+                             exchange=exchange, code=code)
+                    self.assertEqual(provisioned.exists(), name not in ('default board cancellation', 'decline', 'EOF'))
                     self.assertEqual(write.exists(), name == 'retry and select port')
                     print(f'{sys.platform} console USB flow: {name} passed (no hardware)', flush=True)
 
