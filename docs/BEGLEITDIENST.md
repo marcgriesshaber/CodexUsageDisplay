@@ -74,7 +74,7 @@ Unter Linux/macOS muss die offizielle `codex`-CLI für den Dienstbenutzer instal
 node scripts/setup.mjs
 ```
 
-Schließe das Board erst zum Flashen an. Prüfe das Modell auf der Platine und wähle bewusst den richtigen USB-Port. Bei mehreren identischen Geräten: alle bis auf das gewünschte abziehen. Ein Balken zeigt den Fortschritt beim Schreiben; ziehe das Kabel erst nach der abschließenden Erfolgsmeldung ab. Ist das Gerät schon mit kompatibler Begleitfirmware eingerichtet, nicht erneut flashen.
+Im normalen interaktiven Assistenten wählt **Enter** die WLAN-Suche ohne USB-Flash. Nur wenn du Firmware installieren willst, wähle `USB` und bestätige den separaten Flash-Schritt. Schließe das Board erst zum Flashen an. Prüfe das Modell auf der Platine und wähle bewusst den richtigen USB-Port. Bei mehreren identischen Geräten: alle bis auf das gewünschte abziehen. Ein Balken zeigt den Fortschritt beim Schreiben; ziehe das Kabel erst nach der abschließenden Erfolgsmeldung ab. Ist das Gerät schon mit kompatibler Begleitfirmware eingerichtet, nicht erneut flashen. Beim Release-Starter vermeidet `--skip-flash` zusätzlich Download und Prüfung des USB-Pakets.
 
 ## 4. Anmeldung, Dienst und WLAN koppeln
 
@@ -82,7 +82,9 @@ Auf einem Server ohne Browser wähle `DEVICE` und bestätige die Anmeldung auf d
 
 **Laptop zum Flashen, separater Server als Dienst:** Auf dem Laptop `node scripts/setup.mjs --flash-only`, auf dem Server `node scripts/setup.mjs --skip-flash`. Hat der Server kein WLAN, auf ihm zusätzlich `--skip-pairing` angeben und die [Kopplung vom WLAN-Laptop per SSH](PAIR-DISPLAY.md) durchführen. Danach darf der Laptop aus sein. Nach einem Abbruch ebenfalls `--skip-flash` nutzen, sofern das Display bereits erfolgreich geflasht wurde.
 
-Zur Kopplung verbindet sich der WLAN-Rechner kurz mit dem passwortgeschützten `Codex-Meter-…`-Netz, dessen Namen und Schlüssel das Display zeigt. Danach zurück ins Heimnetz wechseln. Der Assistent unterscheidet gespeicherte Einstellungen von einem tatsächlich authentifizierten Abruf. Exitcode `2` bedeutet **noch nicht bestätigt**; nicht erneut flashen.
+**Eingerichtetes WLAN-Display auswählen:** Nach dem Start des Begleitdienstes zeigt der Assistent die IP-Adressen der Geräte, die sich in den letzten zwei Minuten an **diesem Host** authentifiziert haben. Vergleiche die Adresse z. B. mit der Geräteliste deines Routers und wähle bewusst die passende Nummer, auch wenn nur ein Gerät angezeigt wird. Der Assistent wartet danach auf einen neuen authentifizierten Abruf genau von dieser Adresse. Eine IP-Adresse ist keine Seriennummer. Ist die Liste leer, Display einschalten oder aufwecken und mit `r` aktualisieren.
+
+**Neues Display koppeln:** Noch nicht gekoppelte Geräte, Geräte eines anderen Hosts und die Standalone-Firmware erscheinen nicht in der Liste. Die Begleitfirmware kündigt das Display nicht im Heimnetz an; es gibt keinen Netzwerkscan. Wähle `pair`, um die geschützte Einrichtung zu öffnen. Verbinde den WLAN-Rechner kurz mit dem passwortgeschützten `Codex-Meter-…`-Netz, dessen Namen und Schlüssel das gewünschte Display zeigt. Danach zurück ins Heimnetz wechseln. Der Assistent unterscheidet gespeicherte Einstellungen von einem tatsächlich authentifizierten Abruf. Exitcode `2` bedeutet **noch nicht bestätigt**; nicht erneut flashen.
 
 Die Codex-Anmeldung gehört zum Benutzerkonto **auf dem Host**. Gib keine OpenAI-Zugangsdaten am Display, im WLAN-Portal oder im Chat ein. Richte nur den lokalen Netzwerkzugriff ein; Kontoanmeldung und Kopplung des Displays sind zwei verschiedene Schritte. Folge beim Einrichten den Anweisungen für die **Begleitfirmware**, nicht denen für die separate Standalone-Firmware. Die lokale Kopplung darf einen manuellen Schritt am Display bzw. Telefon erfordern. Host-ID und Pairing-Schlüssel sind kein OpenAI-Gerätecode. Behandle den Pairing-Schlüssel wie ein Passwort.
 

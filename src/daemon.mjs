@@ -108,6 +108,7 @@ let shuttingDown = false;
 let mdnsAdvertiser = null;
 let bleSupervisor = null;
 const nonceRegistry = createNonceRegistry();
+const authenticatedWifiPeers = new Map();
 
 const wifiTransportState = {
   enabled: transport.wifi,
@@ -368,6 +369,9 @@ const server = http.createServer(async (request, response) => {
     if (!isLoopback && wifiTransportState.enabled) {
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
       wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;
+      authenticatedWifiPeers.delete(remoteAddress);
+      authenticatedWifiPeers.set(remoteAddress, wifiTransportState.lastAuthenticatedAt);
+      if (authenticatedWifiPeers.size > 16) authenticatedWifiPeers.delete(authenticatedWifiPeers.keys().next().value);
     }
     // A discovered account list remains useful even when every account is
     // awaiting authentication or has no renderable quota yet. New firmware can
@@ -428,9 +432,11 @@ const server = http.createServer(async (request, response) => {
   }
 
   if (url.pathname === "/api/transports") {
+    const diagnostics = transportDiagnostics();
+    diagnostics.wifi.authenticatedPeers = [...authenticatedWifiPeers].reverse().map(([address, at]) => ({ address, at }));
     sendJson(response, 200, {
       v: 1,
-      ...transportDiagnostics(),
+      ...diagnostics,
     });
     return;
   }

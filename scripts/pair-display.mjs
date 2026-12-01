@@ -124,16 +124,47 @@ function checkIdentity(identity) {
   return { hostId, pairingToken };
 }
 
+const normalize = (address) => address.toLowerCase().replace(/^::ffff:/, "");
+function wifiPeers(data) {
+  if (data?.v !== 1 || data.wifi?.enabled !== true) return [];
+  const { authenticatedPeers, lastAuthenticatedRemoteAddress, lastAuthenticatedAt } = data.wifi;
+  const peers = Array.isArray(authenticatedPeers) ? authenticatedPeers.slice(0, 16)
+    : [{ address: lastAuthenticatedRemoteAddress, at: lastAuthenticatedAt }];
+  return peers.filter((peer) => typeof peer?.address === "string" && isIP(peer.address)
+    && !isLoopbackAddress(peer.address) && typeof peer.at === "string");
+}
+
 export function newEvidence(data, { transport, device }, since) {
-  if (data?.v !== 1 || data[transport]?.enabled !== true) return false;
-  const t = data[transport];
-  const peer = transport === "wifi" ? t.lastAuthenticatedRemoteAddress : t.device;
-  const at = transport === "wifi" ? t.lastAuthenticatedAt : t.lastAckAt;
-  const normalize = (address) => address.toLowerCase().replace(/^::ffff:/, "");
+  if (transport === "wifi") return wifiPeers(data).some(({ address, at }) =>
+    (!device || normalize(address) === normalize(device)) && Date.parse(at) > since);
+  if (data?.v !== 1 || data.ble?.enabled !== true) return false;
+  const { device: peer, lastAckAt: at, state } = data.ble;
   return typeof peer === "string" && peer.length > 0 && peer !== "unknown"
     && (!device || normalize(peer) === normalize(device))
-    && typeof at === "string" && Date.parse(at) > since
-    && (transport === "wifi" ? isIP(peer) > 0 && !isLoopbackAddress(peer) : t.state === "synced");
+    && typeof at === "string" && Date.parse(at) > since && state === "synced";
+}
+
+export async function selectWifiDisplay(readStatus, prompt, report = (line) => process.stderr.write(`${line}\n`)) {
+  while (true) {
+    report("Looking for displays that recently authenticated to this companion (no LAN scan)...");
+    const data = await readStatus();
+    const now = Date.now();
+    // shortcut: the protocol identifies peers by source IP, not a serial number; add device IDs if firmware supports them.
+    const addresses = [...new Set(wifiPeers(data)
+      .filter(({ at }) => Date.parse(at) <= now && Date.parse(at) > now - 120_000)
+      .map(({ address }) => normalize(address)))];
+    if (addresses.length) {
+      addresses.forEach((address, i) => report(`  ${i + 1}. Display at ${address}`));
+      report("Match the IP to your display (for example in your router); an address is not a hardware ID.");
+    } else report("No recently authenticated display found. Wake or power on the meter, then refresh; a new display must be paired first.");
+    const answer = (await prompt("Select a display number to verify, r to refresh, pair for secured setup, or Enter to cancel: ")).trim().toLowerCase();
+    if (answer === "r") continue;
+    if (answer === "pair") return { command: "pair" };
+    if (!answer) throw new PairError("Pairing cancelled.");
+    const selected = addresses.find((_, i) => answer === String(i + 1));
+    if (selected) return { command: "verify", device: selected };
+    report("Choose a displayed number, refresh, or use secured setup.");
+  }
 }
 
 function prepareForm(options, identity, input) {
@@ -225,9 +256,9 @@ async function run(options) {
     if (!process.stdin.isTTY) throw new PairError("Guided pairing needs an owner terminal. See --help for headless verification.");
     const rl = createInterface({ input: process.stdin, output: process.stderr });
     try {
-      options.command = (await rl.question("Turn off all other paired meters. Type pair for a new display, or verify if it is already configured: ")).trim();
+      Object.assign(options, await selectWifiDisplay(async () => (await readHost(options, "status")).data,
+        (question) => rl.question(question)));
     } finally { rl.close(); }
-    if (!["pair", "verify"].includes(options.command)) throw new PairError("Pairing cancelled.");
   }
   const pair = options.command === "pair";
   if (pair && !options.stdin && !process.stdin.isTTY) {
@@ -258,6 +289,8 @@ async function run(options) {
     process.stderr.write("Display saved settings and is restarting. Rejoin your normal network now to verify.\n");
   } else if (!options.device) {
     process.stderr.write("Keep other displays paired to this host powered off; waiting for fresh traffic.\n");
+  } else if (options.guided) {
+    process.stderr.write(`Waiting for a new authenticated request from ${options.device}...\n`);
   }
   if (options.transport === "wifi" && !Object.hasOwn(data.wifi, "lastAuthenticatedAt")) {
     process.stderr.write("This daemon does not report authenticated Wi-Fi display requests. Update the companion or check the display manually.\n");

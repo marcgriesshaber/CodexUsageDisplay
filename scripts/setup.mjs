@@ -85,7 +85,8 @@ export async function setup(argv, { execute = run, prompt = ask, log = console.l
   let opts;
   try { ({ values: opts } = parseArgs({ args: argv, options })); }
   catch { throw new Error("Invalid arguments. See --help. Never pass credentials on the command line."); }
-  const dry = opts["dry-run"], skip = opts["skip-flash"], only = opts["flash-only"];
+  const dry = opts["dry-run"], only = opts["flash-only"];
+  let skip = opts["skip-flash"];
   if (opts.help) {
     log("Usage: node scripts/setup.mjs [--dry-run] [--skip-flash | --flash-only] [--skip-pairing] [--bundle ZIP --sha256 TRUSTED_HASH] [--port USB_PORT]");
     log("Use --flash-only on the USB computer and --skip-flash on the companion host or to resume without rewriting the display.");
@@ -109,6 +110,12 @@ export async function setup(argv, { execute = run, prompt = ask, log = console.l
     ? ps("install-autostart.ps1", [...(action === "status" ? ["-Status"] : []), "-OwnerAuthOnly", "-NodePath", node, ...flags], quiet)
     : execute(node, [script("host-service.mjs"), action, ...flags], { env, quiet });
   if (dry) log("Dry run: no USB access, service changes, sign-in, or pairing.");
+
+  if (!dry && !skip && !only && opts.port === undefined) {
+    const choice = (await prompt("Press Enter to look for a Wi-Fi display without flashing, type USB to install firmware, or CANCEL: ")).trim();
+    if (choice !== "USB" && choice !== "") return 1;
+    skip = choice === "";
+  }
 
   if (!skip) {
     log("1. USB baseline — Waveshare ESP32-S3-Touch-AMOLED-2.16 only.");
