@@ -8,7 +8,7 @@ Am einfachsten installierst du alles auf demselben Rechner. Ein dauerhaft laufen
 
 ### Download ohne Git-Checkout (auch per SSH)
 
-Der Release-Starter braucht Python 3.10+ und Node.js 20+, aber keinen Git-Checkout und kein `npm install`. Außerhalb von Windows braucht der Starter Bash und `curl`. Im Terminal zeigt er die **veröffentlichten stabilen Versionen und gekennzeichneten Betas**, die alle für den gewählten Modus benötigten Dateien enthalten. Wähle zuerst Stable (Standard) oder Preview, danach Latest (Enter) oder eine nummerierte Version dieses Kanals. Ist Stable leer, wähle Preview ausdrücklich. Ohne interaktives Terminal gilt standardmäßig nur der stabile Kanal. Der Starter prüft die heruntergeladenen Assets gegen GitHubs SHA-256-Angaben und bezieht das Setup-ZIP nie aus dem Quellbranch.
+Der Release-Starter braucht Python 3.10+ und Node.js 20+, aber keinen Git-Checkout und kein `npm install`. Außerhalb von Windows braucht der Starter Bash und `curl`. Im Kanalmenü steht die **neueste öffentlich installierbare Version** neben Stable (Standard) und Preview. Der neueste Versions-Tag nach SemVer wird separat angezeigt: Ist er noch nicht veröffentlicht oder fehlen für den gewählten Modus benötigte Dateien, ist er nicht auswählbar. Im Versionsmenü wählst du per Nummer oder mit Enter die neueste installierbare Version des gewählten Kanals. Ist Stable leer, wähle Preview ausdrücklich. Ohne interaktives Terminal gilt standardmäßig nur der stabile Kanal. Für öffentliche Downloads ist keine GitHub-Anmeldung nötig. Der Starter prüft die heruntergeladenen Assets gegen GitHubs SHA-256-Angaben und bezieht das Setup-ZIP nie aus dem Quellbranch.
 
 Lade `install.sh` bzw. `install.ps1` aus dem offiziellen Projektarchiv für einen von dir geprüften Tag oder Commit herunter und prüfe das Skript vor dem Start. Führe heruntergeladenen Code nicht direkt aus einer Pipeline aus. Auf einem entfernten Linux-Host öffnest du als Codex-Benutzer ein Terminal, z. B. mit `ssh -t owner@companion` (Benutzer und Rechner ersetzen, kein `sudo`). Speichere `install.sh` auf diesem Host und starte dort den Trockenlauf:
 
@@ -35,7 +35,9 @@ bash ./install.sh --version v1.2.3 --dry-run --skip-flash
 .\install.ps1 --version v1.2.3 --dry-run --skip-flash
 ```
 
-`--version` und `--preview` gehören zum Starter, nicht zu `scripts/setup.mjs`. Auch mit `--version` können spätere Schritte des Einrichtungsassistenten eine Eingabe im Terminal benötigen.
+`--version`, `--preview` und `--draft` gehören zum Starter, nicht zu `scripts/setup.mjs`. Auch mit `--version` können spätere Schritte des Einrichtungsassistenten eine Eingabe im Terminal benötigen.
+
+**Entwurf testen (nur mit GitHub-Berechtigung):** Ist `gh` auf dem Rechner für `github.com` mit Zugriff auf den Entwurf angemeldet, kannst du z. B. `bash ./install.sh --draft --version v0.1.0-beta.4 --dry-run --flash-only` ausführen. In PowerShell: `.\install.ps1 --draft --version v0.1.0-beta.4 --dry-run --flash-only`. Der Starter verlangt den exakten Entwurfs-Tag und verifiziert beide ZIPs gegen GitHubs SHA-256-Angaben. Ohne Zugriff oder bei fehlenden Dateien bricht er ab. Das veröffentlicht nichts, flasht im Trockenlauf kein Gerät und ersetzt nicht den USB-Test vor einer Freigabe.
 
 **Manuell ohne Starter:** Lade unter [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) `CodexMeter-Setup.zip` und `CodexMeter-Setup.zip.sha256` aus derselben stabilen Veröffentlichung, nicht „Source code (zip)“. Prüfe im Download-Ordner mit `shasum -a 256 -c CodexMeter-Setup.zip.sha256` oder vergleiche unter Windows `(Get-FileHash .\CodexMeter-Setup.zip -Algorithm SHA256).Hash` mit dem Hash aus der `.sha256`-Datei. Die Prüfsumme erkennt beschädigte Downloads, ersetzt aber keine unabhängige Vertrauensquelle. Entpacke erst bei Übereinstimmung in einen festen Ordner und fahre dort mit Schritt 2 fort. Das Setup-ZIP selbst enthält **keine Firmware**.
 

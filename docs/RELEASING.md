@@ -44,6 +44,8 @@ Wenn der Release-Starter auch USB-Flash anbieten soll, benötigt dasselbe Releas
 3. Mit **Create a GitHub draft** erneut starten. Der Workflow prüft vor dem Upload, dass Tag und `main` weiterhin auf den gebauten Commit zeigen. Er legt unter **Releases** einen **unveröffentlichten Entwurf** mit USB-ZIP, Prüfsumme und automatisch erzeugten Release Notes an. Vorschauen werden nicht als neuestes stabiles Release markiert.
 4. Vor **Publish release** die Änderungen, Einschränkungen, Board-Kompatibilität, Installations- und Recovery-Anleitung, Lizenzhinweise und Prüfsummen prüfen. Erst nach separater Freigabe und USB-Test auf dem Zielgerät manuell veröffentlichen. Eine Vorschau bleibt die hostabhängige Testfirmware, kein produktiver Codex- oder OTA-Release.
 
+Vor der Freigabe kann ein berechtigter Maintainer den Entwurf per `--draft --version TAG --dry-run --flash-only` mit dem [Release-Starter](BEGLEITDIENST.md#download-ohne-git-checkout-auch-per-ssh) laden und prüfen. Der öffentliche Installer zeigt den Tag an, bietet den Entwurf aber nicht zur Installation an.
+
 ## Erstes stabiles Release und OTA (noch nicht verfügbar)
 
 Die Preview-Pipeline akzeptiert absichtlich keine stabilen Tags. Der getrennte

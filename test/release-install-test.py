@@ -52,7 +52,7 @@ def zip_bytes(*entries):
 
 class ReleaseInstallTest(unittest.TestCase):
     def test_interactive_menu_filters_and_sorts_across_pages(self):
-        older = compatible('v0.1.0', prerelease=False, published_at='2026-11-27T12:00:00Z')
+        older = compatible('v0.1.0', prerelease=False, published_at='2026-11-30T12:00:00Z')
         latest = compatible('v0.2.0', prerelease=False)
         preview = compatible(TAG, published_at='2026-11-29T12:00:00Z')
         draft = compatible('hidden-draft', prerelease=False, draft=True)
@@ -65,7 +65,9 @@ class ReleaseInstallTest(unittest.TestCase):
         for answers, expected in ((['preview', 'latest'], TAG), (['', ''], 'v0.2.0'), (['stable', '99', '2'], 'v0.1.0')):
             pages = []
             for group, page, relation in (([older, preview, draft, unpublished, incomplete, invalid], 2, 'next'),
-                                          ([latest], 1, 'prev')):
+                                          ([latest], 1, 'prev'),
+                                          ([{'name': 'v0.1.0-beta.9'}, {'name': 'not-a-version'}], 2, 'next'),
+                                          ([{'name': 'v0.1.0-beta.10'}, {'name': 'v0.2.0'}], 1, 'prev')):
                 headers = Message()
                 headers['Link'] = f'<{installer.API}?per_page=100&page={page}>; rel="{relation}"'
                 pages.append(addinfourl(io.BytesIO(json.dumps(group).encode()), headers, installer.API))
@@ -76,9 +78,14 @@ class ReleaseInstallTest(unittest.TestCase):
             self.assertEqual(tag, expected)
             self.assertEqual(firmware[0], f'CodexUsageDisplay-{expected}-USB-baseline.zip')
             self.assertEqual([call.args[0].full_url for call in api.call_args_list],
-                             [f'{installer.API}?per_page=100&page={page}' for page in (1, 2)])
+                             [f'{endpoint}?per_page=100&page={page}'
+                              for endpoint in (installer.API, f'{installer.REPO_API}/tags') for page in (1, 2)])
+            self.assertIn(f'Preview (latest installable: {TAG})', out.getvalue())
+            self.assertIn('Latest tag: v0.1.0-beta.10 (not publicly installable in this mode)', out.getvalue())
+            self.assertIn('Stable (latest installable: v0.2.0) [default]', out.getvalue())
             listed = out.getvalue().split('Compatible releases (newest first):\n')[1].splitlines()
-            self.assertEqual(listed, [f'  1. {TAG} (preview) [Latest]'] if expected == TAG else ['  1. v0.2.0 (stable) [Latest]', '  2. v0.1.0 (stable)'])
+            self.assertEqual(listed, [f'  1. {TAG} (preview) [Latest installable]'] if expected == TAG
+                             else ['  1. v0.2.0 (stable) [Latest installable]', '  2. v0.1.0 (stable)'])
             self.assertEqual(prompt.call_count, len(answers))
             self.assertEqual(bool(err.getvalue()), len(answers) > 2)
 
@@ -132,10 +139,56 @@ class ReleaseInstallTest(unittest.TestCase):
 
     def test_eof_cancels_without_installing_default(self):
         with (patch.object(installer, 'api_json', return_value=([compatible(TAG)], False)),
+              patch.object(installer, 'github_json', return_value=([], False)),
               patch('builtins.input', side_effect=EOFError), contextlib.redirect_stdout(io.StringIO())):
             args = SimpleNamespace(preview=True, version=None, skip_flash=False)
             with self.assertRaisesRegex(ValueError, 'No release choice received.*--version'):
                 installer.select_release(args, interactive=True)
+
+    def test_tags_are_shown_even_when_nothing_can_be_installed(self):
+        with (patch.object(installer, 'api_json', return_value=([], False)),
+              patch.object(installer, 'github_json', return_value=([{'name': TAG}], False)),
+              patch('builtins.input') as prompt, contextlib.redirect_stdout(io.StringIO()) as out):
+            args = SimpleNamespace(preview=False, version=None, skip_flash=False)
+            with self.assertRaisesRegex(ValueError, 'No compatible published release'):
+                installer.select_release(args, interactive=True)
+            self.assertIn(f'Latest tag: {TAG} (not publicly installable in this mode)', out.getvalue())
+            prompt.assert_not_called()
+
+    def test_draft_requires_exact_tag_and_verified_metadata(self):
+        args = SimpleNamespace(version=TAG, skip_flash=True)
+        token = 'example_token'
+        setup = dict(asset(installer.RUNTIME, b'good'), id=123)
+        draft = release(assets=[setup], draft=True, published_at=None)
+        with patch.object(installer, 'github_json', side_effect=[([compatible('v1.0.0')], True), ([draft], False)]) as metadata:
+            tag, runtime, _ = installer.select_draft(args, token)
+            self.assertEqual(tag, TAG)
+            self.assertEqual([call.args for call in metadata.call_args_list],
+                             [(f'{installer.API}?per_page=100&page={page}', token) for page in (1, 2)])
+        for result, message in (([], 'No unique release'), ([draft, draft], 'No unique release'),
+                                ([dict(draft, draft=False)], 'not a draft'),
+                                ([dict(draft, assets=[dict(setup, id=None)])], 'valid asset ID'),
+                                ([dict(draft, assets=[dict(setup, digest=None)])], 'valid SHA-256')):
+            with patch.object(installer, 'github_json', return_value=(result, False)), self.assertRaisesRegex(ValueError, message):
+                installer.select_draft(args, token)
+        with (patch.object(installer, 'gh_token') as auth, contextlib.redirect_stderr(io.StringIO()),
+              self.assertRaises(SystemExit) as error):
+            installer.main(['--draft', '--dry-run'])
+        self.assertEqual(error.exception.code, 2)
+        auth.assert_not_called()
+
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(installer, 'urlopen', return_value=io.BytesIO(b'evil')) as fetch,
+              self.assertRaisesRegex(ValueError, 'SHA-256')):
+            installer.download(TAG, runtime, Path(folder), token)
+        request = fetch.call_args.args[0]
+        self.assertEqual(request.full_url, f'{installer.API}/assets/123')
+        self.assertEqual(request.get_header('Authorization'), f'Bearer {token}')
+        redirects = installer.ReleaseRedirects()
+        cdn = 'https://release-assets.githubusercontent.com/example'
+        self.assertFalse(redirects.redirect_request(request, None, 302, '', Message(), cdn).has_header('Authorization'))
+        with self.assertRaisesRegex(ValueError, 'Unexpected GitHub release redirect'):
+            redirects.redirect_request(request, None, 302, '', Message(), 'https://example.org/')
 
     def test_no_protected_or_wrong_tag_fallback(self):
         assets = [asset(f'CodexUsageDisplay-{TAG}-USB-provisioning.zip', b'p'),
@@ -247,6 +300,7 @@ class ReleaseInstallTest(unittest.TestCase):
         with (tempfile.TemporaryDirectory() as owner,
               patch.object(installer, 'owner_directory', return_value=Path(owner)) as owner_directory,
               patch.object(installer, 'api_json', return_value=(metadata if pinned else [metadata], False)) as api,
+              patch.object(installer, 'github_json', return_value=([], False)),
               patch.object(installer, 'urlopen', side_effect=open_asset),
               patch.object(installer.shutil, 'which', side_effect=lambda path: path),
               patch.object(installer.subprocess, 'run', side_effect=wizard),
