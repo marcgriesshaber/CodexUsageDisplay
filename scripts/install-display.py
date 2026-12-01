@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 FILES = {
@@ -158,26 +159,153 @@ def flash_python(prompt):
         yield isolated
 
 
-def select_port(python, prompt):
+WINDOWS_COM = re.compile(r'COM[1-9][0-9]{0,3}', re.ASCII | re.IGNORECASE)
+PORT_LABELS = {'usb': 'USB', 'unidentified': 'Nicht eindeutig erkannt',
+               'bluetooth': 'Bluetooth', 'virtual': 'Virtuell'}
+
+
+def scan_ports(python, windows, timeout=5):
     output = subprocess.check_output([*python, '-c', 'import json; from serial.tools.list_ports import comports; '
-                                      'print(json.dumps(sorted((p.device, p.description) for p in comports() '
-                                      'if p.vid is not None and p.pid is not None)))'], stdin=subprocess.DEVNULL, timeout=15)
-    ports = json.loads(output)
-    if not ports:
-        raise ValueError('no USB serial ports found; check the USB data cable and boot mode, or specify --port')
-    print('Select the port of your Waveshare ESP32-S3-Touch-AMOLED-2.16. USB entries are not board identification.')
-    for number, (device, description) in enumerate(ports, start=1):
-        print(f'  {number}. {device} ({description})')
-    choice = read_answer(prompt, 'Port number (Enter to cancel): ', 'port selection')
-    if not choice:
-        raise ValueError('port selection cancelled; no device accessed')
-    for number, (device, _) in enumerate(ports, start=1):
-        if choice == str(number):
-            return device
-    raise ValueError('invalid port selection; no device accessed')
+                                      'print(json.dumps([(p.device, p.description, p.hwid, p.vid, p.pid) '
+                                      'for p in comports()]))'], stdin=subprocess.DEVNULL, timeout=timeout)
+    ports = {}
+    for device, description, hwid, vid, pid in json.loads(output):
+        description = ''.join(c if c.isprintable() else ' ' for c in description or '')[:160].strip()
+        kind = 'usb' if vid is not None and pid is not None else 'unidentified'
+        selectable = kind == 'usb'
+        if windows:
+            if not WINDOWS_COM.fullmatch(device):
+                continue
+            device = device.upper()
+            hwid = (hwid or '').upper()
+            name = description.upper()
+            if hwid.startswith('BTH') or 'BLUETOOTH' in name:
+                kind = 'bluetooth'
+            elif (hwid.startswith(('SWD\\', 'VMBUS\\', 'ROOT\\', 'COM0COM\\'))
+                  or re.search(r'\b(?:COM0COM|VSPE)\b', name)
+                  or (kind != 'usb' and not hwid.startswith(('USB', 'FTDIBUS')) and 'VIRTUAL' in name)):
+                kind = 'virtual'
+            selectable = kind == 'usb' or (kind == 'unidentified' and not hwid.startswith(('ACPI\\', 'PCI\\')))
+        entry = dict(device=device, description=description, kind=kind, selectable=selectable)
+        if device not in ports or not selectable:
+            ports[device] = entry
+    return ports
+
+
+def windows_usb_devices():
+    powershell = Path(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    try:
+        output = subprocess.check_output([
+            str(powershell), '-NoProfile', '-NonInteractive', '-Command',
+            r"$ErrorActionPreference='Stop'; $ids=@(Get-PnpDevice -PresentOnly | "
+            r"Where-Object { $_.InstanceId -like 'USB\*' } | ForEach-Object { $_.InstanceId }); "
+            r'ConvertTo-Json -InputObject $ids -Compress',
+        ], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+        return set(json.loads(output))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def detect_replug(scan):
+    print('Erfasse den Ausgangszustand. Display noch nicht anschliessen.', flush=True)
+    before = scan()
+    usb_before = windows_usb_devices()
+    print('Display jetzt direkt mit einem USB-Datenkabel verbinden. Suche bis zu 20 Sekunden; '
+          'bitte keine anderen USB-Geräte umstecken.', flush=True)
+    deadline = time.monotonic() + 20
+    ports = None
+    while (remaining := deadline - time.monotonic()) > 0:
+        ports = scan(min(5, remaining))
+        if before is not None and ports is not None:
+            added = {device for device in ports.keys() - before.keys() if ports[device]['selectable']}
+            if added:
+                print('Nach dem Einstecken neu sichtbar. Nur auswählen, wenn es das Display ist; '
+                      'die Erkennung bestätigt kein Board.', flush=True)
+                return ports, added
+        time.sleep(max(0, min(1, deadline - time.monotonic())))
+    usb_after = windows_usb_devices()
+    if usb_before is None or usb_after is None:
+        print('Windows-USB-Diagnose nicht verfügbar. Im Geräte-Manager Anschlüsse und Andere Geräte prüfen.')
+    elif usb_after - usb_before:
+        print('Windows meldet ein neues USB-Gerät, aber keinen neu auswählbaren seriellen Anschluss. '
+              'Im Geräte-Manager unter Andere Geräte bzw. USB-Controller den Gerätestatus und den Herstellertreiber prüfen.')
+    else:
+        print('Windows meldet kein neues USB-Gerät. Anderes USB-Datenkabel und anderen USB-Anschluss ohne Hub probieren.')
+    return ports or {}, set()
+
+
+def select_port(python, prompt, structured_prompt=None):
+    windows = os.name == 'nt'
+
+    def scan(timeout=5):
+        try:
+            return scan_ports(python, windows, timeout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            print('Serielle Anschlüsse konnten nicht gelesen werden; mit R erneut versuchen.', flush=True)
+            return None
+
+    ports, added = scan() or {}, set()
+    while True:
+        print('Nur das Waveshare ESP32-S3-Touch-AMOLED-2.16 auswählen. Die Liste bestätigt kein Board. '
+              'Zum Behalten der vorhandenen Firmware mit Enter abbrechen.')
+        choices = []
+        answers = {}
+        for device in sorted(ports, key=lambda port: (port not in added, int(port[3:]) if windows else port)):
+            if not windows and not ports[device]['selectable']:
+                continue
+            port = ports[device]
+            answer = str(len(answers) + 1) if port['selectable'] else None
+            if answer is not None:
+                answers[answer] = device
+            entry = {**port, 'answer': answer, 'new': device in added}
+            choices.append(entry)
+            if not structured_prompt:
+                label = '' if port['kind'] == 'usb' else f" — {PORT_LABELS[port['kind']]}"
+                print(f"  {answer or '-'}. {device} ({port['description']}){label}"
+                      + (' — neu nach Einstecken' if device in added else ''))
+        manual = windows and not answers
+        if not answers:
+            print('Keine auswählbaren USB-Anschlüsse. USB-Datenkabel direkt am Computer testen. '
+                  'Falls nötig: Display abziehen, BOOT halten, USB wieder verbinden, dann BOOT loslassen. '
+                  'Nur mit gesichertem passendem Hersteller-Wiederherstellungsimage flashen.')
+            if windows:
+                print('D = Display durch Umstecken finden, ohne seine COM-Nummer zu kennen.')
+        question = 'Port number (Enter to cancel): ' if answers and not structured_prompt else 'Enter = Abbrechen. '
+        question += 'R = Aktualisieren' + (', D = Display durch Umstecken finden' if windows else '')
+        question += (', M = bestätigten COM-Anschluss manuell eingeben' if manual else '') + ': '
+        choice = read_answer(
+            (lambda text: structured_prompt('port-selection', text, choices=choices, refresh=True,
+                                            manual=manual, detect=windows)) if structured_prompt else prompt,
+            question, 'port selection').upper()
+        if not choice:
+            raise ValueError('port selection cancelled; no device accessed')
+        if choice == 'R':
+            ports, added = scan() or {}, set()
+        elif choice == 'D' and windows:
+            answer = read_answer((lambda text: structured_prompt('detect-port', text)) if structured_prompt else prompt,
+                                 'Display abziehen, dann Enter drücken. Z = zurück: ', 'unplug confirmation')
+            if not answer:
+                ports, added = detect_replug(scan)
+        elif choice == 'M' and manual:
+            device = read_answer((lambda text: structured_prompt('manual-port', text)) if structured_prompt else prompt,
+                                 'Nur den im Geräte-Manager eindeutig am Display bestätigten COM-Anschluss eingeben '
+                                 '(z. B. COM5; Enter = abbrechen): ', 'manual port selection')
+            if not device:
+                raise ValueError('port selection cancelled; no device accessed')
+            if WINDOWS_COM.fullmatch(device):
+                device = device.upper()
+                if device not in ports or ports[device]['selectable']:
+                    return device
+            print('Ungültiger oder nicht auswählbarer COM-Anschluss; kein Gerät geöffnet.')
+        elif choice in answers:
+            return answers[choice]
+        else:
+            raise ValueError('invalid port selection; no device accessed')
 
 
 def validate_port(port):
+    if os.name == 'nt' and not WINDOWS_COM.fullmatch(port):
+        raise ValueError('invalid Windows port; use a COM device name such as COM5')
     if not port or port.startswith(('-', '@')) or any(char.isspace() for char in port) or '://' in port:
         raise ValueError('invalid port; use a device name such as COM5 or /dev/ttyACM0')
 
@@ -234,15 +362,16 @@ except (FatalError, OSError) as error:
 '''.replace('__ESPTOOL_VERSION__', repr(ESPTOOL_VERSION))
 
 
-def flash(layout, port, folder, prompt=None):
+def flash(layout, port, folder, prompt=None, structured_prompt=None):
     if port is not None:
         validate_port(port)
     if prompt is None:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             raise ValueError('use an interactive terminal to approve USB tool installation')
         prompt = input
-    with flash_python(prompt) as python:
-        port = select_port(python, prompt) if port is None else port
+    install_prompt = (lambda text: structured_prompt('install', text)) if structured_prompt else prompt
+    with flash_python(install_prompt) as python:
+        port = select_port(python, prompt, structured_prompt) if port is None else port
         cmd = flash_command(python, layout, port)
         print(f'Flashing on {port}. Keep USB connected through verification.', flush=True)
         write_with_progress(cmd, cwd=folder)
@@ -258,11 +387,14 @@ def main():
     parser.add_argument('--port', help='e.g. COM5 or /dev/ttyACM0; select interactively if omitted with --flash')
     parser.add_argument('--flash', action='store_true', help='write to the selected board after interactive consent; default validates only')
     parser.add_argument('--stdio-prompts', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--structured-prompts', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if sys.version_info < (3, 10):
         parser.error('Python 3.10 or newer is required')
     if args.stdio_prompts and (not args.archive or not args.flash or sys.stdin.isatty() or sys.stdout.isatty()):
         parser.error('--stdio-prompts requires the guided archive flasher with piped input and output')
+    if args.structured_prompts and not args.stdio_prompts:
+        parser.error('--structured-prompts requires --stdio-prompts')
     try:
         if args.archive is not None:
             files = validate_archive(args.archive, args.sha256)
@@ -284,8 +416,11 @@ def main():
                         print(question, file=protocol, flush=True)
                         return input()
 
+                    def structured_prompt(step, question, **options):
+                        return prompt(json.dumps(dict(type='prompt', step=step, question=question, **options)))
+
                     with redirect_stdout(sys.stderr):
-                        flash('baseline', args.port, folder, prompt)
+                        flash('baseline', args.port, folder, prompt, structured_prompt if args.structured_prompts else None)
                 else:
                     flash('baseline', args.port, folder)
             return

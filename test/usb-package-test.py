@@ -228,7 +228,8 @@ class UsbPackageTest(unittest.TestCase):
             with zipfile.ZipFile(archive) as bundle:
                 bundle.extractall(root)
             installer = root / 'install-display.py'
-            com5, com9 = ('COM5', 'USB Serial/JTAG'), ('COM9', 'USB UART')
+            com5 = ('COM5', 'USB Serial/JTAG', 'USB VID:PID=303A:1001', 12346, 4097)
+            com9 = ('COM9', 'USB UART', 'USB VID:PID=10C4:EA60', 4292, 60000)
             with (patch('subprocess.check_output', return_value=json.dumps([com5, com9])) as comports,
                   patch('subprocess.run') as provision,
                   patch.dict(os.environ, {'PIP_TARGET': 'not-the-environment', 'PIP_CONFIG_FILE': 'foreign.ini'}),
@@ -291,7 +292,7 @@ class UsbPackageTest(unittest.TestCase):
                 flash.assert_called_once_with(cmd, cwd=root.resolve())
 
                 for ports, choice, interrupt, code, expected in (
-                    ([], '', None, 1, 'no USB serial ports'),
+                    ([], '', None, 1, 'port selection cancelled'),
                     ([com5], '', None, 1, 'port selection cancelled'),
                     ([com5], '0', None, 1, 'invalid port selection'),
                     ([com5], '2', None, 1, 'invalid port selection'),
@@ -318,6 +319,131 @@ class UsbPackageTest(unittest.TestCase):
                 self.assertIn('Installation failed', error)
                 comports.assert_not_called()
                 prompt.assert_called_once()
+
+    def test_windows_refresh_and_choices_never_touch_a_serial_device(self):
+        flash = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['flash']
+        rows = [
+            ('com12', 'USB serial', 'USB VID:PID=303A:0000', 12346, None),
+            ('COM7', 'Eingehend', r'BTHENUM\RFCOMM', None, None),
+            ('COM3', 'Software', r'ROOT\PORTS', None, None),
+            ('COM2', 'Onboard serial', r'ACPI\PNP0501', None, None),
+            ('COM4', 'USB\x1b UART', 'USB VID:PID=303A:1001', 12346, 4097),
+            ('LPT1', 'Printer', '', None, None),
+            ('COM04', 'Alias', '', None, None),
+        ]
+        provision, writer = Mock(), Mock()
+        provision.return_value.__enter__ = Mock(return_value=['isolated-python'])
+        provision.return_value.__exit__ = Mock()
+        answer = Mock(side_effect=['R', '2'])
+        with (patch.dict(flash.__globals__, {'os': SimpleNamespace(name='nt'),
+                                            'flash_python': provision, 'write_with_progress': writer}),
+              patch('subprocess.check_output', side_effect=[b'[]', json.dumps(rows).encode()]) as enumerate_ports,
+              redirect_stdout(io.StringIO())):
+            flash('baseline', None, ROOT, Mock(), answer)
+        provision.assert_called_once()
+        initial, refreshed = [call.kwargs for call in answer.call_args_list]
+        self.assertEqual(initial, dict(choices=[], refresh=True, manual=True, detect=True))
+        self.assertFalse(refreshed['manual'])
+        self.assertEqual([(x['device'], x['kind'], x['answer']) for x in refreshed['choices']], [
+            ('COM2', 'unidentified', None), ('COM3', 'virtual', None), ('COM4', 'usb', '1'),
+            ('COM7', 'bluetooth', None), ('COM12', 'unidentified', '2'),
+        ])
+        self.assertEqual(refreshed['choices'][2]['description'], 'USB  UART')
+        for call in enumerate_ports.call_args_list:
+            program = call.args[0][-1]
+            comports = Mock(return_value=[])
+            serial = SimpleNamespace(Serial=Mock(side_effect=AssertionError('serial port open during discovery')))
+            with patch.dict(sys.modules, {'serial': serial, 'serial.tools.list_ports': SimpleNamespace(comports=comports)}), redirect_stdout(io.StringIO()):
+                exec(program, {})
+            comports.assert_called_once_with()
+            serial.Serial.assert_not_called()
+            self.assertEqual(call.kwargs['stdin'], subprocess.DEVNULL)
+        writer.assert_called_once()
+        self.assertEqual(writer.call_args.args[0][7], 'COM12')
+
+    def test_windows_manual_fallback_rejects_non_com_and_excluded_devices(self):
+        select = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['select_port']
+        rows = [('COM4', 'Bluetooth', 'BTHENUM', None, None)]
+        with (patch.dict(select.__globals__, {'os': SimpleNamespace(name='nt')}),
+              patch('subprocess.check_output', return_value=json.dumps(rows)), redirect_stdout(io.StringIO())):
+            prompt = Mock(side_effect=['M', r'\\.\COM5', 'M', 'COM4', 'M', 'com19'])
+            self.assertEqual(select(['python'], prompt), 'COM19')
+            prompt = Mock(side_effect=['M', ''])
+            with self.assertRaisesRegex(ValueError, 'cancelled'):
+                select(['python'], prompt)
+
+    def test_windows_replug_highlights_only_new_selectable_ports_and_waits_for_choice(self):
+        select = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['select_port']
+        old = [('COM1', 'Existing', 'USB', 1, 1)]
+        new = [*old, ('COM12', 'Display?', 'USB', 12346, None), ('COM3', 'Bluetooth', 'BTHENUM', None, None)]
+        answer = Mock(side_effect=['D', '', ''])
+        with (patch.dict(select.__globals__, {'os': SimpleNamespace(name='nt'),
+                                             'windows_usb_devices': Mock(return_value=set())}),
+              patch('subprocess.check_output', side_effect=list(map(json.dumps, [old, old, new]))) as scans,
+              redirect_stdout(io.StringIO()) as output, self.assertRaisesRegex(ValueError, 'cancelled')):
+            select(['python'], Mock(), answer)
+        self.assertEqual(scans.call_count, 3)
+        self.assertEqual([x.args[0] for x in answer.call_args_list], ['port-selection', 'detect-port', 'port-selection'])
+        self.assertEqual([(x['device'], x['new'], x['answer']) for x in answer.call_args.kwargs['choices']], [
+            ('COM12', True, '1'), ('COM1', False, '2'), ('COM3', False, None),
+        ])
+        self.assertIn('Nach dem Einstecken neu sichtbar', output.getvalue())
+
+    def test_windows_replug_timeout_distinguishes_usb_without_com(self):
+        detect = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['detect_replug']
+        for after, message in (({'USB\\ONE'}, 'neues USB-Gerät, aber keinen'),
+                               (set(), 'kein neues USB-Gerät'), (None, 'USB-Diagnose nicht verfügbar')):
+            clock = SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 20, 20]), sleep=Mock())
+            scan = Mock(return_value={})
+            with (patch.dict(detect.__globals__, {'time': clock,
+                                                 'windows_usb_devices': Mock(side_effect=[set(), after])}),
+                  redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(detect(scan), ({}, set()))
+            self.assertEqual(scan.call_count, 2)
+            self.assertIn(message, output.getvalue())
+
+    def test_stdio_prompt_bridge_keeps_legacy_and_opts_into_json(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            build, archive = root / 'build', root / 'baseline.zip'
+            build_fixture(build, 'baseline')
+            self.assertEqual(run(ROOT / 'scripts/package-display.py', build, archive).returncode, 0)
+            args = ['--archive', str(archive), '--sha256', hashlib.sha256(archive.read_bytes()).hexdigest(),
+                    '--flash', '--stdio-prompts']
+            worker = '''
+import runpy, subprocess, sys
+from contextlib import nullcontext
+from unittest.mock import patch
+installer = runpy.run_path(sys.argv.pop(1))
+def provision(prompt):
+    assert prompt('Type INSTALL to continue: ') == 'INSTALL'
+    return nullcontext(['fixture'])
+def no_write(*args, **kwargs):
+    raise AssertionError('cancelled port selection reached writer')
+with patch.dict(installer['main'].__globals__, flash_python=provision, write_with_progress=no_write), \
+     patch.object(subprocess, 'check_output', return_value=b'[["COM5", "Display", "USB", 1, 2]]'):
+    installer['main']()
+'''
+            for mode in ([], ['--structured-prompts']):
+                result = subprocess.run([sys.executable, '-c', worker, ROOT / 'scripts/install-display.py', *args, *mode],
+                                        input='INSTALL\n\n', capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn('port selection cancelled', result.stderr)
+                install, menu = result.stdout.splitlines()
+                if mode:
+                    self.assertEqual(json.loads(install)['step'], 'install')
+                    self.assertEqual(json.loads(menu)['choices'], [dict(device='COM5', description='Display', kind='usb',
+                                                                        selectable=True, new=False, answer='1')])
+                else:
+                    self.assertTrue(install.startswith('Type INSTALL'))
+                    self.assertTrue(menu.startswith('Port number (Enter to cancel):'))
+                    self.assertIn('1. COM5 (Display)', result.stderr)
+
+    @unittest.skipUnless(os.name == 'nt', 'native Windows PnP required')
+    def test_windows_native_usb_diagnostics_are_read_only(self):
+        devices = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['windows_usb_devices']()
+        self.assertIsInstance(devices, set)
+        self.assertTrue(all(device.upper().startswith('USB\\') for device in devices))
 
 
     def test_progress_uses_esptool_records_and_propagates_failure(self):
