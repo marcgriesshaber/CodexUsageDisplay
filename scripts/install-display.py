@@ -1,8 +1,10 @@
 """Validate an ESP32-S3 USB package before flashing (never erases all flash)."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -24,6 +26,7 @@ LAYOUTS = {
     },
 }
 SETTINGS = {'flash_mode': 'dio', 'flash_size': '16MB', 'flash_freq': '80m'}
+ESPTOOL_VERSION = '4.12.0'
 # Pin the generated tables too: matching write addresses alone do not identify a partition layout.
 TABLE_HASHES = {
     'baseline': 'd3e6663d9cbd407623c82f215df58a5c9bd1e353fd937ad519018c06fd9298fb',
@@ -114,37 +117,71 @@ def validate_archive(path, expected):
         return validated_files(archive.read)[1]
 
 
-def select_port():
+@contextmanager
+def flash_python():
+    package = f'esptool=={ESPTOOL_VERSION}'
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise ValueError('specify --port when flashing without an interactive terminal')
+        raise ValueError('use an interactive terminal to approve USB tool installation')
     try:
-        from serial.tools.list_ports import comports
-    except ImportError as exc:
-        raise ValueError(f'install esptool first: {sys.executable} -m pip install esptool==4.12.0') from exc
+        consent = input(f'Download {package} and its dependencies from PyPI into a temporary Python environment? '
+                        'Type INSTALL to continue: ').strip()
+    except EOFError:
+        consent = ''
+    if consent != 'INSTALL':
+        raise ValueError('USB tool installation declined; no device accessed')
+    with tempfile.TemporaryDirectory(prefix='codex-meter-usb-') as folder:
+        environment = Path(folder, 'venv')
+        try:
+            subprocess.run([sys.executable, '-I', '-B', '-m', 'venv', str(environment)], check=True, timeout=90)
+        except subprocess.SubprocessError as exc:
+            raise ValueError('could not create the USB environment; Python 3.10+ needs venv and ensurepip '
+                             '(on Debian/Ubuntu install python3-venv)') from exc
+        python = str(environment / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python'))
+        isolated = [python, '-I', '-B']
+        env = {key: value for key, value in os.environ.items() if not key.upper().startswith('PIP_')}
+        env['PIP_CONFIG_FILE'] = os.devnull
+        try:
+            subprocess.run([*isolated, '-m', 'pip', '--isolated', '--require-virtualenv', 'install', '--disable-pip-version-check',
+                            '--no-input', '--no-cache-dir', '--index-url', 'https://pypi.org/simple', package],
+                           env=env, check=True, timeout=300)
+            subprocess.run([*isolated, '-c', 'import sys, esptool; from serial.tools.list_ports import comports; '
+                            'sys.exit(esptool.__version__ != sys.argv[1])', ESPTOOL_VERSION], check=True, timeout=15)
+        except subprocess.SubprocessError as exc:
+            raise ValueError(f'could not install or verify {package}; check internet access to PyPI '
+                             'and retry. No device accessed.') from exc
+        yield isolated
 
-    ports = sorted((port for port in comports() if port.vid is not None and port.pid is not None),
-                   key=lambda port: port.device)
+
+def select_port(python):
+    output = subprocess.check_output([*python, '-c', 'import json; from serial.tools.list_ports import comports; '
+                                      'print(json.dumps(sorted((p.device, p.description) for p in comports() '
+                                      'if p.vid is not None and p.pid is not None)))'], timeout=15)
+    ports = json.loads(output)
     if not ports:
         raise ValueError('no USB serial ports found; check the USB data cable and boot mode, or specify --port')
     print('Select the port of your Waveshare ESP32-S3-Touch-AMOLED-2.16. USB entries are not board identification.')
-    for number, port in enumerate(ports, start=1):
-        print(f'  {number}. {port.device} ({port.description})')
+    for number, (device, description) in enumerate(ports, start=1):
+        print(f'  {number}. {device} ({description})')
     try:
         choice = input('Port number (Enter to cancel): ').strip()
     except EOFError:
         choice = ''
     if not choice:
         raise ValueError('port selection cancelled; no device accessed')
-    for number, port in enumerate(ports, start=1):
+    for number, (device, _) in enumerate(ports, start=1):
         if choice == str(number):
-            return port.device
+            return device
     raise ValueError('invalid port selection; no device accessed')
 
 
-def flash_command(layout, port):
+def validate_port(port):
     if not port or port.startswith(('-', '@')) or any(char.isspace() for char in port) or '://' in port:
         raise ValueError('invalid port; use a device name such as COM5 or /dev/ttyACM0')
-    result = [sys.executable, '-u', '-m', 'esptool', '--chip', 'esp32s3', '--port', port, 'write_flash']
+
+
+def flash_command(python, layout, port):
+    validate_port(port)
+    result = [*python, '-u', '-c', GUARDED_FLASH, '--chip', 'esp32s3', '--port', port, 'write_flash']
     for key, value in SETTINGS.items():
         result.extend((f'--{key}', value))
     for offset, name in LAYOUTS[layout].items():
@@ -177,8 +214,8 @@ for key in list(os.environ):
         del os.environ[key]
 import esptool
 from esptool.util import FatalError
-if esptool.__version__ != '4.12.0':
-    sys.exit('This installer requires esptool==4.12.0.')
+if esptool.__version__ != __ESPTOOL_VERSION__:
+    sys.exit('Unexpected esptool version. No firmware was written.')
 try:
     port = sys.argv[4]
     print('Reading device security settings on ' + port + ' (no flash write)...')
@@ -191,7 +228,18 @@ try:
     esptool.main([*sys.argv[1:5], '--after', 'hard_reset', *sys.argv[5:]], esp=esp)
 except (FatalError, OSError) as error:
     sys.exit(str(error))
-'''
+'''.replace('__ESPTOOL_VERSION__', repr(ESPTOOL_VERSION))
+
+
+def flash(layout, port, folder):
+    if port is not None:
+        validate_port(port)
+    with flash_python() as python:
+        port = select_port(python) if port is None else port
+        cmd = flash_command(python, layout, port)
+        print(f'Flashing on {port}. Keep USB connected through verification.', flush=True)
+        write_with_progress(cmd, cwd=folder)
+    print('Flash complete. Check that the display boots.', flush=True)
 
 
 def main():
@@ -201,8 +249,10 @@ def main():
     source.add_argument('--archive', type=Path, help='baseline ZIP from a trusted source')
     parser.add_argument('--sha256', help='independently obtained trusted ZIP SHA-256')
     parser.add_argument('--port', help='e.g. COM5 or /dev/ttyACM0; select interactively if omitted with --flash')
-    parser.add_argument('--flash', action='store_true', help='write to the selected board; default validates only')
+    parser.add_argument('--flash', action='store_true', help='write to the selected board after interactive consent; default validates only')
     args = parser.parse_args()
+    if sys.version_info < (3, 10):
+        parser.error('Python 3.10 or newer is required')
     try:
         if args.archive is not None:
             files = validate_archive(args.archive, args.sha256)
@@ -210,16 +260,12 @@ def main():
             if not args.flash:
                 print('No device accessed.', flush=True)
                 return
-            port = select_port() if args.port is None else args.port
-            cmd = flash_command('baseline', port)
             with tempfile.TemporaryDirectory() as folder:
                 for name in FILES.values():
                     destination = Path(folder, name)
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     destination.write_bytes(files[name])
-                print(f'Flashing on {port}. Keep USB connected through verification.', flush=True)
-                write_with_progress([sys.executable, '-I', '-B', '-u', '-c', GUARDED_FLASH, *cmd[3:]], cwd=folder)
-            print('Flash complete. Check that the display boots.', flush=True)
+                flash('baseline', args.port, folder)
             return
         if args.sha256 is not None:
             parser.error('--sha256 requires --archive')
@@ -234,15 +280,13 @@ def main():
         if layout == 'ota':
             print('OTA USB flash resets slot selection to the factory image; this is not an in-place update.', flush=True)
         if args.flash:
-            port = select_port() if args.port is None else args.port
-            cmd = flash_command(layout, port)
-            print(f'Flashing on {port}. Keep USB connected; esptool reports write and verification progress.', flush=True)
-            write_with_progress(cmd, cwd=bundle)
-            print('Flash complete. Check that the display boots.', flush=True)
+            flash(layout, args.port, bundle)
         else:
             print('No device accessed. Add --flash only for the Waveshare 2.16-inch board after securing recovery.')
     except KeyboardInterrupt:
         parser.exit(130, '\nInstallation interrupted.\n')
+    except subprocess.CalledProcessError as exc:
+        parser.exit(1, f'Installation failed: USB tool exited with status {exc.returncode}.\n')
     except (OSError, ValueError, KeyError, TypeError, RuntimeError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
         parser.exit(1, f'Installation failed: {exc}\n')
 

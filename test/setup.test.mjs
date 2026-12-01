@@ -24,8 +24,9 @@ function harness({ answers = [], usage = fresh, platform = "linux", pairStatus =
       const name = file ? path.basename(file) : exe;
       const command = file ? args.slice(args.indexOf(file) + 1) : args;
       calls.push([name, ...command]);
-      return onExec?.(name, command, opts) ?? {
+      return onExec?.(name, command, opts, exe) ?? {
         status: name === "pair-display.mjs" ? pairStatus : 0,
+        stdout: args.includes("-c") ? process.execPath : "",
         stderr: loggedIn ? "Logged in using ChatGPT" : "Logged in using an API key",
       };
     },
@@ -79,6 +80,27 @@ test("interactive installer defaults to Wi-Fi discovery without even probing USB
   const usb = harness({ answers: ["USB", "FLASH", "BOOTED", "LAN"] });
   assert.equal(await setup(["--bundle", "bundle.zip", "--sha256", digest], usb.options), 0);
   assert.ok(usb.calls.some(([name, ...args]) => name === "install-display.py" && args.includes("--flash")));
+});
+
+test("Windows uses the resolved Python for validation and USB; a failed flash never proceeds to boot or LAN", async () => {
+  const { calls, questions, options } = harness({ platform: "win32", answers: ["FLASH"],
+    onExec: (name, args, opts, exe) => {
+      if (name === "py") {
+        assert.equal(args[0], "-3");
+        assert.equal(opts.env.PYTHON_MANAGER_AUTOMATIC_INSTALL, "false");
+      }
+      if (name === "install-display.py") {
+        assert.equal(exe, process.execPath);
+        return { status: args.includes("--flash") ? 1 : 0 };
+      }
+    },
+  });
+  await assert.rejects(() => setup(["--bundle", "bundle.zip", "--sha256", digest, "--port", "COM5"], options),
+    /USB flash did not complete/);
+  assert.deepEqual(calls.map(([name]) => name), ["py", "install-display.py", "install-display.py"]);
+  assert.deepEqual(calls.at(-1).slice(-2), ["--flash", "--port=COM5"]);
+  assert.equal(questions.length, 1);
+  assert.match(questions[0], /FLASH/);
 });
 
 test("owner login is private, and the service runs before pairing without flashing again", async (t) => {

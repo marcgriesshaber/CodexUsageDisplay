@@ -2,6 +2,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 import struct
@@ -78,22 +79,26 @@ class UsbPackageTest(unittest.TestCase):
             self.assertIn('unsafe or unexpected ZIP entries', result.stderr)
 
     def test_guided_flash_guards_the_same_serial_connection(self):
-        code = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['GUARDED_FLASH']
+        installer = runpy.run_path(str(ROOT / 'scripts/install-display.py'))
+        code = installer['GUARDED_FLASH']
         argv = ['worker', '--chip', 'esp32s3', '--port', 'COM5', 'write_flash']
-        for encrypted, secure_boot, secure_download in ((0, False, False), (1, False, False),
-                                                        (0, True, False), (0, False, True)):
-            with self.subTest(encrypted=encrypted, secure_boot=secure_boot, secure_download=secure_download):
-                controller = SimpleNamespace(secure_download_mode=secure_download, get_security_info=lambda: {
-                    'chip_id': 9, 'flash_crypt_cnt': encrypted,
+        for chip, encrypted, secure_boot, secure_download, secure_rom in (
+            (9, 0, False, False, False), (2, 0, False, False, False), (9, 1, False, False, False),
+            (9, 0, True, False, False), (9, 0, False, True, False), (9, 0, False, False, True),
+        ):
+            with self.subTest(chip=chip, encrypted=encrypted, secure_boot=secure_boot,
+                              secure_download=secure_download, secure_rom=secure_rom):
+                controller = SimpleNamespace(secure_download_mode=secure_rom, get_security_info=lambda: {
+                    'chip_id': chip, 'flash_crypt_cnt': encrypted,
                     'parsed_flags': {'SECURE_BOOT_EN': secure_boot, 'SECURE_DOWNLOAD_ENABLE': secure_download},
                 })
                 writer = Mock()
-                module = SimpleNamespace(__version__='4.12.0', main=writer,
+                module = SimpleNamespace(__version__=installer['ESPTOOL_VERSION'], main=writer,
                                          get_default_connected_device=Mock(return_value=controller))
                 util = SimpleNamespace(FatalError=RuntimeError)
                 with (patch.dict(sys.modules, {'esptool': module, 'esptool.util': util}),
                       patch.object(sys, 'argv', argv), redirect_stdout(io.StringIO())):
-                    if encrypted or secure_boot or secure_download:
+                    if chip != 9 or encrypted or secure_boot or secure_download or secure_rom:
                         with self.assertRaisesRegex(SystemExit, 'No firmware was written'):
                             exec(code, {})
                         writer.assert_not_called()
@@ -126,7 +131,7 @@ class UsbPackageTest(unittest.TestCase):
                     result = run(installer, *args)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn('No device accessed', result.stdout)
-                cmd = runpy.run_path(str(installer))['flash_command'](layout, 'COM5')
+                cmd = runpy.run_path(str(installer))['flash_command']([sys.executable], layout, 'COM5')
                 self.assertEqual(cmd[-2:], ['0xc10000', OTA_DATA] if ota else ['0x10000', APP])
 
                 if ota:
@@ -223,34 +228,60 @@ class UsbPackageTest(unittest.TestCase):
             with zipfile.ZipFile(archive) as bundle:
                 bundle.extractall(root)
             installer = root / 'install-display.py'
-            com5 = SimpleNamespace(device='COM5', description='USB Serial/JTAG', vid=0x303a, pid=0x1001)
-            com9 = SimpleNamespace(device='COM9', description='USB UART', vid=0x10c4, pid=0xea60)
-            com1 = SimpleNamespace(device='COM1', description='Internal UART', vid=None, pid=None)
-            comports = Mock(return_value=[com9, com1, com5])
-            list_ports = SimpleNamespace(comports=comports)
-            with (patch.dict(sys.modules, {'serial.tools.list_ports': list_ports}),
+            com5, com9 = ('COM5', 'USB Serial/JTAG'), ('COM9', 'USB UART')
+            with (patch('subprocess.check_output', return_value=json.dumps([com5, com9])) as comports,
+                  patch('subprocess.run') as provision,
+                  patch.dict(os.environ, {'PIP_TARGET': 'not-the-environment', 'PIP_CONFIG_FILE': 'foreign.ini'}),
                   patch('builtins.input') as prompt):
                 for args, code in (([], 0), (['--f'], 2), (['--flash', '--port='], 1)):
                     _, _, flash = self.invoke_installer(installer, *args, exit_code=code)
                     flash.assert_not_called()
                 _, error, flash = self.invoke_installer(installer, '--flash', exit_code=1)
-                self.assertIn('specify --port', error)
+                self.assertIn('interactive terminal', error)
                 flash.assert_not_called()
                 comports.assert_not_called()
                 prompt.assert_not_called()
+                provision.assert_not_called()
+
+                prompt.side_effect = ['']
+                _, error, flash = self.invoke_installer(installer, '--flash', interactive=True, exit_code=1)
+                self.assertIn('installation declined', error)
+                provision.assert_not_called()
+                comports.assert_not_called()
+                flash.assert_not_called()
+
+                prompt.side_effect = ['INSTALL']
+                provision.side_effect = [None, subprocess.CalledProcessError(1, 'pip')]
+                _, error, flash = self.invoke_installer(installer, '--flash', interactive=True, exit_code=1)
+                self.assertIn('could not install or verify esptool', error)
+                comports.assert_not_called()
+                flash.assert_not_called()
+                provision.reset_mock(side_effect=True)
 
                 def write(*args, **kwargs):
                     print('Writing at 0x00010000... (42 %)')
                     print('Hash of data verified.')
 
-                prompt.return_value = '2'
+                prompt.side_effect = ['INSTALL', '2']
                 output, _, flash = self.invoke_installer(installer, '--flash', interactive=True, write=write)
                 self.assertIn('1. COM5 (USB Serial/JTAG)', output)
                 self.assertIn('2. COM9 (USB UART)', output)
                 self.assertNotIn('Internal UART', output)
                 self.assertLess(output.index('Flashing on COM9'), output.index('Writing at'))
                 self.assertLess(output.index('Hash of data verified.'), output.index('Flash complete.'))
-                cmd = [sys.executable, '-u', '-m', 'esptool', '--chip', 'esp32s3', '--port', 'COM9', 'write_flash',
+                venv, install, probe = provision.call_args_list
+                self.assertEqual(venv.args[0][:5], [sys.executable, '-I', '-B', '-m', 'venv'])
+                interpreter = Path(venv.args[0][-1]) / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+                python = [str(interpreter), '-I', '-B']
+                self.assertFalse(interpreter.parent.parent.exists(), 'temporary venv must be cleaned up')
+                self.assertEqual(install.args[0][:3], python)
+                self.assertEqual(install.args[0][-2:], ['https://pypi.org/simple', 'esptool==4.12.0'])
+                self.assertNotIn('PIP_TARGET', install.kwargs['env'])
+                self.assertEqual(install.kwargs['env']['PIP_CONFIG_FILE'], os.devnull)
+                self.assertEqual(probe.args[0][:3], python)
+                self.assertEqual(comports.call_args.args[0][:3], python)
+                guard = runpy.run_path(str(installer))['GUARDED_FLASH']
+                cmd = [*python, '-u', '-c', guard, '--chip', 'esp32s3', '--port', 'COM9', 'write_flash',
                        '--flash_mode', 'dio', '--flash_size', '16MB', '--flash_freq', '80m',
                        '0x0', 'bootloader/bootloader.bin', '0x8000', TABLE, '0x10000', APP]
                 flash.assert_called_once_with(cmd, cwd=root.resolve())
@@ -264,23 +295,25 @@ class UsbPackageTest(unittest.TestCase):
                     ([com5], '', KeyboardInterrupt, 130, 'Installation interrupted'),
                 ):
                     with self.subTest(choice=choice, interrupt=interrupt, expected=expected):
-                        comports.return_value = ports
-                        prompt.return_value, prompt.side_effect = choice, interrupt
+                        comports.return_value = json.dumps(ports)
+                        prompt.side_effect = ['INSTALL', interrupt or choice]
                         _, error, flash = self.invoke_installer(installer, '--flash', interactive=True, exit_code=code)
                         self.assertIn(expected, error)
                         flash.assert_not_called()
 
                 comports.reset_mock()
-                prompt.reset_mock()
+                prompt.reset_mock(side_effect=True)
+                prompt.return_value = 'INSTALL'
                 output, error, flash = self.invoke_installer(
-                    installer, '--flash', '--port', 'COM9', exit_code=1,
+                    installer, '--flash', '--port', 'COM9', interactive=True, exit_code=1,
                     write=subprocess.CalledProcessError(2, cmd),
                 )
-                flash.assert_called_once_with(cmd, cwd=root.resolve())
+                self.assertEqual(flash.call_args.args[0][1:], cmd[1:])
+                self.assertEqual(flash.call_args.kwargs['cwd'], root.resolve())
                 self.assertNotIn('Flash complete.', output)
                 self.assertIn('Installation failed', error)
                 comports.assert_not_called()
-                prompt.assert_not_called()
+                prompt.assert_called_once()
 
 
     def test_progress_uses_esptool_records_and_propagates_failure(self):

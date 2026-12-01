@@ -99,7 +99,8 @@ try {
     Write-Host 'CodexMeter: bootstrap verified; starting release setup...'
     # Keep the terminal attached for the release picker; flush output even when redirected.
     & $python -I -u $bootstrap @args
-    exit $LASTEXITCODE
+    # As a file, propagate the process exit code. Inline (irm | iex), leave the host open.
+    if ($MyInvocation.MyCommand.CommandType -eq 'ExternalScript') { exit $LASTEXITCODE }
 } finally {
     $sha256.Dispose()
     $client.Dispose()

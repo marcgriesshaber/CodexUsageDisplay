@@ -54,21 +54,7 @@ Der Trockenlauf ist kein Flash und kein Nachweis einer Verbindung. Für den USB-
 
 ## 3. Assistenten starten
 
-Für den Flash Python ab 3.10 mit einer eigenen Umgebung verwenden. Unter Windows PowerShell:
-
-```powershell
-py -3 -m venv .venv-flash
-$env:Path = "$PWD\.venv-flash\Scripts;$env:Path"
-python -m pip install esptool==4.12.0
-```
-
-Unter Linux/macOS:
-
-```sh
-python3 -m venv .venv-flash
-. .venv-flash/bin/activate
-python -m pip install esptool==4.12.0
-```
+Für den USB-Schritt brauchst du Python 3.10+ mit `venv` und `ensurepip` (unter Debian/Ubuntu ggf. `python3-venv`) sowie Internetzugriff auf PyPI. Nach der ZIP-Prüfung bestätigst du das Schreiben mit `FLASH` und den Download separat mit `INSTALL`. Der Assistent installiert `esptool` in der festgelegten Version und seine Abhängigkeiten in einer temporären, isolierten Python-Umgebung und entfernt sie anschließend. Nichts global installieren oder eine Umgebung aktivieren. `--dry-run`, WLAN-Auswahl und `--skip-flash` installieren keine USB-Werkzeuge und greifen nicht auf USB zu.
 
 Unter Linux/macOS muss die offizielle `codex`-CLI für den Dienstbenutzer installiert sein (`codex --version`). Auf Windows kann der Assistent die signierte Laufzeit aus der installierten ChatGPT-Desktop-App vorbereiten. Das Board bleibt nach dem Flash nur bis zum bestätigten Neustart am Rechner.
 

@@ -119,29 +119,31 @@ export async function setup(argv, { execute = run, prompt = ask, log = console.l
 
   if (!skip) {
     log("1. USB baseline — Waveshare ESP32-S3-Touch-AMOLED-2.16 only.");
-    const python = (platform === "win32" ? [["python"], ["py", "-3"]] : [["python3"], ["python"]]).find(([exe, ...args]) =>
-      execute(exe, [...args, "-I", "-B", "-c", "import sys; sys.exit(sys.version_info < (3, 10))"], { quiet: true }).status === 0);
-    const esptoolAvailable = python && execute(python[0], [...python.slice(1), "-I", "-B", "-c",
-      "from importlib.metadata import version; from serial.tools.list_ports import comports; assert version('esptool') == '4.12.0'"], { quiet: true }).status === 0;
-    const esptoolHint = "Activate a Python virtual environment with esptool==4.12.0 installed before flashing.";
     let zip = opts.bundle;
     if (!zip && !dry) {
       log("Already flashed compatible companion firmware? Cancel and use --skip-flash to avoid rewriting it.");
       zip = (await prompt("Trusted baseline ZIP path (Enter to cancel): ")).trim();
       if (!zip) return 1;
     }
-    if (!python && (!dry || zip)) throw new Error("Install Python 3.10+ and put it on PATH, then rerun setup.");
-    if (!python) log("USB prerequisite missing: Python 3.10+ (not required on a --skip-flash host).");
-    else if (dry && !esptoolAvailable) log(`USB prerequisite missing: ${esptoolHint}`);
     if (!zip) log("No ZIP provided. Add --bundle ZIP --sha256 TRUSTED_HASH to validate without USB access.");
     if (zip) {
       const digest = opts.sha256 ?? (dry ? "" : (await prompt("SHA-256 from an independently trusted source: ")).trim());
       if (!/^[0-9a-f]{64}$/i.test(digest)) throw new Error("Provide the independently trusted ZIP SHA-256 (64 hex digits).");
-      const [exe, ...prefix] = python;
-      const args = [...prefix, "-I", "-B", script("install-display.py"), "--archive", path.resolve(zip), "--sha256", digest];
+      const pythonEnv = { ...env };
+      for (const key of Object.keys(pythonEnv)) {
+        if (/^(PYLAUNCHER_(ALLOW|ALWAYS)_INSTALL|PYTHON_MANAGER_AUTOMATIC_INSTALL)$/i.test(key)) delete pythonEnv[key];
+      }
+      pythonEnv.PYTHON_MANAGER_AUTOMATIC_INSTALL = "false";
+      let exe;
+      for (const [candidate, ...prefix] of platform === "win32" ? [["py", "-3"], ["python3"], ["python"]] : [["python3"], ["python"]]) {
+        const probe = execute(candidate, [...prefix, "-I", "-B", "-X", "utf8", "-c",
+          "import sys; sys.exit(1) if sys.version_info < (3, 10) else print(sys.executable)"], { capture: true, env: pythonEnv });
+        if (probe.status === 0 && path.isAbsolute(probe.stdout?.trim() ?? "")) { exe = probe.stdout.trim(); break; }
+      }
+      if (!exe) throw new Error("Install Python 3.10+ and put it on PATH, then rerun setup.");
+      const args = ["-I", "-B", script("install-display.py"), "--archive", path.resolve(zip), "--sha256", digest];
       requireOk(execute(exe, args, { env }), "ZIP validation failed. Nothing was flashed.");
       if (!dry) {
-        if (!esptoolAvailable) throw new Error(esptoolHint);
         log("Check the exact board model and revision, save the manufacturer's matching recovery image, and disconnect other boards. Flash overwrites the bootloader, partition table and application. Keep the chosen device connected until verification finishes.");
         if (!await confirm("Only proceed for an unprotected board with a replaceable baseline or factory image.", "FLASH")) return 1;
         requireOk(execute(exe, [...args, "--flash", ...(opts.port === undefined ? [] : [`--port=${opts.port}`])], { env }), "USB flash did not complete. Check the port and boot mode; do not assume the firmware is installed.");

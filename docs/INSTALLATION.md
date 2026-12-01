@@ -26,9 +26,13 @@ Besitzerfreigabe und geprüfter Wiederherstellung das Display per
 USB-C-Datenkabel anschließen und in PowerShell ausführen:
 
 ```powershell
-py -m pip install esptool==4.12.0
 py .\install-display.py --flash
 ```
+
+Für diesen Schritt braucht Python `venv` und `ensurepip` sowie Internetzugriff
+auf PyPI. Erst nach Eingabe von `INSTALL` lädt der Installer die festgelegte
+esptool-Version (`4.12.0`) in eine temporäre Python-Umgebung. Sie wird danach
+entfernt; eine manuelle Aktivierung oder globale Installation ist nicht nötig.
 
 Den zum Display gehörenden COM-Port vorher im Windows-Geräte-Manager
 identifizieren (bei Unklarheit das Display ab- und wieder anstecken und die
@@ -36,8 +40,8 @@ Liste vergleichen). Nach dem Umstecken die Portauswahl neu starten. Die USB-List
 erkennt nicht das Boardmodell. Die Nummer des passenden Ports eingeben, auch
 wenn nur einer angezeigt wird. In der Portauswahl bricht eine leere Eingabe
 oder `Ctrl+C` vor dem Schreiben ab. Wird kein Port gefunden, USB-Datenkabel
-und Download-Modus prüfen (siehe unten). Bei bekanntem Port, auch ohne
-interaktives Terminal: `py .\install-display.py --flash --port COM5` (`COM5`
+und Download-Modus prüfen (siehe unten). Bei bekanntem Port im interaktiven
+Terminal: `py .\install-display.py --flash --port COM5` (`COM5`
 ersetzen). Erst `--flash` erlaubt das Schreiben. Der Balken zeigt den von esptool gemeldeten Schreibfortschritt **pro Image**. 100 % allein ist keine Erfolgsmeldung: Die Prüfung muss ebenfalls abgeschlossen sein. Das Kabel erst nach Abschluss trennen
 und danach prüfen, ob das Display startet.
 

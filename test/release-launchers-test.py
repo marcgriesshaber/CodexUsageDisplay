@@ -185,11 +185,13 @@ class Launchers(unittest.TestCase):
                 env["WRAPPER_TEST_FILE"] = str(launcher)
                 script = "& ([scriptblock]::Create([IO.File]::ReadAllText($env:WRAPPER_TEST_FILE))) "
                 powershell = [command[0], "-NoProfile", "-Command"]
-                result = subprocess.run([*powershell, script + " ".join(PREVIEW_VERSION) + "; exit $LASTEXITCODE"],
+                result = subprocess.run([*powershell, script + " ".join(PREVIEW_VERSION) +
+                                         "; Write-Output ('host open: ' + $LASTEXITCODE); exit $LASTEXITCODE"],
                                         input="answer\n", text=True, capture_output=True, env=env, timeout=20)
                 self.assertEqual(result.returncode, 23, result)
                 self.assertIn("release: --version", result.stdout)
                 self.assertIn("stdin: answer", result.stdout)
+                self.assertIn("host open: 23", result.stdout)
                 if has_pty:
                     self.assert_prompt([*powershell, script + "--dry-run --preview --port 'port with spaces'; exit $LASTEXITCODE"],
                                        env)
@@ -242,6 +244,10 @@ class Launchers(unittest.TestCase):
             self.assertTrue(version.startswith('5.1.'), version)
             print(f'Exact irm | iex fixture uses Windows PowerShell {version}', flush=True)
         self.exercise("install.ps1", [binary, "-NoProfile", "-File"])
+
+    @unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell 7 unavailable')
+    def test_powershell7_windows(self):
+        self.exercise("install.ps1", [shutil.which('pwsh'), "-NoProfile", "-File"])
 
 
 if __name__ == "__main__":
