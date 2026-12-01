@@ -15,7 +15,7 @@ const fresh = () => ({ service: { ownerAuthOnly: true, pollIntervalMs: 60_000,
 
 function harness({ answers = [], usage = fresh, platform = "linux", pairStatus = 0, loggedIn = true, onExec } = {}) {
   const calls = [], output = [], questions = [];
-  return { calls, output, questions, options: {
+  const options = {
     platform, uid: 1000, tty: true, local: async () => usage(), pause: async () => {},
     resolveCodex: async () => "/owner/codex", log: (line) => output.push(line),
     prompt: async (question) => { questions.push(question); return answers.shift() ?? ""; },
@@ -30,7 +30,9 @@ function harness({ answers = [], usage = fresh, platform = "linux", pairStatus =
         stderr: loggedIn ? "Logged in using ChatGPT" : "Logged in using an API key",
       };
     },
-  } };
+  };
+  options.flash = options.execute;
+  return { calls, output, questions, options };
 }
 
 test("actual dry run does not touch a synthetic HOME or access USB", async (t) => {
@@ -98,7 +100,7 @@ test("Windows uses the resolved Python for validation and USB; a failed flash ne
   await assert.rejects(() => setup(["--bundle", "bundle.zip", "--sha256", digest, "--port", "COM5"], options),
     /USB flash did not complete/);
   assert.deepEqual(calls.map(([name]) => name), ["py", "install-display.py", "install-display.py"]);
-  assert.deepEqual(calls.at(-1).slice(-2), ["--flash", "--port=COM5"]);
+  assert.deepEqual(calls.at(-1).slice(-3), ["--flash", "--stdio-prompts", "--port=COM5"]);
   assert.equal(questions.length, 1);
   assert.match(questions[0], /FLASH/);
 });

@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import http from "node:http";
-import { createInterface } from "node:readline/promises";
+import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -26,10 +26,36 @@ const options = {
 };
 
 function ask(question) {
-  // Do not keep a readline listener attached when Python or Codex owns the terminal.
   const input = createInterface({ input: process.stdin, output: process.stdout });
-  return input.question(question, { signal: AbortSignal.timeout(15 * 60_000) })
-    .finally(() => input.close());
+  let timer;
+  return new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("Timed out waiting for terminal input.")), 15 * 60_000);
+    input.once("close", () => reject(new Error("Terminal input closed before an answer was received.")));
+    input.once("SIGINT", () => reject(new Error("Terminal input interrupted.")));
+    input.question(question, resolve);
+  }).finally(() => { clearTimeout(timer); input.close(); });
+}
+
+async function flashUsb(exe, args, { env, prompt }) {
+  // Only Node reads the console; the flasher uses stdin/stdout solely for questions and answers.
+  const child = spawn(exe, args, { cwd: root, env, windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
+  let spawnError, result;
+  child.once("error", (error) => { spawnError = error; });
+  child.stdin.on("error", () => {}); // write callbacks handle failures; closing an exited child is harmless.
+  const closed = new Promise((resolve) => child.once("close", (status) => resolve({ status })));
+  const questions = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  try {
+    for await (const question of questions) {
+      const answer = (await prompt(question)).trim();
+      if (/[\r\n]/.test(answer)) throw new Error("Expected a single-line USB answer.");
+      await new Promise((resolve, reject) => child.stdin.write(`${answer}\n`, (error) => error ? reject(error) : resolve()));
+    }
+  } finally {
+    child.stdin.end();
+    result = await closed;
+  }
+  if (spawnError) throw spawnError;
+  return result;
 }
 
 function run(command, args, { quiet = false, capture = false, env } = {}) {
@@ -80,6 +106,7 @@ export function hasFreshOwnerUsage(result, now = Date.now()) {
 }
 
 export async function setup(argv, { execute = run, prompt = ask, log = console.log, local = getLocal,
+  flash = flashUsb,
   resolveCodex = resolveCodexCommand, tty = process.stdin.isTTY && process.stdout.isTTY,
   pause = delay, platform = process.platform, uid = process.getuid?.() } = {}) {
   let opts;
@@ -146,7 +173,7 @@ export async function setup(argv, { execute = run, prompt = ask, log = console.l
       if (!dry) {
         log("Check the exact board model and revision, save the manufacturer's matching recovery image, and disconnect other boards. Flash overwrites the bootloader, partition table and application. Keep the chosen device connected until verification finishes.");
         if (!await confirm("Only proceed for an unprotected board with a replaceable baseline or factory image.", "FLASH")) return 1;
-        requireOk(execute(exe, [...args, "--flash", ...(opts.port === undefined ? [] : [`--port=${opts.port}`])], { env }), "USB flash did not complete. Check the port and boot mode; do not assume the firmware is installed.");
+        requireOk(await flash(exe, [...args, "--flash", "--stdio-prompts", ...(opts.port === undefined ? [] : [`--port=${opts.port}`])], { env, prompt }), "USB flash did not complete. See the diagnostic above; do not assume the firmware is installed.");
         if (!await confirm("Confirm the physical display boots after flashing.", "BOOTED")) return 1;
       }
     }

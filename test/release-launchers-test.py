@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -59,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Launchers(unittest.TestCase):
-    def assert_windows_prompt(self, command, env):
+    def assert_windows_prompt(self, command, env, exchange=(('terminal: True', 'answer'),), code=23):
         if sys.platform != 'win32':
             self.fail('Need a native Windows console')
         import ctypes as c
@@ -86,27 +87,31 @@ class Launchers(unittest.TestCase):
                     buffer = c.create_unicode_buffer(32768)
                     count = DWORD()
 
-                    while True:
-                        self.assertTrue(console.ReadConsoleOutputCharacterW(screen, buffer, len(buffer), 0,
-                                                                            c.byref(count)), c.get_last_error())
-                        if 'terminal: True' in buffer.value:
-                            break
-                        self.assertIsNone(process.poll(), buffer.value.rstrip())
-                        self.assertLess(time.monotonic(), deadline, buffer.value.rstrip())
-                        time.sleep(0.05)
-                    # INPUT_RECORD / KEY_EVENT_RECORD; submit only after the real console shows the prompt.
-                    events = b''.join(struct.pack('<HHIHHHHI', 1, 0, 1, 1, ord(ch.upper()), 0, ord(ch), 0)
-                                      for ch in 'answer\r')
-                    self.assertTrue(console.WriteConsoleInputW(keys, c.create_string_buffer(events), 7,
-                                                               c.byref(count)), c.get_last_error())
-                    self.assertEqual(count.value, 7)
-                    self.assertEqual(process.wait(timeout=10), 23)
+                    for expected, answer in exchange:
+                        deadline = time.monotonic() + 20
+                        while True:
+                            self.assertTrue(console.ReadConsoleOutputCharacterW(screen, buffer, len(buffer), 0,
+                                                                                c.byref(count)), c.get_last_error())
+                            if expected in buffer.value:
+                                break
+                            self.assertIsNone(process.poll(), buffer.value.rstrip())
+                            self.assertLess(time.monotonic(), deadline, buffer.value.rstrip())
+                            time.sleep(0.05)
+                        if answer is not None:
+                            # INPUT_RECORD / KEY_EVENT_RECORD, submitted only when the prompt is visible.
+                            events = b''.join(struct.pack('<HHIHHHHI', 1, 0, 1, 1, ord(ch.upper()), 0, ord(ch), 0)
+                                              for ch in answer + '\r')
+                            size = len(answer) + 1
+                            self.assertTrue(console.WriteConsoleInputW(keys, c.create_string_buffer(events), size,
+                                                                       c.byref(count)), c.get_last_error())
+                            self.assertEqual(count.value, size)
+                    self.assertEqual(process.wait(timeout=10), code, buffer.value.rstrip())
             finally:
                 process.kill()
                 console.FreeConsole()
                 console.AttachConsole(DWORD(0xffffffff))  # Restore the invoking console, if it has one.
 
-    def assert_prompt(self, command, env, release=b'--preview'):
+    def assert_prompt(self, command, env, release=b'--preview', exchange=None, code=23):
         import pty
         import select
 
@@ -117,13 +122,22 @@ class Launchers(unittest.TestCase):
         os.close(slave)
         try:
             output = b""
-            for expected in (b"release: " + release, b"terminal: True", b"stdin: answer"):
-                if expected == b"stdin: answer":
-                    os.write(tty, b"answer\n")
+            if exchange is None:
+                exchange = ((b'release: ' + release, None), (b'terminal: True', 'answer'), (b'stdin: answer', None))
+            for expected, answer in exchange:
+                if isinstance(expected, str):
+                    expected = expected.encode('ascii')
                 while expected not in output:
                     self.assertTrue(select.select([tty], [], [], 20)[0], output)
-                    output += os.read(tty, 4096)
-            self.assertEqual(process.wait(timeout=20), 23, output)
+                    try:
+                        chunk = os.read(tty, 4096)
+                    except OSError:
+                        chunk = b''
+                    self.assertTrue(chunk, f'Missing {expected!r}: {output!r}')
+                    output += chunk
+                if answer is not None:
+                    os.write(tty, b'\x04' if answer == '\x04' else answer.encode('ascii') + b'\n')
+            self.assertEqual(process.wait(timeout=20), code, output)
         finally:
             os.close(tty)
             process.kill()
@@ -229,6 +243,72 @@ class Launchers(unittest.TestCase):
                 self.assertIn('Python 3.10', result.stderr, result)
                 self.assertEqual(server.requests, [])
             self.assertEqual(list(temp.iterdir()), [])
+
+    def test_guided_usb_console(self):
+        build_fixture = runpy.run_path(str(ROOT / 'test/usb-package-test.py'))['build_fixture']
+        node = shutil.which('node')
+        self.assertIsNotNone(node, 'Node must be on PATH for the guided console test')
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'scripts').mkdir()
+            (root / 'src').mkdir()
+            shutil.copyfile(ROOT / 'scripts/setup.mjs', root / 'scripts/setup.mjs')
+            shutil.copyfile(ROOT / 'src/resolve-codex.mjs', root / 'src/resolve-codex.mjs')
+            flasher = (ROOT / 'scripts/install-display.py').read_text(encoding='utf-8')
+            entry = "if __name__ == '__main__':\n    main()"
+            self.assertIn(entry, flasher)
+            # Keep validation, both prompt gates and port mapping real; replace only external effects.
+            flasher = flasher.replace(entry, '''
+import time
+
+def provision(cmd, **kwargs):
+    if '-m' in cmd and 'pip' in cmd:
+        Path(__file__).with_name('provisioned').touch()
+        print('Fixture provision: esptool==4.12.0', flush=True)
+        time.sleep(0.15)
+
+def ports(cmd, **kwargs):
+    return b'[["COM5", "USB Serial/JTAG"], ["COM9", "USB UART"]]'
+
+def write_with_progress(cmd, cwd):
+    assert cmd[cmd.index('--port') + 1] == 'COM9', cmd
+    Path(__file__).with_name('write-boundary').touch()
+    print('Fixture flash boundary: COM9 (no device opened)', flush=True)
+
+subprocess.run = provision
+subprocess.check_output = ports
+''' + entry)
+            (root / 'scripts/install-display.py').write_text(flasher, encoding='utf-8')
+            build, archive = root / 'build', root / 'baseline.zip'
+            build_fixture(build, 'baseline')
+            subprocess.run([sys.executable, ROOT / 'scripts/package-display.py', build, archive], check=True, timeout=20)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            command = [node, str(root / 'scripts/setup.mjs'), '--flash-only', '--bundle', str(archive), '--sha256', digest]
+            env = dict(os.environ, PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ['PATH'])
+            terminal = self.assert_windows_prompt if os.name == 'nt' else self.assert_prompt
+            board = ('Type FLASH to continue:', 'FLASH')
+            install = ('Type INSTALL to continue:', 'INSTALL')
+            port = 'Port number (Enter to cancel):'
+            cases = [
+                ('decline', (board, (install[0], ''), ('USB tool installation declined', None)), 1),
+                ('invalid', (board, (install[0], 'yes'), ('invalid USB tool installation', None)), 1),
+                ('cancel port', (board, install, (port, ''), ('port selection cancelled', None)), 1),
+                ('select port', (board, install, ('Fixture provision:', None), ('2. COM9 (USB UART)', None),
+                                 (port, '2'), ('Fixture flash boundary: COM9', None),
+                                 ('Type BOOTED to continue:', 'BOOTED')), 0),
+            ]
+            if os.name == 'posix':
+                cases.append(('EOF', (board, (install[0], '\x04'), ('input closed before USB tool installation', None),
+                                      ('Terminal input closed before an answer', None)), 1))
+            for name, exchange, code in cases:
+                with self.subTest(case=name):
+                    provisioned, write = (root / 'scripts' / record for record in ('provisioned', 'write-boundary'))
+                    provisioned.unlink(missing_ok=True)
+                    write.unlink(missing_ok=True)
+                    terminal(command, env, exchange=exchange, code=code)
+                    self.assertEqual(provisioned.exists(), name in ('cancel port', 'select port'))
+                    self.assertEqual(write.exists(), name == 'select port')
+                    print(f'{sys.platform} console USB flow: {name} passed (no hardware)', flush=True)
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("curl"), "Unix Bash and curl required")
     def test_bash(self):

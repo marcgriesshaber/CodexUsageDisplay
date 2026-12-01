@@ -233,7 +233,8 @@ class UsbPackageTest(unittest.TestCase):
                   patch('subprocess.run') as provision,
                   patch.dict(os.environ, {'PIP_TARGET': 'not-the-environment', 'PIP_CONFIG_FILE': 'foreign.ini'}),
                   patch('builtins.input') as prompt):
-                for args, code in (([], 0), (['--f'], 2), (['--flash', '--port='], 1)):
+                for args, code in (([], 0), (['--f'], 2), (['--flash', '--port='], 1),
+                                   (['--flash', '--stdio-prompts'], 2)):
                     _, _, flash = self.invoke_installer(installer, *args, exit_code=code)
                     flash.assert_not_called()
                 _, error, flash = self.invoke_installer(installer, '--flash', exit_code=1)
@@ -243,9 +244,12 @@ class UsbPackageTest(unittest.TestCase):
                 prompt.assert_not_called()
                 provision.assert_not_called()
 
-                prompt.side_effect = ['']
-                _, error, flash = self.invoke_installer(installer, '--flash', interactive=True, exit_code=1)
-                self.assertIn('installation declined', error)
+                for answer, diagnostic in (('', 'installation declined'), ('yes', 'invalid USB tool installation'),
+                                           (EOFError, 'input closed before USB tool installation')):
+                    prompt.side_effect = [answer]
+                    _, error, flash = self.invoke_installer(installer, '--flash', interactive=True, exit_code=1)
+                    self.assertIn(diagnostic, error)
+                    flash.assert_not_called()
                 provision.assert_not_called()
                 comports.assert_not_called()
                 flash.assert_not_called()
@@ -291,7 +295,7 @@ class UsbPackageTest(unittest.TestCase):
                     ([com5], '', None, 1, 'port selection cancelled'),
                     ([com5], '0', None, 1, 'invalid port selection'),
                     ([com5], '2', None, 1, 'invalid port selection'),
-                    ([com5], '', EOFError, 1, 'port selection cancelled'),
+                    ([com5], '', EOFError, 1, 'input closed before port selection'),
                     ([com5], '', KeyboardInterrupt, 130, 'Installation interrupted'),
                 ):
                     with self.subTest(choice=choice, interrupt=interrupt, expected=expected):

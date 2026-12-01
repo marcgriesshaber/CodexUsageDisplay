@@ -1,6 +1,6 @@
 """Validate an ESP32-S3 USB package before flashing (never erases all flash)."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import hashlib
 import io
 import json
@@ -117,22 +117,27 @@ def validate_archive(path, expected):
         return validated_files(archive.read)[1]
 
 
-@contextmanager
-def flash_python():
-    package = f'esptool=={ESPTOOL_VERSION}'
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise ValueError('use an interactive terminal to approve USB tool installation')
+def read_answer(prompt, question, step):
     try:
-        consent = input(f'Download {package} and its dependencies from PyPI into a temporary Python environment? '
-                        'Type INSTALL to continue: ').strip()
-    except EOFError:
-        consent = ''
-    if consent != 'INSTALL':
+        return prompt(question).strip()
+    except EOFError as exc:
+        raise ValueError(f'input closed before {step}; no device accessed') from exc
+
+
+@contextmanager
+def flash_python(prompt):
+    package = f'esptool=={ESPTOOL_VERSION}'
+    consent = read_answer(prompt, f'Download {package} and its dependencies from PyPI into a temporary Python environment? '
+                          'Type INSTALL to continue: ', 'USB tool installation approval')
+    if not consent:
         raise ValueError('USB tool installation declined; no device accessed')
+    if consent != 'INSTALL':
+        raise ValueError('invalid USB tool installation response (expected INSTALL); no device accessed')
     with tempfile.TemporaryDirectory(prefix='codex-meter-usb-') as folder:
         environment = Path(folder, 'venv')
         try:
-            subprocess.run([sys.executable, '-I', '-B', '-m', 'venv', str(environment)], check=True, timeout=90)
+            subprocess.run([sys.executable, '-I', '-B', '-m', 'venv', str(environment)],
+                           stdin=subprocess.DEVNULL, stdout=sys.stdout, check=True, timeout=90)
         except subprocess.SubprocessError as exc:
             raise ValueError('could not create the USB environment; Python 3.10+ needs venv and ensurepip '
                              '(on Debian/Ubuntu install python3-venv)') from exc
@@ -143,29 +148,27 @@ def flash_python():
         try:
             subprocess.run([*isolated, '-m', 'pip', '--isolated', '--require-virtualenv', 'install', '--disable-pip-version-check',
                             '--no-input', '--no-cache-dir', '--index-url', 'https://pypi.org/simple', package],
-                           env=env, check=True, timeout=300)
+                           stdin=subprocess.DEVNULL, stdout=sys.stdout, env=env, check=True, timeout=300)
             subprocess.run([*isolated, '-c', 'import sys, esptool; from serial.tools.list_ports import comports; '
-                            'sys.exit(esptool.__version__ != sys.argv[1])', ESPTOOL_VERSION], check=True, timeout=15)
+                            'sys.exit(esptool.__version__ != sys.argv[1])', ESPTOOL_VERSION],
+                           stdin=subprocess.DEVNULL, stdout=sys.stdout, check=True, timeout=15)
         except subprocess.SubprocessError as exc:
             raise ValueError(f'could not install or verify {package}; check internet access to PyPI '
                              'and retry. No device accessed.') from exc
         yield isolated
 
 
-def select_port(python):
+def select_port(python, prompt):
     output = subprocess.check_output([*python, '-c', 'import json; from serial.tools.list_ports import comports; '
                                       'print(json.dumps(sorted((p.device, p.description) for p in comports() '
-                                      'if p.vid is not None and p.pid is not None)))'], timeout=15)
+                                      'if p.vid is not None and p.pid is not None)))'], stdin=subprocess.DEVNULL, timeout=15)
     ports = json.loads(output)
     if not ports:
         raise ValueError('no USB serial ports found; check the USB data cable and boot mode, or specify --port')
     print('Select the port of your Waveshare ESP32-S3-Touch-AMOLED-2.16. USB entries are not board identification.')
     for number, (device, description) in enumerate(ports, start=1):
         print(f'  {number}. {device} ({description})')
-    try:
-        choice = input('Port number (Enter to cancel): ').strip()
-    except EOFError:
-        choice = ''
+    choice = read_answer(prompt, 'Port number (Enter to cancel): ', 'port selection')
     if not choice:
         raise ValueError('port selection cancelled; no device accessed')
     for number, (device, _) in enumerate(ports, start=1):
@@ -191,7 +194,7 @@ def flash_command(python, layout, port):
 
 def write_with_progress(cmd, cwd):
     # esptool 4.x reports percentages for each image, not for the entire package.
-    with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    with subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, errors='replace') as child:
         assert child.stdout is not None  # opened with PIPE
         for line in child.stdout:
@@ -231,11 +234,15 @@ except (FatalError, OSError) as error:
 '''.replace('__ESPTOOL_VERSION__', repr(ESPTOOL_VERSION))
 
 
-def flash(layout, port, folder):
+def flash(layout, port, folder, prompt=None):
     if port is not None:
         validate_port(port)
-    with flash_python() as python:
-        port = select_port(python) if port is None else port
+    if prompt is None:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise ValueError('use an interactive terminal to approve USB tool installation')
+        prompt = input
+    with flash_python(prompt) as python:
+        port = select_port(python, prompt) if port is None else port
         cmd = flash_command(python, layout, port)
         print(f'Flashing on {port}. Keep USB connected through verification.', flush=True)
         write_with_progress(cmd, cwd=folder)
@@ -250,13 +257,17 @@ def main():
     parser.add_argument('--sha256', help='independently obtained trusted ZIP SHA-256')
     parser.add_argument('--port', help='e.g. COM5 or /dev/ttyACM0; select interactively if omitted with --flash')
     parser.add_argument('--flash', action='store_true', help='write to the selected board after interactive consent; default validates only')
+    parser.add_argument('--stdio-prompts', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if sys.version_info < (3, 10):
         parser.error('Python 3.10 or newer is required')
+    if args.stdio_prompts and (not args.archive or not args.flash or sys.stdin.isatty() or sys.stdout.isatty()):
+        parser.error('--stdio-prompts requires the guided archive flasher with piped input and output')
     try:
         if args.archive is not None:
             files = validate_archive(args.archive, args.sha256)
-            print('Trusted ZIP SHA-256, image checksums and baseline layout verified.', flush=True)
+            print('Trusted ZIP SHA-256, image checksums and baseline layout verified.', flush=True,
+                  file=sys.stderr if args.stdio_prompts else sys.stdout)
             if not args.flash:
                 print('No device accessed.', flush=True)
                 return
@@ -265,7 +276,18 @@ def main():
                     destination = Path(folder, name)
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     destination.write_bytes(files[name])
-                flash('baseline', args.port, folder)
+                if args.stdio_prompts:
+                    protocol = sys.stdout
+
+                    def prompt(question):
+                        sys.stdout.flush()  # Flush the port list before asking Node to read the answer.
+                        print(question, file=protocol, flush=True)
+                        return input()
+
+                    with redirect_stdout(sys.stderr):
+                        flash('baseline', args.port, folder, prompt)
+                else:
+                    flash('baseline', args.port, folder)
             return
         if args.sha256 is not None:
             parser.error('--sha256 requires --archive')
