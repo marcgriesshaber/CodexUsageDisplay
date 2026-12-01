@@ -42,6 +42,14 @@ cache to the device over Wi-Fi or BLE.
 irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 | iex
 ```
 
+`CodexMeter: checking for Python ...` erscheint erst, nachdem `irm` den Launcher geladen hat. Bleibt es davor still, brich mit `Strg+C` ab und prüfe den ersten Download separat (führt nichts aus):
+
+```powershell
+$launcher = irm 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
+```
+
+Danach kannst du den geladenen Launcher mit `& ([scriptblock]::Create($launcher)) --dry-run` ohne Gerät prüfen. Ab dem ersten `CodexMeter:`-Hinweis zeigen die Meldungen, ob der Launcher Python prüft, den Bootstrap lädt oder den Assistenten gestartet hat.
+
 Wähle im Assistenten die Version. Gibt es noch keine stabile Version, wähle ausdrücklich **Preview**. Bei einem neuen Board brauchst du ein USB-Datenkabel und das passende Recovery-Image; bestätige den Flash nur für dein Modell und den richtigen COM-Port. Ein bereits eingerichtetes Display mit kompatibler Begleitfirmware musst du nicht erneut flashen. [Schritt für Schritt: Begleitdienst, Kopplung und Verbindungstest](docs/BEGLEITDIENST.md).
 
 > **Welche Firmware ist für mein Display gedacht?** Die USB-Beta ist die Variante mit Windows-Begleitdienst. Das entpackte ZIP mit `py .\install-display.py` zuerst ohne Gerät prüfen. Erst nach Freigabe und gesicherter Wiederherstellung `py .\install-display.py --flash` aufrufen und den passenden COM-Port wählen. Voraussetzungen und Wiederherstellung stehen in der [USB-Anleitung](docs/INSTALLATION.md). Die folgenden Upstream-Anweisungen und Hardwareergebnisse beziehen sich auf den PC-gestützten Ansatz, nicht auf eine Abnahme des neuen Builds.

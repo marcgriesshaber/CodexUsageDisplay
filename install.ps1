@@ -9,6 +9,7 @@ if ($expected -cnotmatch '^[0-9a-f]{64}$') {
 }
 
 # Python's Windows launchers can otherwise install a runtime during discovery.
+Write-Host 'CodexMeter: checking for Python 3.10+...'
 $autoInstall = $env:PYTHON_MANAGER_AUTOMATIC_INSTALL
 $allowInstall = $env:PYLAUNCHER_ALLOW_INSTALL
 $alwaysInstall = $env:PYLAUNCHER_ALWAYS_INSTALL
@@ -20,16 +21,41 @@ try {
     foreach ($candidate in 'py', 'python3', 'python') {
         $command = Get-Command $candidate -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $command) { continue }
-        $selector = @()
-        if ($candidate -eq 'py') { $selector = @('-3') }
+        Write-Host "CodexMeter: probing $candidate (up to 5 seconds)..."
+        $start = New-Object Diagnostics.ProcessStartInfo
+        $start.FileName = $command.Source
+        $start.Arguments = '-I -X utf8 -c "import sys; sys.exit(1) if sys.version_info < (3, 10) else print(sys.executable)"'
+        if ($candidate -eq 'py') { $start.Arguments = '-3 ' + $start.Arguments }
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardInput = $true
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.StandardOutputEncoding = [Text.Encoding]::UTF8
+        $process = $null
         try {
-            $probe = & $command.Source @selector -I -c 'import sys; sys.exit(1) if sys.version_info < (3, 10) else print(sys.executable)' 2>$null
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $process = [Diagnostics.Process]::Start($start)
+            $process.StandardInput.Close()
+            $stdout = $process.StandardOutput.ReadToEndAsync()
+            $stderr = $process.StandardError.ReadToEndAsync()
+            if (-not ([Threading.Tasks.Task]::WaitAll(@($stdout, $stderr), 5000) -and
+                      $process.WaitForExit([Math]::Max(0, 5000 - $clock.ElapsedMilliseconds)))) {
+                Write-Warning "Python probe timed out: $candidate. Trying the next candidate."
+                continue
+            }
+            $probe = $stdout.Result.TrimEnd("`r", "`n")
+            if ($process.ExitCode -eq 0 -and $probe -and (Test-Path -LiteralPath $probe -PathType Leaf)) {
+                $python = $probe
+                break
+            }
         } catch {
-            continue
-        }
-        if ($LASTEXITCODE -eq 0 -and $probe -is [string] -and (Test-Path -LiteralPath $probe -PathType Leaf)) {
-            $python = $probe
-            break
+            Write-Warning "Could not probe ${candidate}: $($_.Exception.GetBaseException().Message)"
+        } finally {
+            if ($process) {
+                try { if (-not $process.HasExited) { $process.Kill() } } catch { }
+                $process.Dispose()
+            }
         }
     }
 } finally {
@@ -39,25 +65,40 @@ try {
 }
 if (-not $python) { throw 'Python 3.10 or newer is required. Install it and run this launcher again.' }
 
-$bootstrap = [IO.Path]::GetTempFileName()
+Add-Type -AssemblyName System.Net.Http
+$handler = New-Object Net.Http.HttpClientHandler
+$handler.AllowAutoRedirect = $false
+$client = [Net.Http.HttpClient]::new($handler)
+$client.Timeout = [TimeSpan]::FromSeconds(30)
+$client.MaxResponseContentBufferSize = 1MB
+$bootstrap = $null
 try {
+    $bootstrap = [IO.Path]::GetTempFileName()
     $verified = $false
     # The feature ref also lets a reviewed launcher run before its bootstrap reaches main.
     foreach ($ref in 'main', 'feature/release-picker') {
+        Write-Host "CodexMeter: downloading the installer bootstrap ($ref, up to 30 seconds)..."
         try {
-            Invoke-WebRequest -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 30 -OutFile $bootstrap -Uri "$raw/$ref/scripts/release-install.py"
+            $download = $client.GetByteArrayAsync("$raw/$ref/scripts/release-install.py")
+            if (-not $download.Wait(30000)) { throw 'Download timed out (30 seconds).' }
+            [IO.File]::WriteAllBytes($bootstrap, $download.Result)
         } catch {
+            Write-Warning "Bootstrap download failed (${ref}): $($_.Exception.GetBaseException().Message)"
             continue
         }
         if ((Get-FileHash -LiteralPath $bootstrap -Algorithm SHA256).Hash -eq $expected) {
             $verified = $true
             break
         }
+        Write-Warning "Bootstrap SHA256 mismatch ($ref)."
     }
     if (-not $verified) { throw 'Could not download an installer bootstrap matching the pinned SHA256.' }
 
-    & $python -I $bootstrap @args
+    Write-Host 'CodexMeter: bootstrap verified; starting release setup...'
+    # Keep the terminal attached for the release picker; flush output even when redirected.
+    & $python -I -u $bootstrap @args
     exit $LASTEXITCODE
 } finally {
-    Remove-Item -LiteralPath $bootstrap -Force
+    $client.Dispose()
+    if ($bootstrap) { Remove-Item -LiteralPath $bootstrap -Force }
 }

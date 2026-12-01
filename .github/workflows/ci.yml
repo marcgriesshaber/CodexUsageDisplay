@@ -29,7 +29,8 @@ jobs:
           python-version: '3.13'
       - run: npm run setup -- --dry-run
       - run: npm test
-      - run: python test/release-launchers-test.py
+      - name: Test release launchers (native Windows PowerShell 5.1 on Windows)
+        run: python test/release-launchers-test.py -v
       - run: python test/release-install-test.py
 
   esp32s3-baseline:
