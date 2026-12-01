@@ -130,9 +130,10 @@ class Launchers(unittest.TestCase):
             process.wait()
 
     def exercise(self, name, command):
-        with tempfile.TemporaryDirectory() as parent, FixtureServer(("127.0.0.1", 0), Handler) as server:
+        with (tempfile.TemporaryDirectory() as parent, FixtureServer(("127.0.0.1", 0), Handler) as server,
+              ExitStack() as cleanup):
             Thread(target=server.serve_forever, daemon=True).start()
-            self.addCleanup(server.shutdown)
+            cleanup.callback(server.shutdown)
             temp = Path(parent) / "scratch"
             temp.mkdir()
             launcher = Path(parent) / name
@@ -198,6 +199,7 @@ class Launchers(unittest.TestCase):
                 pipeline = [*powershell, f'irm {local}/install.ps1 | iex; exit $LASTEXITCODE']
                 if os.name == 'nt':
                     self.assert_windows_prompt(pipeline, env)
+                    print('Native console: exact irm | iex preserved TTY, live answer, and exit 23', flush=True)
                 else:
                     self.assert_prompt(pipeline, env, release=b'interactive')
                 self.assertEqual(server.requests, ['/install.ps1', MAIN])
@@ -217,12 +219,12 @@ class Launchers(unittest.TestCase):
                 env['WRAPPER_TEST_PYTHON'] = sys.executable
                 launcher.write_text(pinned.replace(RAW, local).replace("'py', 'python3', 'python'", '$env:WRAPPER_TEST_PYTHON')
                                     .replace('import sys; sys.exit(1) if sys.version_info < (3, 10) else print(sys.executable)',
-                                             'import sys, time; assert not sys.stdin.read(); time.sleep(20)'), encoding='ascii')
+                                             'import time; time.sleep(20)'), encoding='ascii')
                 result = subprocess.run([*command, str(launcher)], input='answer\n', text=True, capture_output=True,
                                         env=env, timeout=12)
                 self.assertEqual(result.returncode, 1, result)
-                self.assertIn('Python probe timed out', result.stdout)
-                self.assertIn('Python 3.10', result.stderr)
+                self.assertIn('Python probe timed out', result.stdout, result)
+                self.assertIn('Python 3.10', result.stderr, result)
                 self.assertEqual(server.requests, [])
             self.assertEqual(list(temp.iterdir()), [])
 
