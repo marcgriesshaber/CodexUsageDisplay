@@ -5,7 +5,7 @@ import http from "node:http";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { newEvidence, saveToDisplay } from "../scripts/pair-display.mjs";
+import { newEvidence, saveToDisplay, selectWifiDisplay } from "../scripts/pair-display.mjs";
 
 const executeFile = promisify(execFile);
 const script = fileURLToPath(new URL("../scripts/pair-display.mjs", import.meta.url));
@@ -81,6 +81,28 @@ test("verification requires fresh, transport-specific daemon evidence and matche
   }
 });
 
+test("guided discovery refreshes, filters and requires explicit selection or secure pairing", async () => {
+  const now = new Date().toISOString();
+  const state = { v: 1, wifi: { enabled: true, authenticatedPeers: [
+    { address: "::ffff:192.168.1.8", at: now }, { address: "192.168.1.9", at: now },
+    { address: "192.168.1.8", at: now }, { address: "127.0.0.1", at: now },
+    { address: "192.168.1.10", at: "2000-01-01T00:00:00Z" }, { address: "not an IP", at: now },
+    { address: "192.168.1.11", at: "2999-01-01T00:00:00Z" },
+  ] } };
+  const answers = ["r", "9", "2"], output = [];
+  let probes = 0;
+  const options = await selectWifiDisplay(async () => ++probes === 1 ? {} : state,
+    async () => answers.shift(), (line) => output.push(line));
+  assert.deepEqual(options, { command: "verify", device: "192.168.1.9" });
+  assert.deepEqual([...new Set(output.filter((line) => line.includes("Display at")))],
+    ["  1. Display at 192.168.1.8", "  2. Display at 192.168.1.9"]);
+  assert.match(output.join("\n"), /No recently authenticated display found/);
+  assert.deepEqual(await selectWifiDisplay(async () => ({}), async () => "pair", () => {}), { command: "pair" });
+  await assert.rejects(selectWifiDisplay(async () => state, async () => "", () => {}), /cancelled/);
+  assert.equal(newEvidence(state, { transport: "wifi", device: options.device }, Date.parse(now)), false);
+  assert.equal(newEvidence(state, { transport: "wifi", device: options.device }, Date.parse(now) - 1), true);
+});
+
 test("headless verify does not read the token and cannot succeed from a reachable daemon or stale sync", async (t) => {
   const requested = [];
   const port = await server(t, (req, res) => {
@@ -98,9 +120,11 @@ test("Wi-Fi verification waits for a new authenticated request from the specifie
   let requests = 0;
   const port = await server(t, (_req, res) => {
     const n = ++requests;
+    const now = new Date().toISOString();
     res.end(JSON.stringify({ v: 1, wifi: { enabled: true, bind: "0.0.0.0",
-      lastAuthenticatedAt: n === 1 ? null : new Date().toISOString(),
-      lastAuthenticatedRemoteAddress: n >= 3 ? "192.168.1.8" : "192.168.1.9" } }));
+      lastAuthenticatedAt: now, lastAuthenticatedRemoteAddress: "192.168.1.9",
+      authenticatedPeers: [{ address: "192.168.1.9", at: now },
+        { address: "192.168.1.8", at: n >= 3 ? now : "2000-01-01T00:00:00Z" }] } }));
   });
   const { stdout } = await executeFile(process.execPath, [script, "verify", "--transport", "wifi", "--device",
     "192.168.1.8", "--port", `${port}`, "--timeout", "4"]);

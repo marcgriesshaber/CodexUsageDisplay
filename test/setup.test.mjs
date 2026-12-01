@@ -70,6 +70,17 @@ test("ZIP/board and LAN gates precede writes; flash-only reports the separate ho
   assert.deepEqual(calls, []);
 });
 
+test("interactive installer defaults to Wi-Fi discovery without even probing USB", async () => {
+  const { calls, questions, options } = harness({ answers: ["", "LAN"] });
+  assert.equal(await setup(["--bundle", "bundle.zip", "--sha256", digest], options), 0);
+  assert.match(questions[0], /look for a Wi-Fi display without flashing/);
+  assert.deepEqual(calls, [["host-service.mjs", "install"], ["host-service.mjs", "status"], ["pair-display.mjs"]]);
+
+  const usb = harness({ answers: ["USB", "FLASH", "BOOTED", "LAN"] });
+  assert.equal(await setup(["--bundle", "bundle.zip", "--sha256", digest], usb.options), 0);
+  assert.ok(usb.calls.some(([name, ...args]) => name === "install-display.py" && args.includes("--flash")));
+});
+
 test("owner login is private, and the service runs before pairing without flashing again", async (t) => {
   t.mock.method(os, "userInfo", () => ({ homedir: "/synthetic-owner" }));
   const env = process.env;

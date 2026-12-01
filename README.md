@@ -26,7 +26,23 @@ cache to the device over Wi-Fi or BLE.
 
 </div>
 
-**Einmal per USB, danach per WLAN:** [Deutsche Installationsanleitung für den Begleitdienst](docs/BEGLEITDIENST.md), mit [Release-Installation ohne Git-Checkout](docs/BEGLEITDIENST.md#download-ohne-git-checkout-auch-per-ssh). Der Release-Starter verwendet das stabile Release; Vorschauen sind nur mit `--preview` zugelassen. Für den Trockenlauf brauchst du kein angeschlossenes Gerät.
+**Windows: Installation mit einem PowerShell-Befehl**
+
+Öffne PowerShell auf dem PC, auf dem der Begleitdienst später laufen soll. Du brauchst Python 3.10+ und Node.js 20+, aber keinen Git-Klon und keinen manuellen ZIP-Download. Die Befehle führen den [Launcher dieses Repositorys](install.ps1) aus.
+
+**Erst ohne Display prüfen** (kein Flash, keine Dienstinstallation):
+
+```powershell
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1'))) --dry-run
+```
+
+**Mit Display installieren:**
+
+```powershell
+irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 | iex
+```
+
+Wähle im Assistenten die Version. Gibt es noch keine stabile Version, wähle ausdrücklich **Preview**. Bei einem neuen Board brauchst du ein USB-Datenkabel und das passende Recovery-Image; bestätige den Flash nur für dein Modell und den richtigen COM-Port. Ein bereits eingerichtetes Display mit kompatibler Begleitfirmware musst du nicht erneut flashen. [Schritt für Schritt: Begleitdienst, Kopplung und Verbindungstest](docs/BEGLEITDIENST.md).
 
 > **Welche Firmware ist für mein Display gedacht?** Die USB-Beta ist die Variante mit Windows-Begleitdienst. Das entpackte ZIP mit `py .\install-display.py` zuerst ohne Gerät prüfen. Erst nach Freigabe und gesicherter Wiederherstellung `py .\install-display.py --flash` aufrufen und den passenden COM-Port wählen. Voraussetzungen und Wiederherstellung stehen in der [USB-Anleitung](docs/INSTALLATION.md). Die folgenden Upstream-Anweisungen und Hardwareergebnisse beziehen sich auf den PC-gestützten Ansatz, nicht auf eine Abnahme des neuen Builds.
 >
