@@ -784,7 +784,7 @@ static void create_overview_page(lv_obj_t *screen)
                                 lv_color_hex(COLOR_PRIMARY_TEXT));
     lv_obj_set_width(s_ui.remaining, 220);
     lv_obj_set_style_text_align(s_ui.remaining, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align_to(s_ui.remaining, s_ui.ring, LV_ALIGN_CENTER, 0, -12);
+    lv_obj_align_to(s_ui.remaining, s_ui.ring, LV_ALIGN_CENTER, 0, 0);
     lv_obj_set_style_transform_pivot_x(s_ui.remaining, lv_pct(50), 0);
     lv_obj_set_style_transform_pivot_y(s_ui.remaining, lv_pct(50), 0);
     lv_obj_set_style_transform_scale(s_ui.remaining, 384, 0);
@@ -796,7 +796,7 @@ static void create_overview_page(lv_obj_t *screen)
     lv_obj_set_pos(s_ui.window, 140, 278);
 
     s_ui.reset = make_label(s_ui.overview_page, "Waiting for usage data",
-                            &lv_font_montserrat_20, lv_color_hex(COLOR_PRIMARY_TEXT));
+                            &lv_font_montserrat_24, lv_color_hex(COLOR_PRIMARY_TEXT));
     lv_obj_set_width(s_ui.reset, 392);
     lv_label_set_long_mode(s_ui.reset, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(s_ui.reset, LV_TEXT_ALIGN_CENTER, 0);

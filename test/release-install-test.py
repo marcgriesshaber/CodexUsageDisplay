@@ -279,6 +279,7 @@ class ReleaseInstallTest(unittest.TestCase):
     def test_forwards_wizard_options_with_verified_bundle_and_inherited_stdio(self):
         self.exercise_wizard(['--dry-run', '--preview', f'--version={TAG}', '--flash-only', '--skip-pairing', '--port=port with spaces'])
         self.exercise_wizard(['--dry-run', '--skip-flash', '--skip-pairing'])
+        self.exercise_wizard(['--dry-run', '--phone-setup', '--port=COM3'])
         self.exercise_wizard(['--preview', '--flash-only'], persistent=True)
 
     def exercise_wizard(self, args, persistent=False):

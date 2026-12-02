@@ -374,7 +374,7 @@ def run(args):
     with tempfile.TemporaryDirectory(prefix='codex-meter-download-') as temp:
         temp = Path(temp)
         runtime_zip = download(tag, runtime, temp, token)
-        wizard_args = [f'--{flag}' for flag in ('dry-run', 'skip-flash', 'flash-only', 'skip-pairing')
+        wizard_args = [f'--{flag}' for flag in ('dry-run', 'skip-flash', 'flash-only', 'skip-pairing', 'phone-setup')
                        if getattr(args, flag.replace('-', '_'))]
         if args.port is not None:
             wizard_args.append(f'--port={args.port}')
@@ -411,13 +411,14 @@ def main(argv=None):
     flash.add_argument('--skip-flash', action='store_true')
     flash.add_argument('--flash-only', action='store_true')
     parser.add_argument('--skip-pairing', action='store_true')
+    parser.add_argument('--phone-setup', action='store_true', help='pair over USB and enter Wi-Fi details on a phone (Windows)')
     parser.add_argument('--port', metavar='USB_PORT')
     args = parser.parse_args(argv)
     if args.draft and args.version is None:
         parser.error('--draft requires an exact --version TAG')
     if args.version is not None and not RELEASE_TAG.fullmatch(args.version):
         parser.error('--version must be an exact GitHub release tag (for example, v1.2.3)')
-    if args.skip_flash and args.port is not None:
+    if args.skip_flash and args.port is not None and not args.phone_setup:
         parser.error('--port cannot be used with --skip-flash')
     try:
         return run(args)
