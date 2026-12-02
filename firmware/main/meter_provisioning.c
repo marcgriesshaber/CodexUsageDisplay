@@ -10,6 +10,7 @@
 #include <strings.h>
 
 #include "esp_http_server.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -152,6 +153,8 @@ static char s_setup_psk[16];
 static bool s_running;
 static bool s_restart_pending;
 static esp_timer_handle_t s_restart_timer;
+enum { SETUP_NETWORK_LIMIT = 16, SETUP_SSID_CAPACITY = 33 };
+static char (*s_networks)[SETUP_SSID_CAPACITY];
 
 static void clear_sensitive(void *data, size_t length)
 {
@@ -478,20 +481,40 @@ static bool phone_identity(meter_config_t *config)
            (config->pairing_token[0] && (config->host_id[0] || config->manual_host[0]));
 }
 
-static esp_err_t send_wifi_options(httpd_req_t *request)
+static void scan_setup_networks(void)
 {
+    if (!s_networks) {
+        s_networks = heap_caps_calloc(SETUP_NETWORK_LIMIT, sizeof(*s_networks),
+                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    if (!s_networks) return;
+    memset(s_networks, 0, SETUP_NETWORK_LIMIT * sizeof(*s_networks));
     wifi_scan_config_t scan = {0};
     scan.scan_time.active.max = 100;
-    if (esp_wifi_scan_start(&scan, true) != ESP_OK) return ESP_OK;
-    esp_err_t result = ESP_OK;
-    for (unsigned i = 0; i < 16 && result == ESP_OK; ++i) {
+    if (esp_wifi_scan_start(&scan, true) != ESP_OK) return;
+    for (unsigned i = 0; i < SETUP_NETWORK_LIMIT; ++i) {
         wifi_ap_record_t ap;
         if (esp_wifi_scan_get_ap_record(&ap) != ESP_OK) break;
-        if (!ap.ssid[0]) continue;
+        memcpy(s_networks[i], ap.ssid, SETUP_SSID_CAPACITY - 1);
+    }
+    esp_wifi_clear_ap_list();
+}
+
+static esp_err_t send_wifi_options(httpd_req_t *request)
+{
+    esp_err_t result = ESP_OK;
+    for (unsigned i = 0; s_networks && i < SETUP_NETWORK_LIMIT && result == ESP_OK; ++i) {
+        const char *ssid = s_networks[i];
+        if (!ssid[0]) continue;
+        bool duplicate = false;
+        for (unsigned previous = 0; previous < i; ++previous) {
+            if (strcmp(s_networks[previous], ssid) == 0) duplicate = true;
+        }
+        if (duplicate) continue;
         char escaped[32 * 6 + 1];
         size_t used = 0;
-        for (size_t j = 0; j < 32 && ap.ssid[j]; ++j) {
-            unsigned char byte = ap.ssid[j];
+        for (size_t j = 0; ssid[j]; ++j) {
+            unsigned char byte = ssid[j];
             if (strchr("&<>\"'", byte) || byte < 32) {
                 used += snprintf(escaped + used, sizeof(escaped) - used, "&#%u;", byte);
             } else {
@@ -503,7 +526,6 @@ static esp_err_t send_wifi_options(httpd_req_t *request)
         snprintf(option, sizeof(option), "<option value=\"%s\">%s</option>", escaped, escaped);
         result = httpd_resp_sendstr_chunk(request, option);
     }
-    esp_wifi_clear_ap_list();
     return result;
 }
 
@@ -760,7 +782,13 @@ static esp_err_t configure_setup_ap(bool apsta)
         return result;
     }
 #if !CONFIG_METER_TRANSPORT_BLE
-    apsta = true; // Scanning requires the station interface, even before joining Wi-Fi.
+    // Scan before creating the access point. STA+AP together exhausts the DMA heap on this board.
+    if (!s_wifi_was_started && esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK &&
+        esp_wifi_start() == ESP_OK) {
+        scan_setup_networks();
+        result = esp_wifi_stop();
+        if (result != ESP_OK) return result;
+    }
 #endif
     result = esp_wifi_set_mode(apsta ? WIFI_MODE_APSTA : WIFI_MODE_AP);
     if (result != ESP_OK) {
@@ -882,6 +910,8 @@ esp_err_t meter_provisioning_stop(void)
 
     s_running = false;
     meter_usb_setup_enable(false);
+    free(s_networks);
+    s_networks = NULL;
     s_previous_mode = WIFI_MODE_NULL;
     s_wifi_was_started = false;
     memset(&s_current, 0, sizeof(s_current));

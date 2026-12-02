@@ -3,7 +3,10 @@
 #include <string.h>
 
 #include "driver/usb_serial_jtag.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
@@ -68,18 +71,27 @@ static void read_setup(void *unused)
     }
 }
 
+void meter_usb_setup_init(void)
+{
+    usb_serial_jtag_driver_config_t config = { .rx_buffer_size = 192, .tx_buffer_size = 128 };
+    esp_err_t result = usb_serial_jtag_driver_install(&config);
+    if (result != ESP_OK) {
+        ESP_LOGW("usb_setup", "Unable to initialize USB reader: %s", esp_err_to_name(result));
+        return;
+    }
+    if (xTaskCreateWithCaps(read_setup, "usb_setup", 2048, NULL, 4, &reader,
+                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+        ESP_LOGW("usb_setup", "Unable to allocate USB reader task");
+        usb_serial_jtag_driver_uninstall();
+        return;
+    }
+    ESP_LOGI("usb_setup", "USB pairing receiver ready");
+}
+
 void meter_usb_setup_enable(bool enabled)
 {
-    if (enabled && !reader) {
-        usb_serial_jtag_driver_config_t config = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-        if (usb_serial_jtag_driver_install(&config) != ESP_OK) return;
-        if (xTaskCreate(read_setup, "usb_setup", 2048, NULL, 4, &reader) != pdPASS) {
-            usb_serial_jtag_driver_uninstall();
-            return;
-        }
-    }
     portENTER_CRITICAL(&lock);
-    active = enabled;
+    active = enabled && reader;
     if (!active) {
         memset(host_id, 0, sizeof(host_id));
         memset(token, 0, sizeof(token));

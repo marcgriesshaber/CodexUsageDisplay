@@ -19,6 +19,7 @@
 #include "meter_display.h"
 #include "meter_orientation.h"
 #include "meter_ui.h"
+#include "meter_usb_setup.h"
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "sdkconfig.h"
@@ -293,6 +294,10 @@ void app_main(void)
 {
     ESP_ERROR_CHECK(nvs_flash_init());
     const char *reset_error = apply_pending_factory_reset();
+#if !CONFIG_METER_WIFI_STANDALONE && !CONFIG_METER_TRANSPORT_BLE
+    // Allocate the USB receiver before the panel and network reserve internal memory.
+    if (!reset_error) meter_usb_setup_init();
+#endif
     load_display_settings();
     meter_ui_configure_reset(request_factory_reset, reset_error);
 
