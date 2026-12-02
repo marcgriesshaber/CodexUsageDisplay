@@ -242,16 +242,15 @@ api_json = lambda _: (releases, False)
 github_json = lambda _: ([], False)
 args = SimpleNamespace(version=None, preview=False, skip_flash=True)
 tag, *_ = select_release(args, True)
-assert tag == 'v1.1.0-beta.1', tag
+assert tag == 'v1.0.0', tag
+print('Stable release selected automatically', flush=True)
+assert input() == 'answer'
 raise SystemExit(23)
 '''
                     bootstrap = bootstrap.encode('utf-8')
                     server.responses = {MAIN: bootstrap, '/install.ps1': source.replace(RAW, local)
                                         .replace('RELEASE_BOOTSTRAP_HASH', hashlib.sha256(bootstrap).hexdigest()).encode('ascii')}
-                    self.assert_windows_prompt(pipeline, env, exchange=(
-                        ('> 1/3 Stable', ('Down',)), ('> 2/3 Preview', ('Enter',)),
-                        ('> 1/3 v1.1.0-beta.2', ('Down',)), ('> 2/3 v1.1.0-beta.1', ('Enter',)),
-                    ))
+                    self.assert_windows_prompt(pipeline, env, exchange=(('Stable release selected automatically', 'answer'),))
                     server.responses = {MAIN: BOOTSTRAP}
                 else:
                     self.assert_prompt(pipeline, env, release=b'interactive')

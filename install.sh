@@ -2,7 +2,7 @@
 # Parse the whole launcher before doing anything when piped into bash.
 {
     set -eu
-    expected='08a13cc44c45e4ea1097cea1b953eb8fc43d24bc487e7993ee8e36f24a3ec5d4'
+expected='925b25e7a5eea96ee529d80ba57d5cc72300da27e793b3abeae57540ee977226'
     raw='https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
     fail() { printf '%s\n' "$1" >&2; exit 1; }
 

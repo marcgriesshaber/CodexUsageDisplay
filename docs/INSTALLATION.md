@@ -1,8 +1,8 @@
-# USB-Baseline und Wiederherstellung
+# USB-Installation und Wiederherstellung
 
-**Nur für das Waveshare ESP32-S3-Touch-AMOLED-2.16.** Das ist die importierte Host-abhängige Testfirmware, kein Release für den standalone Betrieb. Keine produktiven WLAN- oder OpenAI-Zugangsdaten eingeben. Vor dem ersten Flash mit Besitzerfreigabe exakte Revision und Hersteller-Recovery-Image sichern; kein Flash bei abweichendem Modell. Siehe [Waveshare Board-Dokumentation](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16).
+**Nur für das Waveshare ESP32-S3-Touch-AMOLED-2.16 mit Begleitdienst.** Vor dem ersten Flash exakte Revision und passendes Hersteller-Recovery-Image sichern. Das USB-Paket für 1.1.0 richtet zwei OTA-Slots ein und behält WLAN- und Kopplungsdaten in NVS. Danach kannst du weitere Updates unter **Settings → Software update** prüfen und bestätigen. Für die Wiederherstellung dasselbe oder ein neueres `USB-ota.zip` per USB flashen. Das setzt den Boot-Slot auf die im ZIP enthaltene Factory-App zurück. [Waveshare Board-Dokumentation](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16).
 
-## Windows – USB-Test am Besitzergerät (noch nicht ausgeführt)
+## Windows – per USB flashen
 
 ### Ohne Build aus einem vertrauenswürdigen USB-Paket
 

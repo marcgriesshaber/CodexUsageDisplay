@@ -35,6 +35,8 @@ mkdir -- "$work/src" "$work/assets"
 # The container gets only committed source, release defaults, and the public key.
 git archive "$sha" | tar -x -C "$work/src"
 openssl pkey -in "$key" -pubout -out "$work/src/firmware/.release-public.pem"
+cmp "$work/src/firmware/ota-release-public.pem" "$work/src/firmware/.release-public.pem" ||
+    die 'This key does not match the public key distributed for companion OTA'
 profile="$work/src/firmware/.release-profile"
 printf 'CONFIG_METER_OTA_RELEASE_URL="%s"\n' "$ota_url" > "$profile"
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PROJECT_VERSION="${tag#v}" \
@@ -42,22 +44,32 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PROJECT_VERSION="${ta
     espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
     bash -ec '
         idf.py -DIDF_TARGET=esp32s3 -DMETER_INCLUDE_LOCAL_CONFIG=OFF \
-            "-DMETER_SDKCONFIG_PROFILE=sdkconfig.protected-development;sdkconfig.stable;.release-profile" \
+            "-DMETER_SDKCONFIG_PROFILE=sdkconfig.ota-development;sdkconfig.stable;.release-profile" \
             -DMETER_OTA_PUBLIC_KEY=/src/firmware/.release-public.pem -DPROJECT_VER="$PROJECT_VERSION" build
     '
 git show "$sha:firmware/dependencies.lock" | cmp - "$work/src/firmware/dependencies.lock"
 grep -Fxq "CONFIG_METER_OTA_RELEASE_URL=\"$ota_url\"" "$work/src/firmware/sdkconfig"
+grep -Fxq CONFIG_METER_OTA_ENABLED=y "$work/src/firmware/sdkconfig"
+grep -Fxq CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y "$work/src/firmware/sdkconfig"
+if grep -Eq '^CONFIG_(METER_WIFI_STANDALONE|SECURE_FLASH_ENC_ENABLED|SECURE_BOOT)=y$' "$work/src/firmware/sdkconfig"; then
+    die 'Resolved companion firmware unexpectedly enables standalone mode or device provisioning'
+fi
 
-bundle="CodexUsageDisplay-$tag-USB-provisioning.zip"
-python3 "$work/src/scripts/package-display.py" --layout protected "$work/src/firmware/build" "$work/assets/$bundle"
+bundle="CodexUsageDisplay-$tag-USB-ota.zip"
+python3 "$work/src/scripts/package-display.py" --layout ota "$work/src/firmware/build" "$work/assets/$bundle"
 python3 -m zipfile -e "$work/assets/$bundle" "$work/usb"
 python3 "$work/usb/install-display.py" --port COM5
 cp -- "$work/usb/codex_usage_meter.bin" "$work/assets/"
 python3 "$work/src/scripts/ota-manifest.py" sign --directory "$work/assets" --version "${tag#v}" --key "$key"
 python3 "$work/src/scripts/ota-manifest.py" verify --directory "$work/assets" --version "${tag#v}" \
     --key "$work/src/firmware/.release-public.pem"
-(cd -- "$work/assets"; sha256sum -- "$bundle" > "$bundle.sha256"; sha256sum --check "$bundle.sha256")
-assets=("$bundle" "$bundle.sha256" codex_usage_meter.bin ota-manifest.json ota-manifest.sig)
+python3 scripts/package-setup.py "$work/setup"
+mv -- "$work/setup/"CodexMeter-Setup.zip{,.sha256} "$work/assets/"
+(cd -- "$work/assets"; sha256sum -- "$bundle" > "$bundle.sha256"; sha256sum --check "$bundle.sha256" CodexMeter-Setup.zip.sha256)
+python3 -m zipfile -e "$work/assets/CodexMeter-Setup.zip" "$work/setup-check"
+node "$work/setup-check/scripts/setup.mjs" --dry-run --flash-only --bundle "$work/assets/$bundle" \
+    --sha256 "$(cut -d' ' -f1 "$work/assets/$bundle.sha256")"
+assets=("$bundle" "$bundle.sha256" codex_usage_meter.bin ota-manifest.json ota-manifest.sig CodexMeter-Setup.zip CodexMeter-Setup.zip.sha256)
 mkdir -- "$output"
 for asset in "${assets[@]}"; do mv -- "$work/assets/$asset" "$output/"; done
 printf 'Verified release assets: %s\n' "$output"
@@ -66,8 +78,8 @@ if [[ ${5:-} == --draft ]]; then
     require_remote_head
     cd -- "$output"
     gh release create "$tag" "${assets[@]}" --repo "github.com/$repo" --verify-tag --draft \
-        --prerelease=false --latest=false --generate-notes --title "CodexUsageDisplay $tag" \
-        --notes "Stable candidate built from $sha. The USB bundle is validation-only and requires separate owner-approved provisioning. Do not publish before review and physical-board acceptance."
+        --prerelease=false --latest=false --generate-notes --title "${tag#v}" \
+        --notes "Built from $sha. Upgrading from 1.0.0 requires one USB flash. Subsequent signed updates can be installed from Settings → Software update. Keep the USB bundle for recovery."
     expected=$(printf '%s\n' "${assets[@]}" | LC_ALL=C sort)
     actual=$(gh release view "$tag" --repo "github.com/$repo" --json isDraft,isPrerelease,assets \
         --jq 'select(.isDraft and (.isPrerelease | not)) | .assets[].name' | LC_ALL=C sort)

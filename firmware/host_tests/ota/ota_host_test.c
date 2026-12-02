@@ -151,5 +151,9 @@ int main(void)
     mode = 3;
     TEST(meter_ota_stage(base, &offer) == ESP_OK && begins == 8 && aborts == 6 && ends == 2 && selects == 1 && written == image_n);
     TEST(meter_ota_stage(base, &offer) == ESP_ERR_INVALID_STATE && begins == 8 && selects == 1);
+    manifest_n = load("protected/ota-manifest.json", manifest_fixture, sizeof(manifest_fixture));
+    signature_n = load("protected/ota-manifest.sig", signature_fixture, sizeof(signature_fixture));
+    mode = 0;
+    TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_RESPONSE);
     return 0;
 }

@@ -17,7 +17,7 @@ def openssl(*args, **kwargs):
     return subprocess.run(['openssl', *map(str, args)], check=True, **kwargs)
 
 
-def manifest(folder, version):
+def manifest(folder, version, layout):
     if not re.fullmatch(VERSION, version):
         raise ValueError('expected stable MAJOR.MINOR.PATCH')
     path = folder / IMAGE
@@ -38,7 +38,7 @@ def manifest(folder, version):
             raise ValueError('embedded firmware version does not match')
         image.seek(0)
         digest = hashlib.file_digest(image, 'sha256').hexdigest()
-    result = dict(schema=1, board=BOARD, version=version, image=IMAGE, size=size, sha256=digest)
+    result = dict(schema=2, board=BOARD, layout=layout, version=version, image=IMAGE, size=size, sha256=digest)
     return (json.dumps(result, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
 
 
@@ -47,6 +47,7 @@ def main():
     parser.add_argument('mode', choices=('sign', 'verify'))
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--version', required=True)
+    parser.add_argument('--layout', choices=('ota', 'protected'), default='ota')
     parser.add_argument('--key', type=Path, required=True, help='PEM private key for sign; PEM public key for verify')
     args = parser.parse_args()
     folder = args.directory
@@ -59,7 +60,7 @@ def main():
         result = openssl('ec', '-pubin', '-text', '-noout', input=public, stdout=subprocess.PIPE)
         if b'ASN1 OID: prime256v1' not in result.stdout.splitlines():
             raise ValueError('expected a P-256 key')
-        data = manifest(folder, args.version)
+        data = manifest(folder, args.version, args.layout)
         path, sig = folder / MANIFEST, folder / SIGNATURE
         if args.mode == 'sign':
             if path.exists() or sig.exists():
@@ -68,7 +69,7 @@ def main():
             openssl('dgst', '-sha256', '-sign', key, '-out', sig, path)
         else:
             if path.read_bytes() != data:
-                raise ValueError('manifest does not match the image, board or version')
+                raise ValueError('manifest does not match the image, board, layout or version')
             openssl('dgst', '-sha256', '-verify', key, '-signature', sig, path)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f'OTA artifact error: {exc}\n')

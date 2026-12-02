@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "esp_app_desc.h"
+#include "esp_log.h"
 #include "esp_netif_sntp.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
@@ -14,10 +15,13 @@
 #include "sdkconfig.h"
 
 extern const char release_key[] asm("_binary_meter_ota_public_pem_start");
+static const char *TAG = "meter_ota";
 
 enum { IDLE, CHECKING, OFFERED, INSTALLING, FAILED, NO_UPDATE, NO_TIME, RESTARTING };
 static atomic_int state;
 static meter_ota_offer_t offer;
+static atomic_bool boot_check_pending;
+static esp_timer_handle_t boot_timer;
 
 static bool ensure_time(void)
 {
@@ -38,13 +42,22 @@ static void update_task(void *arg)
     int result = FAILED;
     if (!ensure_time()) {
         result = NO_TIME;
+        ESP_LOGW(TAG, "Time synchronization failed");
     } else if (active == CHECKING) {
         const esp_err_t error = meter_ota_check(CONFIG_METER_OTA_RELEASE_URL, release_key,
                                                esp_app_get_description()->version, &offer);
         result = error == ESP_OK ? OFFERED : error == ESP_ERR_NOT_FOUND ? NO_UPDATE : FAILED;
-    } else if (meter_ota_stage(CONFIG_METER_OTA_RELEASE_URL, &offer) == ESP_OK) {
-        atomic_store(&state, RESTARTING);
-        esp_restart();
+        if (result == OFFERED) ESP_LOGI(TAG, "Verified update available: %s", offer.version);
+        else if (result == FAILED) ESP_LOGW(TAG, "Update check failed: %s", esp_err_to_name(error));
+        else ESP_LOGI(TAG, "No newer signed update available");
+    } else {
+        const esp_err_t error = meter_ota_stage(CONFIG_METER_OTA_RELEASE_URL, &offer);
+        if (error == ESP_OK) {
+            atomic_store(&state, RESTARTING);
+            ESP_LOGI(TAG, "Verified update staged: %s", offer.version);
+            esp_restart();
+        }
+        ESP_LOGW(TAG, "Update installation failed: %s", esp_err_to_name(error));
     }
     atomic_store(&state, result);
     vTaskDelete(NULL);
@@ -88,13 +101,38 @@ const char *meter_ota_status(bool *can_install)
     return messages[current];
 }
 
-void meter_ota_confirm_boot(bool healthy)
+static void boot_timed_out(void *arg)
+{
+    (void)arg;
+    if (!atomic_exchange(&boot_check_pending, false)) return;
+    ESP_LOGW(TAG, "OTA boot did not finish; restarting for rollback");
+    esp_restart();
+}
+
+void meter_ota_begin_boot(void)
 {
     esp_ota_img_states_t image_state;
     const esp_partition_t *current = esp_ota_get_running_partition();
     if (esp_ota_get_state_partition(current, &image_state) != ESP_OK ||
         image_state != ESP_OTA_IMG_PENDING_VERIFY) return;
-    if (healthy && esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) return;
+    atomic_store(&boot_check_pending, true);
+    const esp_timer_create_args_t timeout = { .callback = boot_timed_out, .name = "ota_boot" };
+    if (esp_timer_create(&timeout, &boot_timer) != ESP_OK ||
+        esp_timer_start_once(boot_timer, INT64_C(30000000)) != ESP_OK) boot_timed_out(NULL);
+}
+
+void meter_ota_confirm_boot(bool healthy)
+{
+    if (!atomic_exchange(&boot_check_pending, false)) return;
+    esp_timer_stop(boot_timer);
+    esp_timer_delete(boot_timer);
+    boot_timer = NULL;
+    if (healthy && esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+        ESP_LOGI(TAG, "OTA boot confirmed: %s (%s)", esp_app_get_description()->version,
+                 esp_ota_get_running_partition()->label);
+        return;
+    }
+    ESP_LOGW(TAG, "OTA boot failed local checks; rolling back");
     (void)esp_ota_mark_app_invalid_rollback_and_reboot();
     esp_restart();
 }

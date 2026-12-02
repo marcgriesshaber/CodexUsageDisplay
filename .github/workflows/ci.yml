@@ -116,8 +116,7 @@ jobs:
           if [ "$BUILD_MODE" = protected ]; then
             profile='sdkconfig.protected-development;sdkconfig.stable;ota-ci.cfg'
           else
-            profile='sdkconfig.ota-development;ota-ci.cfg'
-            printf 'CONFIG_METER_OTA_ENABLED=y\n' >> firmware/ota-ci.cfg
+            profile='sdkconfig.ota-development;sdkconfig.stable;ota-ci.cfg'
           fi
           docker run --rm -e BUILD_PROFILE="$profile" -v "$PWD:/src" -w /src/firmware \
             -v "$RUNNER_TEMP/idf-ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_CONFIGPATH=/dev/null \
@@ -135,8 +134,8 @@ jobs:
             fi
             grep -F 'protected package is validation-only' "$RUNNER_TEMP/flash.log"
           fi
-          python3 scripts/ota-manifest.py sign --directory "$RUNNER_TEMP/ota-usb" --version 1.0.0 --key "$test_key"
-          python3 scripts/ota-manifest.py verify --directory "$RUNNER_TEMP/ota-usb" --version 1.0.0 --key firmware/ota-ci-public.pem
+          python3 scripts/ota-manifest.py sign --directory "$RUNNER_TEMP/ota-usb" --version 1.0.0 --layout "$BUILD_MODE" --key "$test_key"
+          python3 scripts/ota-manifest.py verify --directory "$RUNNER_TEMP/ota-usb" --version 1.0.0 --layout "$BUILD_MODE" --key firmware/ota-ci-public.pem
 
   host-and-policy-tests:
     runs-on: windows-latest

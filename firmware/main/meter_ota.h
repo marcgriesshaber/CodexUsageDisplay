@@ -8,5 +8,7 @@ void meter_ota_request(bool install);
 void meter_ota_on_network_ready(void);
 /* The returned status is a static string. */
 const char *meter_ota_status(bool *can_install);
+/* Arm a deadline before any initialization can block the first boot of an OTA slot. */
+void meter_ota_begin_boot(void);
 /* Only after display, NVS and local network services have initialized. */
 void meter_ota_confirm_boot(bool healthy);

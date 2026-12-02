@@ -122,6 +122,10 @@ class UsbPackageTest(unittest.TestCase):
                     self.assertNotEqual(run(package, '--layout', 'ota', build, archive).returncode, 0)
                 result = run(package, *(['--layout', 'ota'] if ota else []), build, archive)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                guided = run(ROOT / 'scripts/install-display.py', '--archive', archive,
+                             '--sha256', hashlib.sha256(archive.read_bytes()).hexdigest())
+                self.assertEqual(guided.returncode, 0, guided.stderr)
+                self.assertIn(f'{layout} layout verified', guided.stdout)
                 with zipfile.ZipFile(archive) as bundle:
                     self.assertEqual(OTA_DATA in bundle.namelist(), ota)
                     self.assertIn(b'py .\\install-display.py --flash', bundle.read('README.md'))
@@ -191,7 +195,7 @@ class UsbPackageTest(unittest.TestCase):
             _, error, flash = self.invoke_installer(ROOT / 'scripts/install-display.py', '--archive', str(archive),
                                                     '--sha256', hashlib.sha256(archive.read_bytes()).hexdigest(),
                                                     '--flash', exit_code=1)
-            self.assertIn('protected/OTA packages are not flashable', error)
+            self.assertIn('protected packages are not flashable', error)
             flash.assert_not_called()
             with zipfile.ZipFile(archive) as bundle:
                 bundle.extractall(installed)
@@ -415,17 +419,19 @@ import runpy, subprocess, sys
 from contextlib import nullcontext
 from unittest.mock import patch
 installer = runpy.run_path(sys.argv.pop(1))
+expect_write = sys.argv.pop(1) == 'write'
 def provision(prompt):
     assert prompt('Type INSTALL to continue: ') == 'INSTALL'
     return nullcontext(['fixture'])
-def no_write(*args, **kwargs):
-    raise AssertionError('cancelled port selection reached writer')
-with patch.dict(installer['main'].__globals__, flash_python=provision, write_with_progress=no_write), \
+def write(cmd, **kwargs):
+    assert expect_write, 'cancelled port selection reached writer'
+    assert cmd[cmd.index('--port') + 1] == 'COM5'
+with patch.dict(installer['main'].__globals__, flash_python=provision, write_with_progress=write), \
      patch.object(subprocess, 'check_output', return_value=b'[["COM5", "Display", "USB", 1, 2]]'):
     installer['main']()
 '''
             for mode in ([], ['--structured-prompts']):
-                result = subprocess.run([sys.executable, '-c', worker, ROOT / 'scripts/install-display.py', *args, *mode],
+                result = subprocess.run([sys.executable, '-c', worker, ROOT / 'scripts/install-display.py', 'cancel', *args, *mode],
                                         input='INSTALL\n\n', capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertIn('port selection cancelled', result.stderr)
@@ -438,6 +444,12 @@ with patch.dict(installer['main'].__globals__, flash_python=provision, write_wit
                     self.assertTrue(install.startswith('Type INSTALL'))
                     self.assertTrue(menu.startswith('Port number (Enter to cancel):'))
                     self.assertIn('1. COM5 (Display)', result.stderr)
+
+            result = subprocess.run([sys.executable, '-c', worker, ROOT / 'scripts/install-display.py', 'write',
+                                     *args, '--structured-prompts'], input='INSTALL\n1\n',
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout.splitlines()[-1]), dict(type='flash-complete', port='COM5'))
 
     def test_windows_usb_diagnostics_parse_present_devices_and_handle_unavailability(self):
         diagnose = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['windows_usb_devices']

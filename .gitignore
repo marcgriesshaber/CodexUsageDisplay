@@ -34,6 +34,7 @@ ui-simulator/screenshots/
 
 # Local credentials, private build material and generated evidence
 *.pem
+!firmware/ota-release-public.pem
 *.key
 *.pfx
 *.p12

@@ -90,6 +90,17 @@ class ReleaseInstallTest(unittest.TestCase):
             self.assertEqual(prompt.call_count, len(answers))
             self.assertEqual(bool(err.getvalue()), len(answers) > 2)
 
+    def test_windows_interactive_defaults_to_latest_stable_without_menu(self):
+        releases = [compatible('v1.0.0', prerelease=False, published_at='2026-12-01T12:00:00Z'),
+                    compatible('v2.0.0-beta.1'), compatible('v1.1.0', prerelease=False)]
+        args = SimpleNamespace(preview=False, version=None, skip_flash=False)
+        with (patch.object(installer, 'WINDOWS', True),
+              patch.object(installer, 'api_json', return_value=(releases, False)),
+              patch.object(installer, 'github_json') as tags,
+              patch.dict(sys.modules, msvcrt=SimpleNamespace())):
+            self.assertEqual(installer.select_release(args, interactive=True)[0], 'v1.1.0')
+            tags.assert_not_called()
+
     def test_windows_only_preview_requires_explicit_selection(self):
         args = SimpleNamespace(preview=False, version=None, skip_flash=False)
         for keys, expected in (['\r'], None), (['\xe0', 'P', '\r', '\r'], TAG), (['\x1b'], None):
@@ -103,6 +114,16 @@ class ReleaseInstallTest(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(ValueError, 'abgebrochen'):
                         installer.select_release(args, interactive=True)
+
+    def test_selects_ota_usb_package_for_stable_release(self):
+        tag = 'v1.1.0'
+        metadata = compatible(tag, prerelease=False)
+        ota = f'CodexUsageDisplay-{tag}-USB-ota.zip'
+        metadata['assets'].append(asset(ota, b'ota firmware'))
+        args = SimpleNamespace(preview=False, version=tag, skip_flash=False)
+        with patch.object(installer, 'api_json', return_value=(metadata, False)):
+            _, _, firmware = installer.select_release(args, interactive=False)
+        self.assertEqual(firmware[0], ota)
 
     def test_noninteractive_default_and_preview_opt_in(self):
         stable = compatible('v0.2.0', prerelease=False)
@@ -214,6 +235,7 @@ class ReleaseInstallTest(unittest.TestCase):
               patch.object(installer, 'urlopen') as network, contextlib.redirect_stderr(io.StringIO()) as errors):
             self.assertEqual(installer.main(['--preview', '--dry-run', f'--version={TAG}']), 1)
         self.assertIn(f'USB-baseline.zip or {FIRMWARE}', errors.getvalue())
+        self.assertIn('USB-ota.zip', errors.getvalue())
         network.assert_not_called()
 
     def test_redirects_cannot_replace_repo_metadata_or_downgrade_downloads(self):
