@@ -1,0 +1,2 @@
+# The Windows phone setup uses Wi-Fi for the companion connection.
+CONFIG_METER_TRANSPORT_WIFI=y
