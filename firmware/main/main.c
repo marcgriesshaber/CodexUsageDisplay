@@ -163,7 +163,7 @@ static void startup_refresh_timer_cb(lv_timer_t *timer)
     }
 }
 
-#if CONFIG_METER_TRANSPORT_BLE && !CONFIG_METER_WIFI_STANDALONE
+#if !CONFIG_METER_WIFI_STANDALONE
 static void setup_recovery_task(void *argument)
 {
     (void)argument;
@@ -309,10 +309,14 @@ void app_main(void)
     meter_ui_set_motion_query(motion_activity_query, NULL);
 #endif
     meter_ui_create(display);
-#if CONFIG_METER_TRANSPORT_BLE && !CONFIG_METER_WIFI_STANDALONE
+#if !CONFIG_METER_WIFI_STANDALONE
     if (!reset_error) meter_ui_set_recovery_callback(setup_recovery_requested, NULL);
+#if CONFIG_METER_TRANSPORT_BLE
     ESP_ERROR_CHECK(meter_display_set_touch_long_press_time(
         CONFIG_METER_BLE_SETUP_HOLD_SECONDS * 1000U));
+#else
+    ESP_ERROR_CHECK(meter_display_set_touch_long_press_time(5000U));
+#endif
 #endif
     lv_timer_create(render_timer_cb, 1000, NULL);
     render_timer_cb(NULL);

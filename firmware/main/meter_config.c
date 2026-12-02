@@ -22,10 +22,9 @@
 #define METER_NVS_KEY_SETUP_PSK "setup_psk"
 
 #define METER_DEFAULT_PORT 8787
-#define METER_HOST_ID_MIN_LENGTH 8
-#define METER_PAIRING_TOKEN_MIN_LENGTH 32
 #define METER_SETUP_PSK_MIN_LENGTH 10
-#define METER_SETUP_PSK_LENGTH 12
+#define METER_SETUP_PSK_LENGTH 10
+#define METER_SETUP_PSK_LEGACY_LENGTH 12
 
 static const char s_setup_alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -58,7 +57,7 @@ static bool is_valid_setup_psk(const char *value, size_t capacity)
 {
     size_t length = 0;
     if (!bounded_length(value, capacity, &length) ||
-        length < METER_SETUP_PSK_MIN_LENGTH || length > METER_SETUP_PSK_LENGTH) {
+        length < METER_SETUP_PSK_MIN_LENGTH || length > METER_SETUP_PSK_LEGACY_LENGTH) {
         return false;
     }
 

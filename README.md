@@ -294,12 +294,10 @@ If a step fails, begin with the ordered checks in
 
 ## 🖥️ Host service
 
-Copy the same embedded Codex runtime from the installed ChatGPT application into the
-project's ignored runtime directory. This does not download another Codex installation
-or copy login credentials. The script accepts only known ChatGPT/Codex Appx runtimes
-with a valid Authenticode signature whose signer is OpenAI; it will not implicitly run
-an executable discovered through an arbitrary process, `PATH`, `bin/`, or
-`node_modules` directory:
+Copy a signed runtime from a known ChatGPT/Codex Appx package or the standard per-user
+Codex installation into the project's ignored runtime directory. The script verifies
+the OpenAI Authenticode signature before and after copying. No additional download or
+copy of login credentials is needed:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\prepare-windows.ps1

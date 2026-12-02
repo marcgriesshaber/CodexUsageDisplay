@@ -107,7 +107,7 @@ if ($OwnerAuthOnly) {
         exit 0
     }
     if (-not $Bind -or -not $NodePath) { throw "Companion installation requires Bind and NodePath." }
-    if (Get-ItemPropertyValue -LiteralPath $runKey -Name $valueName -ErrorAction SilentlyContinue) {
+    if ((Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue).$valueName) {
         throw "Legacy CodexMeter autostart is registered. Review/remove it explicitly with install-autostart.ps1 -Uninstall before retrying."
     }
     if ($owned -and $task.Actions[0].Arguments -cne $arguments) {

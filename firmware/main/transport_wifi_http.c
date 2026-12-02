@@ -338,8 +338,9 @@ static void usage_task(void *argument)
             if (host_failures >= CONFIG_METER_HOST_RETRY_LIMIT) {
                 ESP_LOGW(TAG, "Host recovery portal enabled after repeated discovery failures");
                 start_provisioning(true);
+            } else {
+                publish_link(s_has_snapshot ? METER_LINK_STALE : METER_LINK_DISCOVERING);
             }
-            publish_link(s_has_snapshot ? METER_LINK_STALE : METER_LINK_CONNECTING);
             vTaskDelay(pdMS_TO_TICKS(CONFIG_METER_REFRESH_SECONDS * 1000));
             continue;
         }
@@ -383,8 +384,9 @@ static void usage_task(void *argument)
             if (host_failures >= CONFIG_METER_HOST_RETRY_LIMIT) {
                 ESP_LOGW(TAG, "Host recovery portal enabled after repeated request failures");
                 start_provisioning(true);
+            } else {
+                publish_link(s_has_snapshot ? METER_LINK_STALE : METER_LINK_DISCOVERING);
             }
-            publish_link(s_has_snapshot ? METER_LINK_STALE : METER_LINK_CONNECTING);
         }
 
         vTaskDelay(pdMS_TO_TICKS(CONFIG_METER_REFRESH_SECONDS * 1000));
@@ -410,6 +412,7 @@ static void wifi_event_handler(void *argument, esp_event_base_t event_base, int3
     (void)event_data;
 
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
+        if (!s_station_started) return;
         publish_link(METER_LINK_CONNECTING);
         esp_wifi_connect();
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
@@ -418,10 +421,11 @@ static void wifi_event_handler(void *argument, esp_event_base_t event_base, int3
         if (s_disconnect_count < UINT32_MAX) {
             ++s_disconnect_count;
         }
-        publish_link(METER_LINK_OFFLINE);
         if (s_recovery_task &&
             s_disconnect_count >= CONFIG_METER_WIFI_RETRY_LIMIT) {
             xTaskNotifyGive(s_recovery_task);
+        } else {
+            publish_link(METER_LINK_CONNECTING);
         }
         esp_wifi_connect();
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
@@ -467,9 +471,13 @@ static esp_err_t wifi_station_start(void)
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "Wi-Fi mode failed");
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &wifi_config), TAG,
                         "Wi-Fi config failed");
-    ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "Wi-Fi start failed");
-    ESP_RETURN_ON_ERROR(esp_wifi_set_ps(WIFI_PS_NONE), TAG, "Wi-Fi power-save config failed");
-    return ESP_OK;
+    s_station_started = true;
+    esp_err_t result = esp_wifi_start();
+    if (result != ESP_OK) {
+        s_station_started = false;
+        return result;
+    }
+    return esp_wifi_set_ps(WIFI_PS_NONE);
 }
 
 static esp_err_t load_configuration(void)
@@ -557,8 +565,6 @@ esp_err_t meter_wifi_transport_start(const meter_transport_callbacks_t *callback
         s_recovery_task = NULL;
         return result;
     }
-    s_station_started = true;
-
     created = xTaskCreate(usage_task, "usage_fetch", 8192, NULL, 5, NULL);
     return created == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }

@@ -108,6 +108,30 @@ test("Windows uses the resolved Python for validation and USB; a failed flash ne
   assert.deepEqual(questions[0][1][0], [false, "Abbrechen"]);
 });
 
+test("phone setup installs the host, sends identity by USB and waits for fresh Wi-Fi authentication", async () => {
+  const { calls, output, options } = harness({ platform: "win32", answers: [true] });
+  const identity = { hostId: "test-host", pairingToken: "secret".repeat(7) };
+  let paired = false;
+  options.local = async (route) => {
+    if (route === "/api/host") return identity;
+    if (route === "/api/transports") {
+      assert.equal(paired, true);
+      return { wifi: { lastAuthenticatedAt: new Date(Date.now() + 100).toISOString() } };
+    }
+    return fresh();
+  };
+  options.usbPair = (port, candidate) => {
+    assert.equal(port, "COM3");
+    assert.equal(candidate, identity);
+    assert.ok(calls.some(([name, ...args]) => name === "install-autostart.ps1" && args.includes("-StartNow")));
+    paired = true;
+    return { status: 0 };
+  };
+  assert.equal(await setup(["--skip-flash", "--phone-setup", "--port", "COM3"], options), 0);
+  assert.ok(calls.every(([name]) => name !== "pair-display.mjs"));
+  assert.ok(output.every((line) => !line.includes(identity.pairingToken)));
+});
+
 test("owner login is private, and the service runs before pairing without flashing again", async (t) => {
   t.mock.method(os, "userInfo", () => ({ homedir: "/synthetic-owner" }));
   const env = process.env;

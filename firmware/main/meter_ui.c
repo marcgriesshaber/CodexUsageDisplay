@@ -147,9 +147,14 @@ typedef struct {
     lv_obj_t *link_dot;
     lv_obj_t *link_state;
     lv_obj_t *host_sync;
+    lv_obj_t *onboarding;
+    lv_obj_t *onboarding_step;
+    lv_obj_t *onboarding_text;
+    lv_obj_t *onboarding_button;
 } meter_ui_t;
 
 static meter_ui_t s_ui;
+static bool onboarding_details;
 static quota_level_t s_primary_level = QUOTA_LEVEL_UNKNOWN;
 static quota_level_t s_extra_level = QUOTA_LEVEL_UNKNOWN;
 static int s_applied_primary_level = -2;
@@ -1116,6 +1121,57 @@ static lv_obj_t *settings_button(lv_obj_t *parent, int x, int y, int width, int 
     return button;
 }
 
+#if !CONFIG_METER_WIFI_STANDALONE && !CONFIG_METER_TRANSPORT_BLE
+static void onboarding_click(lv_event_t *event)
+{
+    (void)event;
+    onboarding_details = true;
+}
+
+static void create_onboarding(lv_obj_t *layer)
+{
+    s_ui.onboarding = make_page(layer);
+    lv_obj_set_style_bg_color(s_ui.onboarding, lv_color_hex(COLOR_BACKGROUND), 0);
+    lv_obj_set_style_bg_opa(s_ui.onboarding, LV_OPA_COVER, 0);
+    lv_obj_add_flag(s_ui.onboarding, LV_OBJ_FLAG_HIDDEN);
+    s_ui.onboarding_step = make_label(s_ui.onboarding, "1/3", &lv_font_montserrat_24,
+                                     lv_color_hex(COLOR_PRIMARY_TEXT));
+    lv_obj_align(s_ui.onboarding_step, LV_ALIGN_TOP_MID, 0, 68);
+    s_ui.onboarding_text = make_label(s_ui.onboarding, "", &lv_font_montserrat_20,
+                                     lv_color_hex(COLOR_PRIMARY_TEXT));
+    lv_obj_set_width(s_ui.onboarding_text, 406);
+    lv_obj_set_style_text_align(s_ui.onboarding_text, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(s_ui.onboarding_text, LV_ALIGN_TOP_MID, 0, 139);
+    s_ui.onboarding_button = settings_button(s_ui.onboarding, 104, 323, 272, 64, "WIFI-Setup", 0);
+    lv_obj_remove_event_cb(s_ui.onboarding_button, page_event_cb);
+    lv_obj_add_event_cb(s_ui.onboarding_button, onboarding_click, LV_EVENT_CLICKED, NULL);
+}
+
+static void render_onboarding(const usage_snapshot_t *snapshot)
+{
+    bool setup = snapshot->link_state == METER_LINK_SETUP && snapshot->setup_ssid[0];
+    bool connecting = snapshot->link_state == METER_LINK_CONNECTING;
+    bool finding_host = snapshot->link_state == METER_LINK_DISCOVERING;
+    if (snapshot->valid || (!setup && !connecting && !finding_host)) {
+        lv_obj_add_flag(s_ui.onboarding, LV_OBJ_FLAG_HIDDEN);
+        onboarding_details = false;
+        return;
+    }
+    lv_obj_remove_flag(s_ui.onboarding, LV_OBJ_FLAG_HIDDEN);
+    if (setup && !onboarding_details) lv_obj_remove_flag(s_ui.onboarding_button, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_ui.onboarding_button, LV_OBJ_FLAG_HIDDEN);
+    set_label_text(s_ui.onboarding_step, setup ? "1/3" : (connecting ? "2/3" : "3/3"));
+    if (setup && onboarding_details) {
+        set_label_text_fmt(s_ui.onboarding_text,
+            "Handy mit diesem WLAN verbinden:\n\n%s\nPasswort: %s\n\nSeite im Browser: 192.168.4.1",
+            snapshot->setup_ssid, snapshot->setup_psk);
+    } else {
+        set_label_text(s_ui.onboarding_text, setup ? "WLAN einrichten" :
+                       (connecting ? "Heim-WLAN wird verbunden..." : "PC wird gesucht. Kontingent folgt automatisch."));
+    }
+}
+#endif
+
 static lv_obj_t *settings_text(const char *text, int y)
 {
     lv_obj_t *label = make_label(settings_page, text, &lv_font_montserrat_18,
@@ -1339,6 +1395,10 @@ void meter_ui_create(lv_display_t *display)
     lv_obj_set_style_bg_color(settings_page, lv_color_hex(COLOR_BACKGROUND), 0);
     lv_obj_set_style_bg_opa(settings_page, LV_OPA_COVER, 0);
     lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+#if !CONFIG_METER_WIFI_STANDALONE && !CONFIG_METER_TRANSPORT_BLE
+    onboarding_details = false;
+    create_onboarding(layer);
+#endif
     set_active_page(0);
     apply_primary_level(QUOTA_LEVEL_UNKNOWN);
     apply_extra_level(QUOTA_LEVEL_UNKNOWN);
@@ -1387,6 +1447,9 @@ void meter_ui_render(
         set_label_text(s_ui.host_sync, "See Settings > System");
         return;
     }
+#if !CONFIG_METER_WIFI_STANDALONE && !CONFIG_METER_TRANSPORT_BLE
+    render_onboarding(snapshot);
+#endif
 #if CONFIG_METER_WIFI_STANDALONE
     if (!snapshot->valid) {
         clear_quota_presentation();

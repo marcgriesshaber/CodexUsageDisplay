@@ -1,5 +1,8 @@
 #pragma once
 
+#define METER_HOST_ID_MIN_LENGTH 8
+#define METER_PAIRING_TOKEN_MIN_LENGTH 32
+
 #include <stdbool.h>
 #include <stdint.h>
 
