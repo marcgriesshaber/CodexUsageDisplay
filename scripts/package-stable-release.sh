@@ -52,15 +52,16 @@ MSYS_NO_PATHCONV=1 docker run --rm "${docker_user[@]}" -e HOME=/tmp -e PROJECT_V
     espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
     bash -ec '
         idf.py -DIDF_TARGET=esp32s3 -DMETER_INCLUDE_LOCAL_CONFIG=OFF \
-            "-DMETER_SDKCONFIG_PROFILE=sdkconfig.ota-development;sdkconfig.stable;.release-profile" \
+            "-DMETER_SDKCONFIG_PROFILE=sdkconfig.phone-setup;sdkconfig.ota-development;sdkconfig.stable;.release-profile" \
             -DMETER_OTA_PUBLIC_KEY=/src/firmware/.release-public.pem -DPROJECT_VER="$PROJECT_VERSION" build
     '
 git show "$sha:firmware/dependencies.lock" | cmp - "$work/src/firmware/dependencies.lock"
 grep -Fxq "CONFIG_METER_OTA_RELEASE_URL=\"$ota_url\"" "$work/src/firmware/sdkconfig"
 grep -Fxq CONFIG_METER_OTA_ENABLED=y "$work/src/firmware/sdkconfig"
 grep -Fxq CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y "$work/src/firmware/sdkconfig"
-if grep -Eq '^CONFIG_(METER_WIFI_STANDALONE|SECURE_FLASH_ENC_ENABLED|SECURE_BOOT)=y$' "$work/src/firmware/sdkconfig"; then
-    die 'Resolved companion firmware unexpectedly enables standalone mode or device provisioning'
+grep -Fxq CONFIG_METER_TRANSPORT_WIFI=y "$work/src/firmware/sdkconfig"
+if grep -Eq '^CONFIG_(BT_ENABLED|METER_WIFI_STANDALONE|SECURE_FLASH_ENC_ENABLED|SECURE_BOOT)=y$' "$work/src/firmware/sdkconfig"; then
+    die 'Resolved companion firmware unexpectedly enables Bluetooth, standalone mode, or device provisioning'
 fi
 
 bundle="CodexUsageDisplay-$tag-USB-ota.zip"

@@ -281,8 +281,12 @@ static esp_err_t start_source(meter_transport_source_t source)
 {
     const meter_transport_callbacks_t callbacks = callbacks_for_source(source);
 
+#if CONFIG_METER_TRANSPORT_WIFI
+    return meter_wifi_transport_start(&callbacks);
+#else
     return source == METER_SOURCE_WIFI ? meter_wifi_transport_start(&callbacks)
                                        : meter_ble_transport_start(&callbacks);
+#endif
 }
 
 static esp_err_t start_wifi_setup_source(void)

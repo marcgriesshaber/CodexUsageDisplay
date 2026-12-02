@@ -116,13 +116,17 @@ jobs:
           if [ "$BUILD_MODE" = protected ]; then
             profile='sdkconfig.protected-development;sdkconfig.stable;ota-ci.cfg'
           else
-            profile='sdkconfig.ota-development;sdkconfig.stable;ota-ci.cfg'
+            profile='sdkconfig.phone-setup;sdkconfig.ota-development;sdkconfig.stable;ota-ci.cfg'
           fi
           docker run --rm -e BUILD_PROFILE="$profile" -v "$PWD:/src" -w /src/firmware \
             -v "$RUNNER_TEMP/idf-ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_CONFIGPATH=/dev/null \
             espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
             bash -ec 'ccache -z; idf.py -DIDF_TARGET=esp32s3 -DMETER_INCLUDE_LOCAL_CONFIG=OFF "-DMETER_SDKCONFIG_PROFILE=$BUILD_PROFILE" -DMETER_OTA_PUBLIC_KEY=/src/firmware/ota-ci-public.pem -DPROJECT_VER=1.0.0 build; ccache -s'
           grep -Fxq CONFIG_METER_OTA_ENABLED=y firmware/sdkconfig
+          if [[ "$BUILD_MODE" == ota ]]; then
+            grep -Fxq CONFIG_METER_TRANSPORT_WIFI=y firmware/sdkconfig
+            ! grep -Fxq CONFIG_BT_ENABLED=y firmware/sdkconfig
+          fi
           git diff --exit-code -- firmware/dependencies.lock
           python3 scripts/package-display.py --layout "$BUILD_MODE" firmware/build "$RUNNER_TEMP/ota-usb.zip"
           python3 -m zipfile -e "$RUNNER_TEMP/ota-usb.zip" "$RUNNER_TEMP/ota-usb"
