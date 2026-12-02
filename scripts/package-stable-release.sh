@@ -39,8 +39,16 @@ cmp "$work/src/firmware/ota-release-public.pem" "$work/src/firmware/.release-pub
     die 'This key does not match the public key distributed for companion OTA'
 profile="$work/src/firmware/.release-profile"
 printf 'CONFIG_METER_OTA_RELEASE_URL="%s"\n' "$ota_url" > "$profile"
-docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PROJECT_VERSION="${tag#v}" \
-    -v "$work/src:/src" -w /src/firmware \
+mount_source="$work/src"
+docker_user=(--user "$(id -u):$(id -g)")
+python=python3
+if command -v cygpath >/dev/null; then
+    mount_source=$(cygpath -am "$mount_source")
+    docker_user=()
+    python=python
+fi
+MSYS_NO_PATHCONV=1 docker run --rm "${docker_user[@]}" -e HOME=/tmp -e PROJECT_VERSION="${tag#v}" \
+    --mount "type=bind,source=$mount_source,target=/src" -w /src/firmware \
     espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
     bash -ec '
         idf.py -DIDF_TARGET=esp32s3 -DMETER_INCLUDE_LOCAL_CONFIG=OFF \
@@ -56,17 +64,17 @@ if grep -Eq '^CONFIG_(METER_WIFI_STANDALONE|SECURE_FLASH_ENC_ENABLED|SECURE_BOOT
 fi
 
 bundle="CodexUsageDisplay-$tag-USB-ota.zip"
-python3 "$work/src/scripts/package-display.py" --layout ota "$work/src/firmware/build" "$work/assets/$bundle"
-python3 -m zipfile -e "$work/assets/$bundle" "$work/usb"
-python3 "$work/usb/install-display.py" --port COM5
+"$python" "$work/src/scripts/package-display.py" --layout ota "$work/src/firmware/build" "$work/assets/$bundle"
+"$python" -m zipfile -e "$work/assets/$bundle" "$work/usb"
+"$python" "$work/usb/install-display.py" --port COM5
 cp -- "$work/usb/codex_usage_meter.bin" "$work/assets/"
-python3 "$work/src/scripts/ota-manifest.py" sign --directory "$work/assets" --version "${tag#v}" --key "$key"
-python3 "$work/src/scripts/ota-manifest.py" verify --directory "$work/assets" --version "${tag#v}" \
+"$python" "$work/src/scripts/ota-manifest.py" sign --directory "$work/assets" --version "${tag#v}" --key "$key"
+"$python" "$work/src/scripts/ota-manifest.py" verify --directory "$work/assets" --version "${tag#v}" \
     --key "$work/src/firmware/.release-public.pem"
-python3 scripts/package-setup.py "$work/setup"
+"$python" scripts/package-setup.py "$work/setup"
 mv -- "$work/setup/"CodexMeter-Setup.zip{,.sha256} "$work/assets/"
 (cd -- "$work/assets"; sha256sum -- "$bundle" > "$bundle.sha256"; sha256sum --check "$bundle.sha256" CodexMeter-Setup.zip.sha256)
-python3 -m zipfile -e "$work/assets/CodexMeter-Setup.zip" "$work/setup-check"
+"$python" -m zipfile -e "$work/assets/CodexMeter-Setup.zip" "$work/setup-check"
 node "$work/setup-check/scripts/setup.mjs" --dry-run --flash-only --bundle "$work/assets/$bundle" \
     --sha256 "$(cut -d' ' -f1 "$work/assets/$bundle.sha256")"
 assets=("$bundle" "$bundle.sha256" codex_usage_meter.bin ota-manifest.json ota-manifest.sig CodexMeter-Setup.zip CodexMeter-Setup.zip.sha256)
