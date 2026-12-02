@@ -8,6 +8,7 @@
 
 #include "esp_check.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -192,7 +193,8 @@ static esp_err_t http_event_handler(esp_http_client_event_t *event)
     return ESP_OK;
 }
 
-static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, usage_snapshot_t *result)
+static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_t *buffer,
+                                 usage_snapshot_t *result)
 {
     char url[192];
     int written = snprintf(url, sizeof(url), "http://%s:%u/api/device", endpoint->host,
@@ -231,11 +233,11 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, usage_snapsh
         return FETCH_RESULT_AUTH;
     }
 
-    http_buffer_t buffer = {0};
+    memset(buffer, 0, sizeof(*buffer));
     esp_http_client_config_t config = {
         .url = url,
         .event_handler = http_event_handler,
-        .user_data = &buffer,
+        .user_data = buffer,
         .timeout_ms = 8000,
         .buffer_size = 1024,
         .disable_auto_redirect = true,
@@ -269,17 +271,17 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, usage_snapsh
     esp_http_client_cleanup(client);
     memset(authorization, 0, sizeof(authorization));
 
-    if (error != ESP_OK || buffer.overflow || buffer.length == 0 ||
-        !buffer.has_response_signature) {
+    if (error != ESP_OK || buffer->overflow || buffer->length == 0 ||
+        !buffer->has_response_signature) {
         ESP_LOGW(TAG, "GET failed or unsigned: %s, HTTP %d, bytes %u",
-                 esp_err_to_name(error), status_code, (unsigned)buffer.length);
+                 esp_err_to_name(error), status_code, (unsigned)buffer->length);
         return FETCH_RESULT_RETRY;
     }
 
     char body_hash[SHA256_HEX_LENGTH + 1];
     char response_canonical[192];
     char expected_signature[SHA256_HEX_LENGTH + 1];
-    if (!digest_sha256_hex(buffer.data, buffer.length, body_hash)) {
+    if (!digest_sha256_hex(buffer->data, buffer->length, body_hash)) {
         return FETCH_RESULT_RETRY;
     }
     written = snprintf(response_canonical, sizeof(response_canonical),
@@ -294,10 +296,10 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, usage_snapsh
     }
     memset(response_canonical, 0, sizeof(response_canonical));
     bool signature_matches =
-        constant_time_equal(buffer.response_signature, expected_signature,
+        constant_time_equal(buffer->response_signature, expected_signature,
                             SHA256_HEX_LENGTH);
     memset(expected_signature, 0, sizeof(expected_signature));
-    memset(buffer.response_signature, 0, sizeof(buffer.response_signature));
+    memset(buffer->response_signature, 0, sizeof(buffer->response_signature));
     if (!signature_matches) {
         ESP_LOGW(TAG, "Host response signature is invalid");
         return FETCH_RESULT_RETRY;
@@ -312,7 +314,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, usage_snapsh
         return FETCH_RESULT_RETRY;
     }
 
-    if (!meter_usage_payload_parse(buffer.data, result)) {
+    if (!meter_usage_payload_parse(buffer->data, result)) {
         ESP_LOGW(TAG, "Invalid usage JSON");
         return FETCH_RESULT_RETRY;
     }
@@ -321,7 +323,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, usage_snapsh
 
 static void usage_task(void *argument)
 {
-    (void)argument;
+    http_buffer_t *buffer = argument;
     unsigned endpoint_failures = 0;
     unsigned host_failures = 0;
 
@@ -346,7 +348,7 @@ static void usage_task(void *argument)
         }
 
         usage_snapshot_t latest;
-        fetch_result_t fetched = fetch_usage(&endpoint, &latest);
+        fetch_result_t fetched = fetch_usage(&endpoint, buffer, &latest);
         if ((xEventGroupGetBits(s_wifi_events) & WIFI_CONNECTED_BIT) == 0) {
             publish_link(METER_LINK_OFFLINE);
         } else if (fetched == FETCH_RESULT_OK) {
@@ -565,8 +567,15 @@ esp_err_t meter_wifi_transport_start(const meter_transport_callbacks_t *callback
         s_recovery_task = NULL;
         return result;
     }
-    created = xTaskCreate(usage_task, "usage_fetch", 8192, NULL, 5, NULL);
-    return created == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+    // Keep the HTTP response off the task stack while Wi-Fi and JSON parsing run.
+    http_buffer_t *buffer = heap_caps_malloc(sizeof(*buffer), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!buffer) return ESP_ERR_NO_MEM;
+    created = xTaskCreate(usage_task, "usage_fetch", 8192, buffer, 5, NULL);
+    if (created != pdPASS) {
+        heap_caps_free(buffer);
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
 }
 
 esp_err_t meter_wifi_transport_start_setup(
