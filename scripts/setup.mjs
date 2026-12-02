@@ -21,6 +21,7 @@ const options = {
   "dry-run": { type: "boolean" },
   "skip-flash": { type: "boolean" },
   "skip-pairing": { type: "boolean" },
+  "phone-setup": { type: "boolean" },
   "flash-only": { type: "boolean" },
   bundle: { type: "string" },
   sha256: { type: "string" },
@@ -142,6 +143,9 @@ export function hasFreshOwnerUsage(result, now = Date.now()) {
 
 export async function setup(argv, { execute = run, prompt = ask, select = choose, log = console.log, local = getLocal,
   flash = flashUsb,
+  usbPair = (port, identity, env) => spawnSync(powershell, [
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script("pair-usb.ps1"), "-Port", port,
+  ], { env, input: JSON.stringify(identity), stdio: ["pipe", "inherit", "inherit"], timeout: 20_000, windowsHide: true }),
   resolveCodex = resolveCodexCommand, tty = process.stdin.isTTY && process.stderr.isTTY,
   pause = delay, platform = process.platform, uid = process.getuid?.() } = {}) {
   let opts;
@@ -153,9 +157,14 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     log("Usage: node scripts/setup.mjs [--dry-run] [--skip-flash | --flash-only] [--skip-pairing] [--bundle ZIP --sha256 TRUSTED_HASH] [--port USB_PORT]");
     log("Use --flash-only on the USB computer and --skip-flash on the companion host or to resume without rewriting the display.");
     log("Use --skip-pairing to defer pairing or pair from another Wi-Fi computer. Exit 2 means setup verification is incomplete.");
+    log("On Windows, use --phone-setup --port COM3 to pair over USB and enter only Wi-Fi details on the phone.");
     return 0;
   }
-  if ((skip && (only || opts.bundle !== undefined || opts.sha256 !== undefined || opts.port !== undefined))
+  const phone = opts["phone-setup"];
+  if (phone && (platform !== "win32" || !/^COM[1-9][0-9]*$/i.test(opts.port ?? "") || only || opts["skip-pairing"])) {
+    throw new Error("--phone-setup requires Windows and an explicit --port COM number.");
+  }
+  if ((skip && (only || opts.bundle !== undefined || opts.sha256 !== undefined || (opts.port !== undefined && !phone)))
       || (opts.sha256 !== undefined && !opts.bundle) || (opts.bundle !== undefined && !opts.bundle)) {
     throw new Error("Choose either --skip-flash, or a USB step with an optional --bundle ZIP and its --sha256.");
   }
@@ -267,6 +276,25 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
   if (ready) log("Fresh owner-account quota verified through the companion service.");
   else log("Companion installed, but fresh owner-account quota is not verified. Check the service logs and sign-in under this OS user; resume with --skip-flash.");
 
+  if (phone) {
+    const identity = await local("/api/host");
+    if (!identity) throw new Error("Cannot read the local companion identity. Keep the service running and retry.");
+    const since = Date.now();
+    log("Pairing over USB. If the device is already configured, hold the display for five seconds to reopen setup.");
+    requireOk(usbPair(opts.port, identity, env), "USB pairing did not complete. Retry with --skip-flash --phone-setup --port " + opts.port + ".");
+    log("USB pairing sent. Tap WIFI-Setup on the display, join its Wi-Fi on your phone, and open the page shown on the display.");
+    log("Leave the PC on your home Wi-Fi. Waiting for the display to connect...");
+    for (let attempt = 0; attempt < 150; attempt++) {
+      const state = await local("/api/transports");
+      if (Date.parse(state?.wifi?.lastAuthenticatedAt) > since) {
+        log("A display authenticated over Wi-Fi. Check that the quota appears on your display.");
+        return hasFreshOwnerUsage(await local("/api/usage")) ? 0 : 2;
+      }
+      await pause(2_000);
+    }
+    log("Still waiting for the display. The companion stays running while you finish on the phone.");
+    return 2;
+  }
   log("3. Display pairing — follow the private local pairing instructions. Do not share the pairing key.");
   if (opts["skip-pairing"]) {
     log("Pairing not verified. Resume with --skip-flash, or follow docs/PAIR-DISPLAY.md from a separate Wi-Fi computer.");

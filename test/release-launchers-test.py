@@ -18,7 +18,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 RAW = "https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay"
 MAIN = "/main/scripts/release-install.py"
-FALLBACK = "/feature/release-picker/scripts/release-install.py"
+FALLBACK = "/v1.0.0/scripts/release-install.py"
 PREVIEW = ["--dry-run", "--preview", "--port", "port with spaces"]
 VERSION = ["--dry-run", "--version", "v1.2.3"]
 PREVIEW_VERSION = ["--dry-run", "--version", "v1.2.3-beta.1", "--preview"]

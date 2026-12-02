@@ -439,9 +439,18 @@ with patch.dict(installer['main'].__globals__, flash_python=provision, write_wit
                     self.assertTrue(menu.startswith('Port number (Enter to cancel):'))
                     self.assertIn('1. COM5 (Display)', result.stderr)
 
+    def test_windows_usb_diagnostics_parse_present_devices_and_handle_unavailability(self):
+        diagnose = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['windows_usb_devices']
+        with patch.object(subprocess, 'check_output', return_value=json.dumps(['USB\\TEST']).encode()):
+            self.assertEqual(diagnose(), {'USB\\TEST'})
+        with patch.object(subprocess, 'check_output', side_effect=subprocess.TimeoutExpired('PnP', 8)):
+            self.assertIsNone(diagnose())
+
     @unittest.skipUnless(os.name == 'nt', 'native Windows PnP required')
     def test_windows_native_usb_diagnostics_are_read_only(self):
         devices = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['windows_usb_devices']()
+        if devices is None:
+            self.skipTest('Windows PnP enumeration is unavailable in this environment')
         self.assertIsInstance(devices, set)
         self.assertTrue(all(device.upper().startswith('USB\\') for device in devices))
 

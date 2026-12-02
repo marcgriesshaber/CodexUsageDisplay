@@ -279,10 +279,12 @@ static void apply_action(simulator_action_t action, simulator_state_t *state)
         break;
     case ACTION_SYNCING:
         *state = healthy_state();
+        state->usage.valid = false;
         state->usage.link_state = METER_LINK_CONNECTING;
         break;
     case ACTION_FINDING:
         *state = healthy_state();
+        state->usage.valid = false;
         state->usage.link_state = METER_LINK_DISCOVERING;
         break;
     case ACTION_PAIRING:
@@ -581,7 +583,7 @@ int main(int argc, char **argv)
     puts("5 Five-hour primary  6 Model-low  7 Battery-low  8 No-model-limit");
     puts("9 Five-hour-zero  0 Weekly-zero");
     puts("S Cached  C Charging  Y Syncing  F Finding  P Pairing");
-    puts("Use the Details/Overview buttons or Left/Right to change pages.");
+    puts("Tap the quota page or use Left/Right to change pages.");
 
     uint32_t screenshot_deadline = screenshot_path
                                        ? SDL_GetTicks() + SCREENSHOT_SETTLE_MS

@@ -19,6 +19,7 @@
 #include "meter_display.h"
 #include "meter_orientation.h"
 #include "meter_ui.h"
+#include "meter_usb_setup.h"
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "sdkconfig.h"
@@ -163,7 +164,7 @@ static void startup_refresh_timer_cb(lv_timer_t *timer)
     }
 }
 
-#if CONFIG_METER_TRANSPORT_BLE && !CONFIG_METER_WIFI_STANDALONE
+#if !CONFIG_METER_WIFI_STANDALONE
 static void setup_recovery_task(void *argument)
 {
     (void)argument;
@@ -293,6 +294,10 @@ void app_main(void)
 {
     ESP_ERROR_CHECK(nvs_flash_init());
     const char *reset_error = apply_pending_factory_reset();
+#if !CONFIG_METER_WIFI_STANDALONE && !CONFIG_METER_TRANSPORT_BLE
+    // Allocate the USB receiver before the panel and network reserve internal memory.
+    if (!reset_error) meter_usb_setup_init();
+#endif
     load_display_settings();
     meter_ui_configure_reset(request_factory_reset, reset_error);
 
@@ -309,10 +314,14 @@ void app_main(void)
     meter_ui_set_motion_query(motion_activity_query, NULL);
 #endif
     meter_ui_create(display);
-#if CONFIG_METER_TRANSPORT_BLE && !CONFIG_METER_WIFI_STANDALONE
+#if !CONFIG_METER_WIFI_STANDALONE
     if (!reset_error) meter_ui_set_recovery_callback(setup_recovery_requested, NULL);
+#if CONFIG_METER_TRANSPORT_BLE
     ESP_ERROR_CHECK(meter_display_set_touch_long_press_time(
         CONFIG_METER_BLE_SETUP_HOLD_SECONDS * 1000U));
+#else
+    ESP_ERROR_CHECK(meter_display_set_touch_long_press_time(5000U));
+#endif
 #endif
     lv_timer_create(render_timer_cb, 1000, NULL);
     render_timer_cb(NULL);

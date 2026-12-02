@@ -1,4 +1,6 @@
 #include "meter_provisioning.h"
+#include "meter_setup_dns.h"
+#include "meter_usb_setup.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -8,6 +10,7 @@
 #include <strings.h>
 
 #include "esp_http_server.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -44,6 +47,14 @@
 #endif
 
 static const char *TAG = "meter_setup";
+
+static const char PHONE_PAGE[] =
+    "<!doctype html><html lang=\"de\"><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    "<title>Codex Meter WLAN</title><style>"
+    "body{font:18px system-ui;margin:2rem auto;padding:0 1rem;max-width:28rem}"
+    "select,input,button{box-sizing:border-box;font:inherit;width:100%;padding:.7rem;margin:.4rem 0 1rem}"
+    "</style><main><h1>WLAN verbinden</h1>";
 
 static const char SETUP_PAGE[] =
     "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -142,6 +153,8 @@ static char s_setup_psk[16];
 static bool s_running;
 static bool s_restart_pending;
 static esp_timer_handle_t s_restart_timer;
+enum { SETUP_NETWORK_LIMIT = 16, SETUP_SSID_CAPACITY = 33 };
+static char (*s_networks)[SETUP_SSID_CAPACITY];
 
 static void clear_sensitive(void *data, size_t length)
 {
@@ -155,7 +168,8 @@ static void set_response_headers(httpd_req_t *request)
 {
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
-    httpd_resp_set_hdr(request, "Referrer-Policy", "no-referrer");
+    // Keep Origin on same-origin form posts; a no-referrer policy can turn it into "null".
+    httpd_resp_set_hdr(request, "Referrer-Policy", "same-origin");
     httpd_resp_set_hdr(request, "Content-Security-Policy",
                        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
                        "base-uri 'none'; frame-ancestors 'none'");
@@ -179,6 +193,7 @@ static bool request_has_setup_authority(httpd_req_t *request)
         return false;
     }
 
+    if (request->method == HTTP_GET) return true;
     size_t origin_length = httpd_req_get_hdr_value_len(request, "Origin");
     if (origin_length == 0) {
         return true;
@@ -191,6 +206,24 @@ static bool request_has_setup_authority(httpd_req_t *request)
             strcmp(origin, "http://192.168.4.1:80") == 0);
 }
 
+static bool socket_ipv4(const struct sockaddr_storage *storage, uint32_t *address)
+{
+    uint32_t network_order;
+    if (storage->ss_family == AF_INET) {
+        network_order = ((const struct sockaddr_in *)storage)->sin_addr.s_addr;
+    }
+#if CONFIG_LWIP_IPV6
+    else if (storage->ss_family == AF_INET6) {
+        const struct in6_addr *ip = &((const struct sockaddr_in6 *)storage)->sin6_addr;
+        if (!IN6_IS_ADDR_V4MAPPED(ip)) return false;
+        memcpy(&network_order, ip->s6_addr + 12, sizeof(network_order));
+    }
+#endif
+    else return false;
+    *address = ntohl(network_order);
+    return true;
+}
+
 static bool request_came_from_setup_ap(httpd_req_t *request)
 {
     int socket_fd = httpd_req_to_sockfd(request);
@@ -200,33 +233,39 @@ static bool request_came_from_setup_ap(httpd_req_t *request)
 
     struct sockaddr_storage peer = {0};
     socklen_t peer_length = sizeof(peer);
+    uint32_t peer_address;
     if (getpeername(socket_fd, (struct sockaddr *)&peer, &peer_length) != 0 ||
-        peer.ss_family != AF_INET) {
-        return false;
-    }
-
-    const struct sockaddr_in *peer_ipv4 = (const struct sockaddr_in *)&peer;
-    uint32_t peer_address = ntohl(peer_ipv4->sin_addr.s_addr);
-    if ((peer_address & SETUP_AP_NETMASK) != SETUP_AP_SUBNET) {
+        !socket_ipv4(&peer, &peer_address) ||
+        (peer_address & SETUP_AP_NETMASK) != SETUP_AP_SUBNET) {
         return false;
     }
 
     struct sockaddr_storage local = {0};
     socklen_t local_length = sizeof(local);
-    if (getsockname(socket_fd, (struct sockaddr *)&local, &local_length) != 0 ||
-        local.ss_family != AF_INET) {
-        return false;
-    }
-    const struct sockaddr_in *local_ipv4 = (const struct sockaddr_in *)&local;
-    return ntohl(local_ipv4->sin_addr.s_addr) == SETUP_AP_ADDRESS;
+    uint32_t local_address;
+    return getsockname(socket_fd, (struct sockaddr *)&local, &local_length) == 0 &&
+           socket_ipv4(&local, &local_address) && local_address == SETUP_AP_ADDRESS;
 }
+
+static esp_err_t captive_redirect(httpd_req_t *request);
 
 static esp_err_t require_setup_ap_client(httpd_req_t *request)
 {
-    if (request_came_from_setup_ap(request) && request_has_setup_authority(request)) {
-        return ESP_OK;
+    if (request_came_from_setup_ap(request)) {
+        if (request_has_setup_authority(request)) return ESP_OK;
+        if (request->method == HTTP_GET) {
+            captive_redirect(request);
+            return ESP_ERR_NOT_ALLOWED;
+        }
     }
-    send_text(request, "403 Forbidden", "Configuration is available only through the setup Wi-Fi.");
+    set_response_headers(request);
+    httpd_resp_set_status(request, "403 Forbidden");
+    httpd_resp_set_type(request, "text/html; charset=utf-8");
+    httpd_resp_sendstr(request, "<!doctype html><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width\">"
+        "<h1>Mit dem Display-WLAN verbinden</h1>"
+        "<p>Verbinde dein Handy mit dem WLAN vom Display und &ouml;ffne "
+        "<a href=\"http://192.168.4.1/\">die Einrichtung</a> erneut.</p>");
     return ESP_ERR_NOT_ALLOWED;
 }
 
@@ -312,9 +351,15 @@ static bool parse_port(const char *value, uint16_t *port)
     return true;
 }
 
-static bool parse_form(char *body, meter_config_t *next)
+static bool parse_form(char *body, meter_config_t *next, bool phone)
 {
     form_fields_t fields = {0};
+    char hidden_ssid[sizeof(next->wifi_ssid)] = {0};
+    bool has_hidden_ssid = false;
+    if (phone) {
+        next->wifi_ssid[0] = '\0';
+        next->wifi_password[0] = '\0';
+    } else {
 #if CONFIG_METER_TRANSPORT_BLE
     /* Preserve optional network fields when a token-only BLE form is posted. */
     memset(next->pairing_token, 0, sizeof(next->pairing_token));
@@ -326,6 +371,7 @@ static bool parse_form(char *body, meter_config_t *next)
     memset(next->manual_host, 0, sizeof(next->manual_host));
     next->port = 0;
 #endif
+    }
 
     char *cursor = body;
     while (cursor && *cursor) {
@@ -359,24 +405,27 @@ static bool parse_form(char *body, meter_config_t *next)
             if (!fields.password) {
                 return false;
             }
-        } else if (strcmp(cursor, "hostId") == 0 && !fields.host_id) {
+        } else if (phone && strcmp(cursor, "hiddenSsid") == 0 && !has_hidden_ssid) {
+            has_hidden_ssid = copy_form_value(hidden_ssid, sizeof(hidden_ssid), separator);
+            if (!has_hidden_ssid) return false;
+        } else if (!phone && strcmp(cursor, "hostId") == 0 && !fields.host_id) {
             fields.host_id = copy_form_value(next->host_id, sizeof(next->host_id), separator);
             if (!fields.host_id) {
                 return false;
             }
-        } else if (strcmp(cursor, "token") == 0 && !fields.token) {
+        } else if (!phone && strcmp(cursor, "token") == 0 && !fields.token) {
             fields.token =
                 copy_form_value(next->pairing_token, sizeof(next->pairing_token), separator);
             if (!fields.token) {
                 return false;
             }
-        } else if (strcmp(cursor, "manualHost") == 0 && !fields.manual_host) {
+        } else if (!phone && strcmp(cursor, "manualHost") == 0 && !fields.manual_host) {
             fields.manual_host =
                 copy_form_value(next->manual_host, sizeof(next->manual_host), separator);
             if (!fields.manual_host) {
                 return false;
             }
-        } else if (strcmp(cursor, "port") == 0 && !fields.port) {
+        } else if (!phone && strcmp(cursor, "port") == 0 && !fields.port) {
             fields.port = parse_port(separator, &next->port);
             if (!fields.port) {
                 return false;
@@ -388,6 +437,11 @@ static bool parse_form(char *body, meter_config_t *next)
         cursor = next_pair;
     }
 
+    if (phone) {
+        if (!next->wifi_ssid[0]) strcpy(next->wifi_ssid, hidden_ssid);
+        else if (hidden_ssid[0]) return false;
+        return fields.setup_key && fields.ssid && fields.password && next->wifi_ssid[0];
+    }
 #if CONFIG_METER_TRANSPORT_BLE
     return fields.setup_key && fields.token;
 #else
@@ -447,6 +501,86 @@ static esp_err_t schedule_restart(void)
     return ESP_OK;
 }
 
+static bool phone_identity(meter_config_t *config)
+{
+    return meter_usb_setup_copy_identity(config) ||
+           (config->pairing_token[0] && (config->host_id[0] || config->manual_host[0]));
+}
+
+static void scan_setup_networks(void)
+{
+    if (!s_networks) {
+        s_networks = heap_caps_calloc(SETUP_NETWORK_LIMIT, sizeof(*s_networks),
+                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    if (!s_networks) return;
+    memset(s_networks, 0, SETUP_NETWORK_LIMIT * sizeof(*s_networks));
+    wifi_scan_config_t scan = {0};
+    scan.scan_time.active.max = 100;
+    if (esp_wifi_scan_start(&scan, true) != ESP_OK) return;
+    for (unsigned i = 0; i < SETUP_NETWORK_LIMIT; ++i) {
+        wifi_ap_record_t ap;
+        if (esp_wifi_scan_get_ap_record(&ap) != ESP_OK) break;
+        memcpy(s_networks[i], ap.ssid, SETUP_SSID_CAPACITY - 1);
+    }
+    esp_wifi_clear_ap_list();
+}
+
+static esp_err_t send_wifi_options(httpd_req_t *request)
+{
+    esp_err_t result = ESP_OK;
+    for (unsigned i = 0; s_networks && i < SETUP_NETWORK_LIMIT && result == ESP_OK; ++i) {
+        const char *ssid = s_networks[i];
+        if (!ssid[0]) continue;
+        bool duplicate = false;
+        for (unsigned previous = 0; previous < i; ++previous) {
+            if (strcmp(s_networks[previous], ssid) == 0) duplicate = true;
+        }
+        if (duplicate) continue;
+        char escaped[32 * 6 + 1];
+        size_t used = 0;
+        for (size_t j = 0; ssid[j]; ++j) {
+            unsigned char byte = ssid[j];
+            if (strchr("&<>\"'", byte) || byte < 32) {
+                used += snprintf(escaped + used, sizeof(escaped) - used, "&#%u;", byte);
+            } else {
+                escaped[used++] = (char)byte;
+            }
+        }
+        escaped[used] = '\0';
+        char option[sizeof(escaped) * 2 + 32];
+        snprintf(option, sizeof(option), "<option value=\"%s\">%s</option>", escaped, escaped);
+        result = httpd_resp_sendstr_chunk(request, option);
+    }
+    return result;
+}
+
+static esp_err_t phone_page(httpd_req_t *request, bool ready)
+{
+    esp_err_t result = httpd_resp_sendstr_chunk(request, PHONE_PAGE);
+    if (result != ESP_OK) return result;
+    char form[320];
+    snprintf(form, sizeof(form), "<input type=\"hidden\" name=\"setupKey\" value=\"%s\">", s_setup_psk);
+    if (!ready) {
+        result = httpd_resp_sendstr_chunk(request, form);
+        if (result == ESP_OK) result = httpd_resp_sendstr_chunk(request,
+            "<p>Starte zuerst die Einrichtung am PC und lade diese Seite neu.</p>"
+            "<p><a href=\"/\">Neu laden</a> · <a href=\"/advanced\">Erweitert</a></p></main>");
+    } else {
+        result = httpd_resp_sendstr_chunk(request, "<form method=\"post\" action=\"/api/wifi\">");
+        if (result == ESP_OK) result = httpd_resp_sendstr_chunk(request, form);
+        if (result == ESP_OK) result = httpd_resp_sendstr_chunk(request,
+            "<label>Heim-WLAN (2,4 GHz)<select name=\"ssid\"><option value=\"\">Netz auswaehlen</option>");
+        if (result == ESP_OK) result = send_wifi_options(request);
+        if (result == ESP_OK) result = httpd_resp_sendstr_chunk(request,
+            "</select></label><details><summary>Netz fehlt?</summary>"
+            "<label>WLAN-Name<input name=\"hiddenSsid\" maxlength=\"32\"></label></details>"
+            "<label>WLAN-Passwort<input type=\"password\" name=\"password\" maxlength=\"64\"></label>"
+            "<button>Verbinden</button></form></main>");
+    }
+    return result == ESP_OK ? httpd_resp_send_chunk(request, NULL, 0) : result;
+}
+
 static esp_err_t setup_page_handler(httpd_req_t *request)
 {
     if (require_setup_ap_client(request) != ESP_OK) {
@@ -455,6 +589,14 @@ static esp_err_t setup_page_handler(httpd_req_t *request)
 
     set_response_headers(request);
     httpd_resp_set_type(request, "text/html; charset=utf-8");
+#if !CONFIG_METER_TRANSPORT_BLE
+    if (strcmp(request->uri, "/") == 0) {
+        meter_config_t candidate = s_current;
+        bool ready = phone_identity(&candidate);
+        clear_sensitive(&candidate, sizeof(candidate));
+        return phone_page(request, ready);
+    }
+#endif
     const char *placeholder = strstr(SETUP_PAGE, SETUP_KEY_PLACEHOLDER);
     if (!placeholder) {
         return httpd_resp_send_500(request);
@@ -473,6 +615,16 @@ static esp_err_t setup_page_handler(httpd_req_t *request)
         result = httpd_resp_send_chunk(request, NULL, 0);
     }
     return result;
+}
+
+static esp_err_t captive_redirect(httpd_req_t *request)
+{
+    if (!request_came_from_setup_ap(request)) return httpd_resp_send_404(request);
+    set_response_headers(request);
+    httpd_resp_set_status(request, "302 Found");
+    httpd_resp_set_hdr(request, "Location", "http://192.168.4.1/");
+    httpd_resp_set_type(request, "text/html; charset=utf-8");
+    return httpd_resp_sendstr(request, "<a href=\"http://192.168.4.1/\">WLAN einrichten</a>");
 }
 
 static esp_err_t config_post_handler(httpd_req_t *request)
@@ -518,7 +670,8 @@ static esp_err_t config_post_handler(httpd_req_t *request)
     body[offset] = '\0';
 
     meter_config_t next = s_current;
-    bool parsed = parse_form(body, &next);
+    bool phone = strcmp(request->uri, "/api/wifi") == 0;
+    bool parsed = (!phone || phone_identity(&next)) && parse_form(body, &next, phone);
     clear_sensitive(body, request->content_len + 1);
     free(body);
     if (!parsed || meter_config_validate(&next) != ESP_OK || !meter_config_is_complete(&next)) {
@@ -551,7 +704,8 @@ static esp_err_t start_http_server(void)
 {
     httpd_config_t server_config = HTTPD_DEFAULT_CONFIG();
     server_config.server_port = 80;
-    server_config.max_uri_handlers = 4;
+    server_config.max_uri_handlers = 5;
+    server_config.uri_match_fn = httpd_uri_match_wildcard;
     server_config.stack_size = 6144;
     server_config.lru_purge_enable = true;
 
@@ -578,6 +732,24 @@ static esp_err_t start_http_server(void)
         .handler = config_post_handler,
     };
     result = httpd_register_uri_handler(server, &config_post);
+    if (result == ESP_OK) {
+        httpd_uri_t advanced = setup_page;
+        advanced.uri = "/advanced";
+        result = httpd_register_uri_handler(server, &advanced);
+    }
+#if !CONFIG_METER_TRANSPORT_BLE
+    if (result == ESP_OK) {
+        httpd_uri_t wifi_post = config_post;
+        wifi_post.uri = "/api/wifi";
+        result = httpd_register_uri_handler(server, &wifi_post);
+    }
+#endif
+    if (result == ESP_OK) {
+        httpd_uri_t captive = setup_page;
+        captive.uri = "/*";
+        captive.handler = captive_redirect;
+        result = httpd_register_uri_handler(server, &captive);
+    }
     if (result != ESP_OK) {
         httpd_stop(server);
         return result;
@@ -636,6 +808,15 @@ static esp_err_t configure_setup_ap(bool apsta)
     if (result != ESP_OK) {
         return result;
     }
+#if !CONFIG_METER_TRANSPORT_BLE
+    // Scan before creating the access point. STA+AP together exhausts the DMA heap on this board.
+    if (!s_wifi_was_started && esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK &&
+        esp_wifi_start() == ESP_OK) {
+        scan_setup_networks();
+        result = esp_wifi_stop();
+        if (result != ESP_OK) return result;
+    }
+#endif
     result = esp_wifi_set_mode(apsta ? WIFI_MODE_APSTA : WIFI_MODE_AP);
     if (result != ESP_OK) {
         return result;
@@ -709,6 +890,10 @@ esp_err_t meter_provisioning_start(const meter_config_t *current, bool apsta,
     }
 
     s_running = true;
+#if !CONFIG_METER_TRANSPORT_BLE
+    meter_usb_setup_enable(true);
+    meter_setup_dns_start(esp_netif_get_handle_from_ifkey("WIFI_AP_DEF"));
+#endif
     if (on_ready) {
         on_ready(s_setup_ssid, s_setup_psk, context);
     }
@@ -744,12 +929,16 @@ esp_err_t meter_provisioning_stop(void)
         s_restart_pending = false;
     }
 
+    meter_setup_dns_stop();
     esp_err_t result = restore_wifi_mode();
     if (first_error == ESP_OK && result != ESP_OK) {
         first_error = result;
     }
 
     s_running = false;
+    meter_usb_setup_enable(false);
+    free(s_networks);
+    s_networks = NULL;
     s_previous_mode = WIFI_MODE_NULL;
     s_wifi_was_started = false;
     memset(&s_current, 0, sizeof(s_current));

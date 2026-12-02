@@ -294,12 +294,10 @@ If a step fails, begin with the ordered checks in
 
 ## 🖥️ Host service
 
-Copy the same embedded Codex runtime from the installed ChatGPT application into the
-project's ignored runtime directory. This does not download another Codex installation
-or copy login credentials. The script accepts only known ChatGPT/Codex Appx runtimes
-with a valid Authenticode signature whose signer is OpenAI; it will not implicitly run
-an executable discovered through an arbitrary process, `PATH`, `bin/`, or
-`node_modules` directory:
+Copy a signed runtime from a known ChatGPT/Codex Appx package or the standard per-user
+Codex installation into the project's ignored runtime directory. The script verifies
+the OpenAI Authenticode signature before and after copying. No additional download or
+copy of login credentials is needed:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\prepare-windows.ps1
@@ -592,22 +590,17 @@ Hardware-specific behavior in this section describes the current Waveshare refer
 target. Future ports may provide different sensors, power telemetry, and orientation
 adapters while preserving the shared UI behavior.
 
-The home screen keeps only the most important information: remaining allowance,
-window, reset time, and connection state. Tap to open the details page, which adds used
-percentage, secondary allowances, and transport status; tap again to return. Both pages
-render transport from the same snapshot source, so a BLE connection is labeled `BLE`
-on both the overview footer and the details link card instead of reverting to a fixed
-Wi-Fi label. Both pages show the battery percentage reported by the onboard AXP2101 in
-the upper-right corner.
-A lightning symbol means charging, `USB` means external power is available without a
-battery, and an unavailable reading—or no valid sample for more than six sampling
-periods—displays `--%` rather than misreporting a communication error as 0%.
+The home screen shows the remaining percentage, window, reset time and connection
+state. Tap anywhere on the quota page to open the details page, which adds used
+percentage, secondary allowances, transport status, and the **Overview** and
+**Settings** buttons. The status pill shows the battery percentage when a battery is
+present, with a lightning symbol while charging. When the meter runs on external
+power without a battery, the pill shows only the connection state.
 
-Both pages show the account identity below the page title: the complete email from
-`account/read` by default, or the explicit privacy-safe `-Label` override.
-With multiple accounts, the label includes its position such as `WORK  |  2/3`. Short-press
-GPIO18/the onboard Key3 to select the next account; long-press it to select the previous
-account. With only one account, the position is omitted and both actions are ignored.
+The account identity appears under **Settings → Codex account**. With multiple
+accounts the details page shows the current position, such as `2/3`.
+Short-press GPIO18/the onboard Key3 to select the next account or long-press to select
+the previous account.
 
 Do not use the onboard Key2 as the previous-account button. On this reference board it
 mechanically pulls both GPIO0 and `CHIP_PU` low, so pressing it resets the ESP32-S3 and

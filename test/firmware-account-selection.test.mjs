@@ -59,21 +59,11 @@ test("reference-board account buttons keep GPIO0 opt-in and GPIO18 safe by defau
   assert.match(buttons, /#if CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0[\s\S]*pins \|= 1ULL << ACCOUNT_PREVIOUS_GPIO/);
 });
 
-test("both firmware pages show the full account label and multi-account position", async () => {
+test("the full account label is reserved for settings and details show the account position", async () => {
   const ui = await read("firmware/main/meter_ui.c");
 
-  assert.match(ui, /overview_account/);
-  assert.match(ui, /details_account/);
-  for (const page of ["overview", "details"]) {
-    assert.ok(ui.includes(`set_label_text_fmt(s_ui.${page}_account, "%u/%u  %s", selected, count, label)`));
-  }
+  assert.doesNotMatch(ui, /overview_account/);
+  assert.match(ui, /set_label_text_fmt\(s_ui\.details_account, "%u\/%u", selected, count\)/);
   assert.match(ui, /snapshot->accounts\[snapshot->selected_account\]\.label/);
-  assert.match(
-    ui,
-    /lv_label_set_long_mode\(s_ui\.overview_account, LV_LABEL_LONG_SCROLL_CIRCULAR\)/,
-  );
-  assert.match(
-    ui,
-    /lv_label_set_long_mode\(s_ui\.details_account, LV_LABEL_LONG_SCROLL_CIRCULAR\)/,
-  );
+  assert.match(ui, /case SETTINGS_ACCOUNT:\s*if \(s_account_label\[0\]\) settings_text\(s_account_label,/);
 });

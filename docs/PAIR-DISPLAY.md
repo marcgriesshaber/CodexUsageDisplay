@@ -1,5 +1,23 @@
 # Pair a display with its companion host
 
+## Windows: Wi-Fi setup on the display and phone
+
+Use the companion firmware built with `sdkconfig.defaults;sdkconfig.phone-setup`.
+This profile uses Wi-Fi for the companion connection. In the setup command, pass
+`--phone-setup --port COM3` (use the actual display port). Add
+`--bundle ZIP --sha256 HASH` to flash a trusted baseline package first, or
+`--skip-flash` when compatible firmware is already installed.
+
+Keep the PC on its usual network and leave the display connected by USB. The
+assistant starts the companion and sends its pairing identity over USB. Tap
+**WIFI-Setup** on the display and join the displayed network on your phone.
+Open the setup page from the phone's Wi-Fi prompt or visit `http://192.168.4.1/`.
+Select your 2.4 GHz home network, enter its password and tap **Verbinden**.
+The display connects to the home network, finds the companion and shows the
+quota when it receives data. The PC assistant verifies an authenticated request.
+
+## Pair from the computer
+
 Run the owner-operated helper with Node.js 20+ after starting the companion service. Use **host-and-display firmware** with the `Codex-Meter-…` setup network, not the standalone account-login or phone-provisioning preview.
 
 ```sh

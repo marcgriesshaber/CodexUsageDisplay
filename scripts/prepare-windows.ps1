@@ -69,8 +69,12 @@ else {
     }
 }
 
+if (-not $source -and $env:LOCALAPPDATA) {
+    $candidate = Join-Path $env:LOCALAPPDATA "Programs\OpenAI\Codex\bin\codex.exe"
+    if (Test-OpenAIRuntime $candidate) { $source = $candidate }
+}
 if (-not $source) {
-    throw "Could not locate a trusted Codex runtime in the installed ChatGPT/Codex Appx package."
+    throw "Could not locate a trusted Codex runtime in the installed ChatGPT/Codex package or the standard per-user Codex folder."
 }
 if (-not (Test-OpenAIRuntime $source)) {
     throw "The selected runtime does not have a valid OpenAI Authenticode signature."
@@ -85,4 +89,4 @@ if (-not (Test-OpenAIRuntime $destination)) {
 }
 
 $version = & $destination --version
-Write-Output "Copied the ChatGPT-bundled runtime: $version"
+Write-Output "Copied the signed Codex runtime: $version"

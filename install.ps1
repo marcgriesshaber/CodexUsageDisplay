@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$expected = '8efc41e1fcf7a1f28326f4f01187f8bde84c41002ac23cad6787de8765b8494a'
+$expected = '08a13cc44c45e4ea1097cea1b953eb8fc43d24bc487e7993ee8e36f24a3ec5d4'
 $raw = 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
 
 if ($expected -cnotmatch '^[0-9a-f]{64}$') {
@@ -77,7 +77,7 @@ try {
     $bootstrap = [IO.Path]::GetTempFileName()
     $verified = $false
     # The feature ref also lets a reviewed launcher run before its bootstrap reaches main.
-    foreach ($ref in 'main', 'feature/release-picker') {
+    foreach ($ref in 'main', 'v1.0.0') {
         Write-Host "CodexMeter: downloading the installer bootstrap ($ref, up to 30 seconds)..."
         try {
             $download = $client.GetByteArrayAsync("$raw/$ref/scripts/release-install.py")

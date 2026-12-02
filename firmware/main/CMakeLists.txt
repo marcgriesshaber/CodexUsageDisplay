@@ -34,7 +34,9 @@ idf_component_register(
         "meter_orientation_policy.c"
         "meter_rotation.c"
         "meter_provisioning.c"
+        "meter_setup_dns.c"
         "meter_ui.c"
+        "meter_usb_setup.c"
         "meter_wifi_standalone.c"
         "transport_ble_gatt.c"
         "transport_manager.c"
@@ -52,6 +54,7 @@ idf_component_register(
         bt
         esp_app_format
         esp_driver_i2c
+        esp_driver_usb_serial_jtag
         esp_event
         esp_http_client
         esp_http_server
