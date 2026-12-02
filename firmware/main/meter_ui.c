@@ -122,11 +122,8 @@ typedef struct {
     lv_obj_t *header_status;
 
     lv_obj_t *plan;
-    lv_obj_t *overview_account;
     lv_obj_t *ring;
     lv_obj_t *remaining;
-    lv_obj_t *remaining_caption;
-    lv_obj_t *health;
     lv_obj_t *window;
     lv_obj_t *reset;
     lv_obj_t *sync;
@@ -151,10 +148,12 @@ typedef struct {
     lv_obj_t *onboarding_step;
     lv_obj_t *onboarding_text;
     lv_obj_t *onboarding_button;
+    lv_obj_t *onboarding_progress;
 } meter_ui_t;
 
 static meter_ui_t s_ui;
 static bool onboarding_details;
+static char s_account_label[METER_ACCOUNT_LABEL_SIZE];
 static quota_level_t s_primary_level = QUOTA_LEVEL_UNKNOWN;
 static quota_level_t s_extra_level = QUOTA_LEVEL_UNKNOWN;
 static int s_applied_primary_level = -2;
@@ -187,7 +186,7 @@ static void set_label_text_fmt(lv_obj_t *label, const char *format, ...)
     set_label_text(label, text);
 }
 
-static void render_account_identity(const usage_snapshot_t *snapshot)
+static void remember_account(const usage_snapshot_t *snapshot)
 {
     const char *label = "";
     unsigned selected = 0;
@@ -200,13 +199,9 @@ static void render_account_identity(const usage_snapshot_t *snapshot)
         label = snapshot->accounts[snapshot->selected_account].label;
     }
 
-    if (count > 1) {
-        set_label_text_fmt(s_ui.overview_account, "%u/%u  %s", selected, count, label);
-        set_label_text_fmt(s_ui.details_account, "%u/%u  %s", selected, count, label);
-    } else {
-        set_label_text(s_ui.overview_account, label);
-        set_label_text(s_ui.details_account, label);
-    }
+    snprintf(s_account_label, sizeof(s_account_label), "%s", label);
+    if (count > 1) set_label_text_fmt(s_ui.details_account, "%u/%u", selected, count);
+    else set_label_text(s_ui.details_account, "");
 }
 
 static void format_duration(int seconds, char *target, size_t size)
@@ -309,23 +304,6 @@ static lv_color_t quota_color(quota_level_t level)
     return lv_color_hex(COLOR_BLUE);
 }
 
-static const char *quota_copy(quota_level_t level)
-{
-    if (level == QUOTA_LEVEL_PLENTY) {
-        return "PLENTY";
-    }
-    if (level == QUOTA_LEVEL_ATTENTION) {
-        return "PAY ATTENTION";
-    }
-    if (level == QUOTA_LEVEL_LOW) {
-        return "RUNNING LOW";
-    }
-    if (level == QUOTA_LEVEL_URGENT) {
-        return "ALMOST OUT";
-    }
-    return "WAITING FOR DATA";
-}
-
 static lv_obj_t *make_label(lv_obj_t *parent, const char *text, const lv_font_t *font,
                             lv_color_t color)
 {
@@ -396,7 +374,6 @@ static void set_active_page(uint8_t page)
         lv_obj_add_flag(s_ui.overview_page, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(s_ui.details_page, LV_OBJ_FLAG_HIDDEN);
     }
-    set_label_text(lv_obj_get_child(s_ui.view_button, 0), s_active_page == 0 ? "Details" : "Overview");
 }
 
 static uint32_t monotonic_ms(void)
@@ -568,7 +545,6 @@ static void apply_primary_level(quota_level_t level)
     lv_obj_set_style_arc_color(s_ui.ring, accent, LV_PART_INDICATOR);
     lv_obj_set_style_text_color(s_ui.remaining, value_color, 0);
     lv_obj_set_style_text_color(s_ui.detail_remaining, value_color, 0);
-    lv_obj_set_style_text_color(s_ui.health, accent, 0);
     lv_obj_set_style_bg_color(s_ui.detail_bar, accent, LV_PART_INDICATOR);
     s_applied_primary_level = (int)level;
 }
@@ -601,7 +577,6 @@ static void clear_quota_presentation(void)
     set_label_text(s_ui.remaining, "--%");
     set_label_text(s_ui.detail_remaining, "--%");
     set_label_text(s_ui.detail_used, "-- used");
-    set_label_text(s_ui.health, "WAITING FOR DATA");
     set_label_text(s_ui.window, "CODEX LIMIT");
     set_label_text(s_ui.detail_window, "CODEX LIMIT");
     set_label_text(s_ui.reset, "Waiting for usage data");
@@ -683,7 +658,7 @@ static void apply_battery_state(const meter_battery_snapshot_t *battery)
 
     char text[24];
     if (presentation.state == METER_BATTERY_DISPLAY_EXTERNAL_POWER) {
-        snprintf(text, sizeof(text), "USB");
+        text[0] = '\0';
     } else if (presentation.state == METER_BATTERY_DISPLAY_UNKNOWN) {
         snprintf(text, sizeof(text), "--%%");
     } else if (presentation.state == METER_BATTERY_DISPLAY_CHARGING) {
@@ -698,6 +673,15 @@ static void apply_battery_state(const meter_battery_snapshot_t *battery)
     if (s_applied_battery_state == (int)presentation.state) {
         return;
     }
+
+    bool hide_battery = presentation.state == METER_BATTERY_DISPLAY_EXTERNAL_POWER;
+    int reduction = hide_battery ? METER_HEADER_SEPARATOR_X : 0;
+    lv_obj_set_flag(s_ui.header_battery, LV_OBJ_FLAG_HIDDEN, hide_battery);
+    lv_obj_set_flag(s_ui.header_separator, LV_OBJ_FLAG_HIDDEN, hide_battery);
+    lv_obj_set_x(s_ui.header, METER_HEADER_X + reduction);
+    lv_obj_set_width(s_ui.header, METER_HEADER_WIDTH - reduction);
+    lv_obj_set_x(s_ui.header_status_dot, METER_HEADER_DOT_X - reduction);
+    lv_obj_set_x(s_ui.header_status, METER_HEADER_STATUS_X - reduction);
 
     lv_color_t color = lv_color_hex(COLOR_SECONDARY_TEXT);
     if (presentation.state == METER_BATTERY_DISPLAY_UNKNOWN) {
@@ -782,13 +766,6 @@ static void create_overview_page(lv_obj_t *screen)
     lv_obj_set_width(s_ui.plan, 122);
     lv_label_set_long_mode(s_ui.plan, LV_LABEL_LONG_DOT);
 
-    s_ui.overview_account =
-        make_label(s_ui.overview_page, "", &lv_font_montserrat_12,
-                   lv_color_hex(COLOR_SECONDARY_TEXT));
-    lv_obj_set_pos(s_ui.overview_account, 30, 53);
-    lv_obj_set_width(s_ui.overview_account, 420);
-    lv_label_set_long_mode(s_ui.overview_account, LV_LABEL_LONG_SCROLL_CIRCULAR);
-
     s_ui.ring = lv_arc_create(s_ui.overview_page);
     lv_obj_set_pos(s_ui.ring, 108, 76);
     lv_obj_set_size(s_ui.ring, 264, 264);
@@ -807,20 +784,10 @@ static void create_overview_page(lv_obj_t *screen)
                                 lv_color_hex(COLOR_PRIMARY_TEXT));
     lv_obj_set_width(s_ui.remaining, 220);
     lv_obj_set_style_text_align(s_ui.remaining, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(s_ui.remaining, 130, 148);
-
-    s_ui.remaining_caption =
-        make_label(s_ui.overview_page, "REMAINING", &lv_font_montserrat_16,
-                   lv_color_hex(COLOR_SECONDARY_TEXT));
-    lv_obj_set_width(s_ui.remaining_caption, 180);
-    lv_obj_set_style_text_align(s_ui.remaining_caption, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(s_ui.remaining_caption, 150, 207);
-
-    s_ui.health = make_label(s_ui.overview_page, "WAITING FOR DATA", &lv_font_montserrat_14,
-                             lv_color_hex(COLOR_BLUE));
-    lv_obj_set_width(s_ui.health, 220);
-    lv_obj_set_style_text_align(s_ui.health, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(s_ui.health, 130, 238);
+    lv_obj_align_to(s_ui.remaining, s_ui.ring, LV_ALIGN_CENTER, 0, -12);
+    lv_obj_set_style_transform_pivot_x(s_ui.remaining, lv_pct(50), 0);
+    lv_obj_set_style_transform_pivot_y(s_ui.remaining, lv_pct(50), 0);
+    lv_obj_set_style_transform_scale(s_ui.remaining, 384, 0);
 
     s_ui.window = make_label(s_ui.overview_page, "CODEX LIMIT", &lv_font_montserrat_14,
                              lv_color_hex(COLOR_SECONDARY_TEXT));
@@ -1128,6 +1095,34 @@ static void onboarding_click(lv_event_t *event)
     onboarding_details = true;
 }
 
+static void move_onboarding_progress(void *indicator, int32_t x)
+{
+    lv_obj_set_x(indicator, x);
+}
+
+static void show_onboarding_progress(bool visible)
+{
+    lv_obj_t *indicator = s_ui.onboarding_progress;
+    lv_obj_t *track = lv_obj_get_parent(indicator);
+    if (visible == !lv_obj_has_flag(track, LV_OBJ_FLAG_HIDDEN)) return;
+    lv_obj_set_flag(track, LV_OBJ_FLAG_HIDDEN, !visible);
+    if (!visible) {
+        lv_anim_delete(indicator, move_onboarding_progress);
+        return;
+    }
+
+    lv_anim_t animation;
+    lv_anim_init(&animation);
+    lv_anim_set_var(&animation, indicator);
+    lv_anim_set_exec_cb(&animation, move_onboarding_progress);
+    lv_anim_set_values(&animation, 0, 216);
+    lv_anim_set_duration(&animation, 950);
+    lv_anim_set_reverse_duration(&animation, 950);
+    lv_anim_set_path_cb(&animation, lv_anim_path_ease_in_out);
+    lv_anim_set_repeat_count(&animation, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&animation);
+}
+
 static void create_onboarding(lv_obj_t *layer)
 {
     s_ui.onboarding = make_page(layer);
@@ -1145,6 +1140,12 @@ static void create_onboarding(lv_obj_t *layer)
     s_ui.onboarding_button = settings_button(s_ui.onboarding, 104, 323, 272, 64, "WIFI-Setup", 0);
     lv_obj_remove_event_cb(s_ui.onboarding_button, page_event_cb);
     lv_obj_add_event_cb(s_ui.onboarding_button, onboarding_click, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *track = make_card(s_ui.onboarding, 90, 250, 300, 14);
+    lv_obj_set_style_bg_color(track, lv_color_hex(COLOR_TRACK), 0);
+    lv_obj_add_flag(track, LV_OBJ_FLAG_HIDDEN);
+    s_ui.onboarding_progress = make_card(track, 0, 0, 84, 14);
+    lv_obj_set_style_bg_color(s_ui.onboarding_progress, lv_color_hex(COLOR_BLUE), 0);
 }
 
 static void render_onboarding(const usage_snapshot_t *snapshot)
@@ -1153,11 +1154,13 @@ static void render_onboarding(const usage_snapshot_t *snapshot)
     bool connecting = snapshot->link_state == METER_LINK_CONNECTING;
     bool finding_host = snapshot->link_state == METER_LINK_DISCOVERING;
     if (snapshot->valid || (!setup && !connecting && !finding_host)) {
+        show_onboarding_progress(false);
         lv_obj_add_flag(s_ui.onboarding, LV_OBJ_FLAG_HIDDEN);
         onboarding_details = false;
         return;
     }
     lv_obj_remove_flag(s_ui.onboarding, LV_OBJ_FLAG_HIDDEN);
+    show_onboarding_progress(connecting || finding_host);
     if (setup && !onboarding_details) lv_obj_remove_flag(s_ui.onboarding_button, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(s_ui.onboarding_button, LV_OBJ_FLAG_HIDDEN);
     set_label_text(s_ui.onboarding_step, setup ? "1/3" : (connecting ? "2/3" : "3/3"));
@@ -1320,7 +1323,9 @@ static void show_settings(int section)
         break;
 #endif
     case SETTINGS_ACCOUNT:
-        settings_text("This firmware cannot sign in to Codex. To check your usage, enter /status in an active Codex CLI session.", 111);
+        if (s_account_label[0]) settings_text(s_account_label, 111);
+        settings_text("This firmware cannot sign in to Codex. To check your usage, enter /status in an active Codex CLI session.",
+                      s_account_label[0] ? 170 : 111);
         break;
     case SETTINGS_DISPLAY:
         settings_value = settings_text("", 101);
@@ -1387,10 +1392,10 @@ void meter_ui_create(lv_display_t *display)
     create_overview_page(layer);
     create_details_page(layer);
     create_header(layer);
-    s_ui.view_button = settings_button(layer, METER_FOOTER_LEFT, METER_FOOTER_Y,
-                                       METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT, "Details", 0);
-    settings_button(layer, METER_FOOTER_RIGHT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
-                    "Settings", SETTINGS_HOME);
+    s_ui.view_button = settings_button(s_ui.details_page, METER_FOOTER_LEFT, METER_FOOTER_Y,
+                                       METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT, "Overview", 0);
+    settings_button(s_ui.details_page, METER_FOOTER_RIGHT, METER_FOOTER_Y, METER_FOOTER_WIDTH,
+                    METER_FOOTER_HEIGHT, "Settings", SETTINGS_HOME);
     settings_page = make_page(layer);
     lv_obj_set_style_bg_color(settings_page, lv_color_hex(COLOR_BACKGROUND), 0);
     lv_obj_set_style_bg_opa(settings_page, LV_OPA_COVER, 0);
@@ -1438,8 +1443,9 @@ void meter_ui_render(
         return;
     }
 
-    render_account_identity(snapshot);
+    remember_account(snapshot);
     apply_link_state(snapshot->link_state);
+    lv_obj_set_flag(s_ui.sync, LV_OBJ_FLAG_HIDDEN, snapshot->valid && !reset_boot_error);
     if (reset_boot_error) {
         clear_quota_presentation();
         set_label_text(s_ui.reset, "Factory reset incomplete");
@@ -1453,7 +1459,6 @@ void meter_ui_render(
 #if CONFIG_METER_WIFI_STANDALONE
     if (!snapshot->valid) {
         clear_quota_presentation();
-        set_label_text(s_ui.health, "NO SOURCE");
         set_label_text(s_ui.header_status, "NO DATA");
         set_label_text(s_ui.link_state, "NO DATA");
         set_label_text(s_ui.reset, "No Codex provider");
@@ -1534,13 +1539,11 @@ void meter_ui_render(
         set_label_text(s_ui.remaining, "--%");
         set_label_text(s_ui.detail_remaining, "--%");
         set_label_text(s_ui.detail_used, "");
-        set_label_text(s_ui.health, "AWAITING REFRESH");
         set_label_text(s_ui.reset, "Quota window ended");
         set_label_text(s_ui.detail_reset, "Awaiting refresh");
     } else {
         s_primary_level = stable_quota_level(s_primary_level, snapshot->remaining);
         apply_primary_level(s_primary_level);
-        set_label_text(s_ui.health, snapshot->remaining == 0 ? "EXHAUSTED" : quota_copy(s_primary_level));
         if (lv_arc_get_value(s_ui.ring) != snapshot->remaining) {
             lv_arc_set_value(s_ui.ring, snapshot->remaining);
         }
@@ -1559,12 +1562,11 @@ void meter_ui_render(
     const char *freshness =
         snapshot->link_state == METER_LINK_LIVE ? "Updated" : "Cached";
     if (freshness_elapsed < 60) {
-        set_label_text_fmt(s_ui.sync, "%s just now  /  %s", freshness, source);
+        set_label_text_fmt(s_ui.host_sync, "%s just now  /  %s", freshness, source);
     } else {
-        set_label_text_fmt(s_ui.sync, "%s %dm ago  /  %s", freshness,
+        set_label_text_fmt(s_ui.host_sync, "%s %dm ago  /  %s", freshness,
                            freshness_elapsed / 60, source);
     }
-    set_label_text(s_ui.host_sync, lv_label_get_text(s_ui.sync));
 
     if (snapshot->extra_remaining >= 0 && extra_reset_seconds != 0) {
         set_label_text(s_ui.extra_name, snapshot->extra_name);

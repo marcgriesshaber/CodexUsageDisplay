@@ -27,7 +27,7 @@ def snapshot(sim, target, scenario, page):
 def text(frame):
     import io
     buf = io.BytesIO()
-    frame.resize((960, 960)).save(buf, 'PNG')
+    frame.resize((frame.width * 2, frame.height * 2)).save(buf, 'PNG')
     out = subprocess.check_output(['tesseract', 'stdin', 'stdout', '--psm', '11'],
                                   input=buf.getvalue(), stderr=subprocess.DEVNULL)
     # Tesseract can read the counter's zero as a lowercase o at panel resolution.
@@ -106,13 +106,23 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         return shot
 
     try:
-        expect('overview', 'no codex provider' if standalone else 'remaining')
+        expect('overview', ref=direct['overview'])
         if not burn_in:
             pointer.key(0xff53)  # XK_Right
             expect('keyboard-details', 'usage details')
             pointer.key(0xff51)  # XK_Left
-            expect('keyboard-overview', 'no codex provider' if standalone else 'remaining')
-        click(110, 434)
+            expect('keyboard-overview', ref=direct['overview'])
+            if not standalone:
+                for key, label, words in (('y', 'connecting', 'wird verbunden'),
+                                          ('f', 'finding', 'pc wird gesucht')):
+                    pointer.key(ord(key))
+                    before = expect(label, words).crop((86, 246, 394, 268))
+                    sleep(.31)
+                    after = frame().crop((86, 246, 394, 268))
+                    assert ImageChops.difference(before, after).getbbox(), label
+                pointer.key(ord('1'))
+                expect('overview-after-loading', ref=direct['overview'])
+        click(240, 190)
         expect('details', 'usage details')
         click(370, 434)
         home = expect('settings-from-details', ref=direct['settings'])
@@ -259,6 +269,13 @@ def main():
         assert all(word in instructions for word in ('esp softap provisioning app', 'within 3 min', 'cancel', *PHONE_DETAILS)), instructions
     else:
         assert 'set up with phone' not in text(direct['wifi'])
+        overview = text(direct['overview'])
+        details = text(direct['details'])
+        footer = text(direct['details'].crop((60, 400, 420, 470)))
+        account = text(direct['account']).replace(' ', '')
+        assert not any(word in overview for word in ('@', 'remaining', 'plenty', 'updated', 'settings', 'details')), overview
+        assert '@' not in details and all(word in footer for word in ('overview', 'settings')), (details, footer)
+        assert 'personal.owner@example.com' in account, account
     if not args.standalone and not args.burn_in:
         for scenario in ('cached', 'offline', 'setup', 'five-hour', 'no-secondary',
                          'primary-expired', 'extra-expired', 'long-labels'):

@@ -8,13 +8,15 @@ the screen for the Wi-Fi keyboard. Settings controls are at least 46 pixels tall
 the Wi-Fi keyboard's densest rows have 44 × 49-pixel cells before touch slop.
 These are display pixels, not a claim of WCAG certification.
 
-- **Usage:** the companion view names the transport and snapshot age. A quota
+- **Usage:** tap the overview to see details, including the transport, snapshot age
+  and Settings button. Steps **2/3** and **3/3** show an animated bar while the meter
+  connects to Wi-Fi and finds the companion. A quota
   whose known reset time has passed shows **Awaiting refresh** and stops drawing
   that window's old percentages and bar; another window can stay visible. An
-  exhausted but still current allowance shows **0% / Exhausted**. On standalone
+  exhausted but still current allowance shows **0%**. On standalone
   builds without a Codex provider, quota is unavailable even when Wi-Fi is
   connected. There is no manual quota refresh or device login to initiate.
-  The Account screen directs users to `/status` in an active Codex CLI session.
+  Settings → Codex account shows the active account label when available.
 - **Wi-Fi (standalone):** choose **Set up with phone** to start the display's
   temporary hotspot. On the phone, join the hotspot shown on the display, then
   use Espressif's **ESP SoftAP Provisioning** iOS app (not Safari). Choose manual
@@ -33,7 +35,6 @@ These are display pixels, not a claim of WCAG certification.
   caps it at 20%; the usage pages dim on inactivity. A touch that wakes a dimmed
   screen does not also press a control. The UI moves by three pixels around its
   nominal position once a minute without animating or moving while pressed.
-  Long companion account labels retain their scrolling presentation.
 - **System → Factory reset:** reads the scope before a separate **Reset** tap.
   **Cancel** leaves storage alone. Reset records a durable request and restarts.
   Before the network starts, it restores display defaults and removes the active

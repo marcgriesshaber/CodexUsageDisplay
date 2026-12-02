@@ -54,8 +54,8 @@ On Windows with the Ninja build shown above:
 .\ui-simulator\build\codex_meter_ui_simulator.exe
 ```
 
-Use the labeled **Details** / **Overview** buttons, tap the quota page, or use the left
-and right arrow keys. Settings closes back to the page you opened it from. Press `C`
+Tap the quota page or use the left and right arrow keys to open **Usage details**.
+The second page has **Overview** and **Settings** buttons. Press `C`
 to toggle the charging state.
 
 | Key | Scenario |

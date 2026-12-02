@@ -62,9 +62,8 @@ test("baseline firmware UI remains a single-ring layout", async () => {
   const source = await read("firmware/main/meter_ui.c");
 
   assert.equal((source.match(/lv_arc_create\(/g) ?? []).length, 1);
-  assert.match(source, /"REMAINING"/);
+  assert.match(source, /set_label_text_fmt\(s_ui\.remaining, "%d%%"/);
   assert.match(source, /"%d-DAY LIMIT"/);
-  assert.match(source, /"ALMOST OUT"/);
   assert.doesNotMatch(source, /secondary_ring|MOOD_STATE|Coffee break/);
 });
 
@@ -90,7 +89,9 @@ test("firmware UI keeps the shared status header and quota hierarchy consistent"
   );
   assert.match(source, /lv_obj_set_pos\(s_ui\.header, METER_HEADER_X, METER_HEADER_Y\)/);
   assert.match(source, /lv_obj_set_size\(s_ui\.header, METER_HEADER_WIDTH, METER_HEADER_HEIGHT\)/);
-  assert.doesNotMatch(source, /status_opa_cb|LV_ANIM_REPEAT_INFINITE/);
+  const header = source.slice(source.indexOf("static void create_header("),
+    source.indexOf("static void create_overview_page("));
+  assert.doesNotMatch(header, /status_opa_cb|LV_ANIM_REPEAT_INFINITE/);
   assert.match(source, /set_label_text\(s_ui\.link_state, text\)/);
   assert.match(source, /lv_obj_set_style_text_color\(s_ui\.extra_remaining, quota_value_color\(level\), 0\)/);
   assert.match(source, /lv_obj_t \*extra_used/);
