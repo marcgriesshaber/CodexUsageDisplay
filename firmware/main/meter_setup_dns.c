@@ -3,12 +3,14 @@
 #include <stdatomic.h>
 #include <string.h>
 
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 
 static atomic_bool running;
 static atomic_bool stopping;
+static const char *TAG = "setup_dns";
 
 static size_t dns_reply(uint8_t *packet, size_t length)
 {
@@ -56,13 +58,17 @@ void meter_setup_dns_start(esp_netif_t *ap)
 {
     if (!ap || atomic_load(&running)) return;
     int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (fd < 0) return;
+    if (fd < 0) {
+        ESP_LOGW(TAG, "Cannot create captive DNS socket");
+        return;
+    }
     struct sockaddr_in address = {
         .sin_family = AF_INET, .sin_port = htons(53), .sin_addr.s_addr = htonl(0xc0a80401U),
     };
     const struct timeval timeout = { .tv_usec = 250000 };
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
         bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0) {
+        ESP_LOGW(TAG, "Cannot bind captive DNS to the setup network");
         close(fd);
         return;
     }
@@ -70,14 +76,24 @@ void meter_setup_dns_start(esp_netif_t *ap)
     atomic_store(&stopping, false);
     atomic_store(&running, true);
     if (xTaskCreate(dns_task, "setup_dns", 2560, (void *)(intptr_t)fd, 4, NULL) != pdPASS) {
+        ESP_LOGW(TAG, "Cannot allocate captive DNS task");
         atomic_store(&running, false);
         close(fd);
         return;
     }
     esp_netif_dns_info_t dns = { .ip = { .type = ESP_IPADDR_TYPE_V4, .u_addr.ip4.addr = address.sin_addr.s_addr } };
     esp_netif_dhcps_stop(ap);
-    esp_netif_set_dns_info(ap, ESP_NETIF_DNS_MAIN, &dns);
-    esp_netif_dhcps_start(ap);
+    const uint8_t offer_dns = 1;
+    esp_err_t option = esp_netif_dhcps_option(ap, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER,
+                                             (void *)&offer_dns, sizeof(offer_dns));
+    esp_err_t set_dns = esp_netif_set_dns_info(ap, ESP_NETIF_DNS_MAIN, &dns);
+    esp_err_t restart = esp_netif_dhcps_start(ap);
+    if (option != ESP_OK || set_dns != ESP_OK || restart != ESP_OK) {
+        ESP_LOGW(TAG, "Cannot advertise captive DNS (option %s, DNS %s, DHCP %s)",
+                 esp_err_to_name(option), esp_err_to_name(set_dns), esp_err_to_name(restart));
+    } else {
+        ESP_LOGI(TAG, "Captive DNS advertised by setup DHCP");
+    }
 }
 
 void meter_setup_dns_stop(void)

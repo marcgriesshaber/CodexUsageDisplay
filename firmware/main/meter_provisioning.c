@@ -168,7 +168,8 @@ static void set_response_headers(httpd_req_t *request)
 {
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
-    httpd_resp_set_hdr(request, "Referrer-Policy", "no-referrer");
+    // Keep Origin on same-origin form posts; a no-referrer policy can turn it into "null".
+    httpd_resp_set_hdr(request, "Referrer-Policy", "same-origin");
     httpd_resp_set_hdr(request, "Content-Security-Policy",
                        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
                        "base-uri 'none'; frame-ancestors 'none'");
@@ -192,6 +193,7 @@ static bool request_has_setup_authority(httpd_req_t *request)
         return false;
     }
 
+    if (request->method == HTTP_GET) return true;
     size_t origin_length = httpd_req_get_hdr_value_len(request, "Origin");
     if (origin_length == 0) {
         return true;
@@ -204,6 +206,24 @@ static bool request_has_setup_authority(httpd_req_t *request)
             strcmp(origin, "http://192.168.4.1:80") == 0);
 }
 
+static bool socket_ipv4(const struct sockaddr_storage *storage, uint32_t *address)
+{
+    uint32_t network_order;
+    if (storage->ss_family == AF_INET) {
+        network_order = ((const struct sockaddr_in *)storage)->sin_addr.s_addr;
+    }
+#if CONFIG_LWIP_IPV6
+    else if (storage->ss_family == AF_INET6) {
+        const struct in6_addr *ip = &((const struct sockaddr_in6 *)storage)->sin6_addr;
+        if (!IN6_IS_ADDR_V4MAPPED(ip)) return false;
+        memcpy(&network_order, ip->s6_addr + 12, sizeof(network_order));
+    }
+#endif
+    else return false;
+    *address = ntohl(network_order);
+    return true;
+}
+
 static bool request_came_from_setup_ap(httpd_req_t *request)
 {
     int socket_fd = httpd_req_to_sockfd(request);
@@ -213,33 +233,39 @@ static bool request_came_from_setup_ap(httpd_req_t *request)
 
     struct sockaddr_storage peer = {0};
     socklen_t peer_length = sizeof(peer);
+    uint32_t peer_address;
     if (getpeername(socket_fd, (struct sockaddr *)&peer, &peer_length) != 0 ||
-        peer.ss_family != AF_INET) {
-        return false;
-    }
-
-    const struct sockaddr_in *peer_ipv4 = (const struct sockaddr_in *)&peer;
-    uint32_t peer_address = ntohl(peer_ipv4->sin_addr.s_addr);
-    if ((peer_address & SETUP_AP_NETMASK) != SETUP_AP_SUBNET) {
+        !socket_ipv4(&peer, &peer_address) ||
+        (peer_address & SETUP_AP_NETMASK) != SETUP_AP_SUBNET) {
         return false;
     }
 
     struct sockaddr_storage local = {0};
     socklen_t local_length = sizeof(local);
-    if (getsockname(socket_fd, (struct sockaddr *)&local, &local_length) != 0 ||
-        local.ss_family != AF_INET) {
-        return false;
-    }
-    const struct sockaddr_in *local_ipv4 = (const struct sockaddr_in *)&local;
-    return ntohl(local_ipv4->sin_addr.s_addr) == SETUP_AP_ADDRESS;
+    uint32_t local_address;
+    return getsockname(socket_fd, (struct sockaddr *)&local, &local_length) == 0 &&
+           socket_ipv4(&local, &local_address) && local_address == SETUP_AP_ADDRESS;
 }
+
+static esp_err_t captive_redirect(httpd_req_t *request);
 
 static esp_err_t require_setup_ap_client(httpd_req_t *request)
 {
-    if (request_came_from_setup_ap(request) && request_has_setup_authority(request)) {
-        return ESP_OK;
+    if (request_came_from_setup_ap(request)) {
+        if (request_has_setup_authority(request)) return ESP_OK;
+        if (request->method == HTTP_GET) {
+            captive_redirect(request);
+            return ESP_ERR_NOT_ALLOWED;
+        }
     }
-    send_text(request, "403 Forbidden", "Configuration is available only through the setup Wi-Fi.");
+    set_response_headers(request);
+    httpd_resp_set_status(request, "403 Forbidden");
+    httpd_resp_set_type(request, "text/html; charset=utf-8");
+    httpd_resp_sendstr(request, "<!doctype html><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width\">"
+        "<h1>Mit dem Display-WLAN verbinden</h1>"
+        "<p>Verbinde dein Handy mit dem WLAN vom Display und &ouml;ffne "
+        "<a href=\"http://192.168.4.1/\">die Einrichtung</a> erneut.</p>");
     return ESP_ERR_NOT_ALLOWED;
 }
 
@@ -597,7 +623,8 @@ static esp_err_t captive_redirect(httpd_req_t *request)
     set_response_headers(request);
     httpd_resp_set_status(request, "302 Found");
     httpd_resp_set_hdr(request, "Location", "http://192.168.4.1/");
-    return httpd_resp_sendstr(request, "Open http://192.168.4.1/");
+    httpd_resp_set_type(request, "text/html; charset=utf-8");
+    return httpd_resp_sendstr(request, "<a href=\"http://192.168.4.1/\">WLAN einrichten</a>");
 }
 
 static esp_err_t config_post_handler(httpd_req_t *request)
