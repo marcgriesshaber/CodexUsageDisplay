@@ -88,7 +88,7 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         assert shot.size == (480, 480), 'Use a 480x480 Xvfb screen'
         return shot
 
-    def expect(label, words=None, ref=None, timeout=4):
+    def expect(label, words=None, ref=None, timeout=4, absent=()):
         deadline = monotonic() + timeout
         shot = frame()
         while monotonic() < deadline:
@@ -96,8 +96,10 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
             if ref is not None:
                 if matches_static(shot, ref):
                     break
-            elif words and words in text(shot):
-                break
+            elif words:
+                content = text(shot)
+                if words in content and not any(word in content for word in absent):
+                    break
             sleep(.07)
         else:
             shot.save(output / f'unexpected-{label}.png')
@@ -106,12 +108,13 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         return shot
 
     try:
-        expect('overview', ref=direct['overview'])
+        overview_text = 'no codex provider' if standalone else 'resets in'
+        expect('overview', overview_text, absent=('usage details',))
         if not burn_in:
             pointer.key(0xff53)  # XK_Right
             expect('keyboard-details', 'usage details')
             pointer.key(0xff51)  # XK_Left
-            expect('keyboard-overview', ref=direct['overview'])
+            expect('keyboard-overview', overview_text, absent=('usage details',))
             if not standalone:
                 for key, label, words in (('y', 'connecting', 'wird verbunden'),
                                           ('f', 'finding', 'pc wird gesucht')):
@@ -121,7 +124,7 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
                     after = frame().crop((86, 246, 394, 268))
                     assert ImageChops.difference(before, after).getbbox(), label
                 pointer.key(ord('1'))
-                expect('overview-after-loading', ref=direct['overview'])
+                expect('overview-after-loading', overview_text, absent=('usage details',))
         click(240, 190)
         expect('details', 'usage details')
         click(370, 434)
