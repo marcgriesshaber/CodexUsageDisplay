@@ -125,6 +125,7 @@ jobs:
           grep -Fxq CONFIG_METER_OTA_ENABLED=y firmware/sdkconfig
           if [[ "$BUILD_MODE" == ota ]]; then
             grep -Fxq CONFIG_METER_TRANSPORT_WIFI=y firmware/sdkconfig
+            grep -Fxq CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y firmware/sdkconfig
             ! grep -Fxq CONFIG_BT_ENABLED=y firmware/sdkconfig
           fi
           git diff --exit-code -- firmware/dependencies.lock
