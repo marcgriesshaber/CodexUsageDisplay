@@ -34,8 +34,10 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir -- "$work/src" "$work/assets"
 # The container gets only committed source, release defaults, and the public key.
 git archive "$sha" | tar -x -C "$work/src"
-openssl pkey -in "$key" -pubout -out "$work/src/firmware/.release-public.pem"
-cmp "$work/src/firmware/ota-release-public.pem" "$work/src/firmware/.release-public.pem" ||
+public_key="$work/src/firmware/ota-release-public.pem"
+openssl pkey -in "$key" -pubout -outform DER -out "$work/signing-public.der"
+openssl pkey -pubin -in "$public_key" -outform DER -out "$work/release-public.der"
+cmp "$work/release-public.der" "$work/signing-public.der" ||
     die 'This key does not match the public key distributed for companion OTA'
 profile="$work/src/firmware/.release-profile"
 printf 'CONFIG_METER_OTA_RELEASE_URL="%s"\n' "$ota_url" > "$profile"
@@ -53,7 +55,7 @@ MSYS_NO_PATHCONV=1 docker run --rm "${docker_user[@]}" -e HOME=/tmp -e PROJECT_V
     bash -ec '
         idf.py -DIDF_TARGET=esp32s3 -DMETER_INCLUDE_LOCAL_CONFIG=OFF \
             "-DMETER_SDKCONFIG_PROFILE=sdkconfig.phone-setup;sdkconfig.ota-development;sdkconfig.stable;.release-profile" \
-            -DMETER_OTA_PUBLIC_KEY=/src/firmware/.release-public.pem -DPROJECT_VER="$PROJECT_VERSION" build
+            -DMETER_OTA_PUBLIC_KEY=/src/firmware/ota-release-public.pem -DPROJECT_VER="$PROJECT_VERSION" build
     '
 git show "$sha:firmware/dependencies.lock" | cmp - "$work/src/firmware/dependencies.lock"
 grep -Fxq "CONFIG_METER_OTA_RELEASE_URL=\"$ota_url\"" "$work/src/firmware/sdkconfig"
@@ -72,7 +74,7 @@ bundle="CodexUsageDisplay-$tag-USB-ota.zip"
 cp -- "$work/usb/codex_usage_meter.bin" "$work/assets/"
 "$python" "$work/src/scripts/ota-manifest.py" sign --directory "$work/assets" --version "${tag#v}" --key "$key"
 "$python" "$work/src/scripts/ota-manifest.py" verify --directory "$work/assets" --version "${tag#v}" \
-    --key "$work/src/firmware/.release-public.pem"
+    --key "$public_key"
 "$python" scripts/package-setup.py "$work/setup"
 mv -- "$work/setup/"CodexMeter-Setup.zip{,.sha256} "$work/assets/"
 (cd -- "$work/assets"; sha256sum -- "$bundle" > "$bundle.sha256"; sha256sum --check "$bundle.sha256" CodexMeter-Setup.zip.sha256)
