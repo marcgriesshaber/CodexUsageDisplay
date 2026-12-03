@@ -17,6 +17,11 @@ if(CONFIG_METER_WIFI_STANDALONE)
     set(phone_include "$ENV{IDF_PATH}/components/wifi_provisioning/proto-c")
 endif()
 
+if(NOT CONFIG_METER_TRANSPORT_WIFI)
+    set(ble_source transport_ble_gatt.c)
+    set(ble_component bt)
+endif()
+
 idf_component_register(
     SRCS
         "main.c"
@@ -38,7 +43,7 @@ idf_component_register(
         "meter_ui.c"
         "meter_usb_setup.c"
         "meter_wifi_standalone.c"
-        "transport_ble_gatt.c"
+        ${ble_source}
         "transport_manager.c"
         "transport_manager_policy.c"
         "transport_wifi_http.c"
@@ -51,7 +56,7 @@ idf_component_register(
     REQUIRES
         bootloader_support
         app_update
-        bt
+        ${ble_component}
         esp_app_format
         esp_driver_i2c
         esp_driver_usb_serial_jtag

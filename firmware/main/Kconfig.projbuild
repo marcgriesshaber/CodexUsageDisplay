@@ -6,7 +6,7 @@ config METER_WIFI_STANDALONE
     default n
 
 config METER_OTA_ENABLED
-    bool "Enable signed OTA (development)"
+    bool "Enable signed firmware updates"
     depends on BOOTLOADER_APP_ROLLBACK_ENABLE && MBEDTLS_CERTIFICATE_BUNDLE
     default n
 

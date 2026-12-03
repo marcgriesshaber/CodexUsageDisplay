@@ -21,7 +21,7 @@ try {
     $nextSend = 0
     $line = ''
     $recognized = $false
-    while ($deadline.Elapsed.TotalSeconds -lt 15) {
+    while ($deadline.Elapsed.TotalSeconds -lt 120) {
         if ($deadline.ElapsedMilliseconds -ge $nextSend) {
             # Start on a fresh line even if the device has buffered earlier input.
             if ($recognized) {

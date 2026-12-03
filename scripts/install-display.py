@@ -113,9 +113,12 @@ def validate_archive(path, expected):
                 or any(entry.orig_filename != entry.filename or entry.flag_bits & 1
                        or ((entry.external_attr >> 16) & 0o170000) not in (0, 0o100000) for entry in entries)):
             raise ValueError('unsafe or unexpected ZIP entries')
-        if flash_layout(archive.read('flasher_args.json')) != 'baseline' or 'ota_data_initial.bin' in names:
-            raise ValueError('only the baseline USB layout is supported; protected/OTA packages are not flashable here')
-        return validated_files(archive.read)[1]
+        layout = flash_layout(archive.read('flasher_args.json'))
+        if layout == 'protected':
+            raise ValueError('protected packages are not flashable through the guided installer')
+        if ('ota_data_initial.bin' in names) != (layout == 'ota'):
+            raise ValueError('unexpected OTA boot metadata for the USB layout')
+        return validated_files(archive.read)
 
 
 def read_answer(prompt, question, step):
@@ -376,13 +379,14 @@ def flash(layout, port, folder, prompt=None, structured_prompt=None):
         print(f'Flashing on {port}. Keep USB connected through verification.', flush=True)
         write_with_progress(cmd, cwd=folder)
     print('Flash complete. Check that the display boots.', flush=True)
+    return port
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--bundle', type=Path)
-    source.add_argument('--archive', type=Path, help='baseline ZIP from a trusted source')
+    source.add_argument('--archive', type=Path, help='companion firmware ZIP from a trusted source')
     parser.add_argument('--sha256', help='independently obtained trusted ZIP SHA-256')
     parser.add_argument('--port', help='e.g. COM5 or /dev/ttyACM0; select interactively if omitted with --flash')
     parser.add_argument('--flash', action='store_true', help='write to the selected board after interactive consent; default validates only')
@@ -397,14 +401,14 @@ def main():
         parser.error('--structured-prompts requires --stdio-prompts')
     try:
         if args.archive is not None:
-            files = validate_archive(args.archive, args.sha256)
-            print('Trusted ZIP SHA-256, image checksums and baseline layout verified.', flush=True,
+            layout, files = validate_archive(args.archive, args.sha256)
+            print(f'Trusted ZIP SHA-256, image checksums and {layout} layout verified.', flush=True,
                   file=sys.stderr if args.stdio_prompts else sys.stdout)
             if not args.flash:
                 print('No device accessed.', flush=True)
                 return
             with tempfile.TemporaryDirectory() as folder:
-                for name in FILES.values():
+                for name in LAYOUTS[layout].values():
                     destination = Path(folder, name)
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     destination.write_bytes(files[name])
@@ -420,9 +424,12 @@ def main():
                         return prompt(json.dumps(dict(type='prompt', step=step, question=question, **options)))
 
                     with redirect_stdout(sys.stderr):
-                        flash('baseline', args.port, folder, prompt, structured_prompt if args.structured_prompts else None)
+                        flashed_port = flash(layout, args.port, folder, prompt,
+                                             structured_prompt if args.structured_prompts else None)
+                    if args.structured_prompts:
+                        print(json.dumps(dict(type='flash-complete', port=flashed_port)), file=protocol, flush=True)
                 else:
-                    flash('baseline', args.port, folder)
+                    flash(layout, args.port, folder)
             return
         if args.sha256 is not None:
             parser.error('--sha256 requires --archive')

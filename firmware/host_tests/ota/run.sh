@@ -22,6 +22,9 @@ for i, text in ((48, b'1.10.0'), (80, b'codex_usage_meter')):
 Path('fixtures/codex_usage_meter.bin').write_bytes(img)
 PY
 python3 "$root/scripts/ota-manifest.py" sign --directory fixtures --version 1.10.0 --key private.pem
+mkdir protected
+cp fixtures/codex_usage_meter.bin protected/
+python3 "$root/scripts/ota-manifest.py" sign --directory protected --version 1.10.0 --layout protected --key private.pem
 mbed="$IDF_PATH/components/mbedtls/mbedtls"
 cmake -S "$mbed" -B crypto -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF >/dev/null
 cmake --build crypto --target mbedcrypto -j4 >/dev/null
@@ -30,5 +33,6 @@ gcc -Wall -Wextra -Werror -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH
 ./test-core
 mkdir stubs/freertos
 touch stubs/{esp_system,esp_netif_sntp}.h stubs/freertos/{FreeRTOS,task}.h
+printf '#define ESP_LOGI(tag, ...) ((void)(tag))\n#define ESP_LOGW(tag, ...) ((void)(tag))\n' > stubs/esp_log.h
 gcc -Wall -Wextra -Werror -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH/components/esp_common/include" "$here/discovery_test.c" -o test-discovery
 ./test-discovery

@@ -23,6 +23,7 @@ Kconfig* text eol=lf
 *.yaml text eol=lf
 *.sh text eol=lf
 *.ps1 text eol=crlf
+firmware/ota-release-public.pem text eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
 

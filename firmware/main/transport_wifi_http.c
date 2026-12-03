@@ -22,6 +22,9 @@
 #include "meter_discovery.h"
 #include "meter_provisioning.h"
 #include "usage_payload.h"
+#if CONFIG_METER_OTA_ENABLED
+#include "meter_ota.h"
+#endif
 
 #define WIFI_CONNECTED_BIT BIT0
 #define HTTP_BUFFER_SIZE 4096
@@ -329,6 +332,9 @@ static void usage_task(void *argument)
 
     for (;;) {
         xEventGroupWaitBits(s_wifi_events, WIFI_CONNECTED_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
+#if CONFIG_METER_OTA_ENABLED
+        meter_ota_on_network_ready();
+#endif
 
         publish_link(s_has_snapshot ? METER_LINK_STALE : METER_LINK_DISCOVERING);
         meter_endpoint_t endpoint;

@@ -74,16 +74,22 @@ async function usbAnswer(message, { prompt, select }) {
 }
 
 async function flashUsb(exe, args, { env, select, prompt }) {
-  // Only Node reads the console; the flasher uses stdin/stdout solely for questions and answers.
+  // Only Node reads the console. The flasher reports the verified USB port after writing.
   const child = spawn(exe, args, { cwd: root, env, windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
-  let spawnError, result;
+  let spawnError, result, port;
   child.once("error", (error) => { spawnError = error; });
   child.stdin.on("error", () => {}); // write callbacks handle failures; closing an exited child is harmless.
   const closed = new Promise((resolve) => child.once("close", (status) => resolve({ status })));
   const questions = createInterface({ input: child.stdout, crlfDelay: Infinity });
   try {
     for await (const line of questions) {
-      const answer = await usbAnswer(JSON.parse(line), { select, prompt });
+      const message = JSON.parse(line);
+      if (message?.type === "flash-complete") {
+        if (typeof message.port !== "string" || port !== undefined) throw new Error("Invalid USB flash result.");
+        port = message.port;
+        continue;
+      }
+      const answer = await usbAnswer(message, { select, prompt });
       await new Promise((resolve, reject) => child.stdin.write(`${answer}\n`, (error) => error ? reject(error) : resolve()));
     }
   } finally {
@@ -91,7 +97,7 @@ async function flashUsb(exe, args, { env, select, prompt }) {
     result = await closed;
   }
   if (spawnError) throw spawnError;
-  return result;
+  return { ...result, port };
 }
 
 function run(command, args, { quiet = false, capture = false, env } = {}) {
@@ -145,7 +151,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
   flash = flashUsb,
   usbPair = (port, identity, env) => spawnSync(powershell, [
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script("pair-usb.ps1"), "-Port", port,
-  ], { env, input: JSON.stringify(identity), stdio: ["pipe", "inherit", "inherit"], timeout: 20_000, windowsHide: true }),
+  ], { env, input: JSON.stringify(identity), stdio: ["pipe", "inherit", "inherit"], timeout: 130_000, windowsHide: true }),
   resolveCodex = resolveCodexCommand, tty = process.stdin.isTTY && process.stderr.isTTY,
   pause = delay, platform = process.platform, uid = process.getuid?.() } = {}) {
   let opts;
@@ -161,6 +167,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     return 0;
   }
   const phone = opts["phone-setup"];
+  let phonePort = phone ? opts.port : undefined;
   if (phone && (platform !== "win32" || !/^COM[1-9][0-9]*$/i.test(opts.port ?? "") || only || opts["skip-pairing"])) {
     throw new Error("--phone-setup requires Windows and an explicit --port COM number.");
   }
@@ -182,7 +189,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     : execute(node, [script("host-service.mjs"), action, ...flags], { env, quiet });
   if (dry) log("Dry run: no USB access, service changes, sign-in, or pairing.");
 
-  if (!dry && !skip && !only && opts.port === undefined) {
+  if (!dry && !skip && !only && opts.port === undefined && !(platform === "win32" && opts.bundle)) {
     const choice = await select("Wie möchtest du das Display einrichten?", [
       ["wifi", "Mit vorhandenem WLAN-Display fortfahren (ohne Flash)"],
       ["usb", "Firmware per USB installieren"], [null, "Abbrechen"],
@@ -192,11 +199,11 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
   }
 
   if (!skip) {
-    log("1. USB baseline — Waveshare ESP32-S3-Touch-AMOLED-2.16 only.");
+    log("1. USB firmware — Waveshare ESP32-S3-Touch-AMOLED-2.16 only.");
     let zip = opts.bundle;
     if (!zip && !dry) {
       log("Already flashed compatible companion firmware? Cancel and use --skip-flash to avoid rewriting it.");
-      zip = (await prompt("Trusted baseline ZIP path (Enter to cancel): ")).trim();
+      zip = (await prompt("Trusted firmware ZIP path (Enter to cancel): ")).trim();
       if (!zip) return 1;
     }
     if (!zip) log("No ZIP provided. Add --bundle ZIP --sha256 TRUSTED_HASH to validate without USB access.");
@@ -220,10 +227,15 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
       if (!dry) {
         log("Check the exact board model and revision, save the manufacturer's matching recovery image, and disconnect other boards. Flash overwrites the bootloader, partition table and application. Keep the chosen device connected until verification finishes.");
         if (!await confirm("Nur für ein ungeschütztes Board mit passendem Wiederherstellungsimage fortfahren.", "Firmware auf dem Board überschreiben")) return 1;
-        requireOk(await flash(exe, [...args, "--flash", "--stdio-prompts", "--structured-prompts",
-          ...(opts.port === undefined ? [] : [`--port=${opts.port}`])], { env, select, prompt }),
-        "USB flash did not complete. See the diagnostic above; do not assume the firmware is installed.");
-        if (!await confirm("Ist das Display nach dem Flashen gestartet?", "Ja, das Display ist gestartet")) return 1;
+        const flashed = await flash(exe, [...args, "--flash", "--stdio-prompts", "--structured-prompts",
+          ...(opts.port === undefined ? [] : [`--port=${opts.port}`])], { env, select, prompt });
+        requireOk(flashed,
+          "USB flash did not complete. See the diagnostic above; do not assume the firmware is installed.");
+        const port = flashed.port ?? opts.port;
+        if (platform === "win32" && !only && !opts["skip-pairing"] && /^COM[1-9][0-9]*$/i.test(port ?? "")) {
+          phonePort = port;
+        }
+        if (!phonePort && !await confirm("Ist das Display nach dem Flashen gestartet?", "Ja, das Display ist gestartet")) return 1;
       }
     }
     if (only) {
@@ -239,51 +251,55 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     log("A real run asks before enabling LAN access, verifies the owner's quota through the installed daemon, then checks display pairing.");
     return 0;
   }
-  log("The host can serve the display only on a trusted LAN. Use the same non-guest network; do not forward port 8787 to the internet. This does not change your firewall.");
-  if (!await confirm("Begleitdienst installieren und lokalen Zugriff auf allen IPv4-Schnittstellen erlauben (TCP 8787)?", "Begleitdienst mit LAN-Zugriff installieren")) return 1;
+  let ready = Boolean(phonePort && hasFreshOwnerUsage(await local("/api/usage")));
+  if (ready) {
+    log("Der laufende Begleitdienst wird weiterverwendet.");
+  } else {
+    log("The host can serve the display only on a trusted LAN. Use the same non-guest network; do not forward port 8787 to the internet. This does not change your firewall.");
+    if (!await confirm("Begleitdienst installieren und lokalen Zugriff auf allen IPv4-Schnittstellen erlauben (TCP 8787)?", "Begleitdienst mit LAN-Zugriff installieren")) return 1;
 
-  let codex;
-  try { codex = await resolveCodex({ env }); } catch (error) {
-    if (platform !== "win32" || env.CODEX_EXECUTABLE) throw error;
-    if (!await confirm("Lokal installierte, von OpenAI signierte Windows-Codex-Laufzeit vorbereiten?", "Laufzeit vorbereiten")) return 1;
-    requireOk(ps("prepare-windows.ps1"), "Could not prepare the signed Windows Codex runtime. See the diagnostic above.");
-    codex = await resolveCodex({ env });
-  }
-  if (platform === "win32" && !env.CODEX_EXECUTABLE) {
-    requireOk(ps("prepare-windows.ps1", ["-CheckOnly"]), "The cached Windows Codex runtime could not be verified.");
-  }
-  if (!hasFreshOwnerUsage(await local("/api/usage"))) {
-    const status = execute(codex, ["login", "status"], { capture: true, env });
-    if (status.status !== 0 || !/\bLogged in using ChatGPT\b/i.test(`${status.stdout}\n${status.stderr}`)) {
-      log("Sign in as the owner, not with an API key or an agent account. Setup never accepts tokens or copies auth files.");
-      const choice = await select("Wie möchtest du dich bei Codex anmelden?", [
-        [null, "Abbrechen"], ["browser", "Im Browser anmelden"], ["device", "Mit Gerätecode anmelden"],
-      ]);
-      if (choice === null) return 1;
-      requireOk(execute(codex, ["login", ...(choice === "device" ? ["--device-auth"] : [])], { env }),
-        "Codex sign-in did not complete. Sign in as the service user and resume with --skip-flash.");
+    let codex;
+    try { codex = await resolveCodex({ env }); } catch (error) {
+      if (platform !== "win32" || env.CODEX_EXECUTABLE) throw error;
+      if (!await confirm("Lokal installierte, von OpenAI signierte Windows-Codex-Laufzeit vorbereiten?", "Laufzeit vorbereiten")) return 1;
+      requireOk(ps("prepare-windows.ps1"), "Could not prepare the signed Windows Codex runtime. See the diagnostic above.");
+      codex = await resolveCodex({ env });
     }
-  }
-  const flags = platform === "win32" ? ["-IntervalMs", "300000", "-Bind", "0.0.0.0", "-StartNow"] : [];
-  requireOk(service("install", flags), "Could not install/start the companion. See the diagnostic above; resume with --skip-flash.");
-  requireOk(service("status"), "The user-service status check failed. Resume with --skip-flash once it is running.");
-  log("Checking the actual installed daemon for fresh owner-account quota (no account data printed)...");
-  let ready = false;
-  for (let attempt = 0; attempt < 30 && !ready; attempt++) {
-    ready = hasFreshOwnerUsage(await local("/api/usage"));
-    if (!ready) await pause(1_000);
+    if (platform === "win32" && !env.CODEX_EXECUTABLE) {
+      requireOk(ps("prepare-windows.ps1", ["-CheckOnly"]), "The cached Windows Codex runtime could not be verified.");
+    }
+    if (!hasFreshOwnerUsage(await local("/api/usage"))) {
+      const status = execute(codex, ["login", "status"], { capture: true, env });
+      if (status.status !== 0 || !/\bLogged in using ChatGPT\b/i.test(`${status.stdout}\n${status.stderr}`)) {
+        log("Sign in as the owner, not with an API key or an agent account. Setup never accepts tokens or copies auth files.");
+        const choice = await select("Wie möchtest du dich bei Codex anmelden?", [
+          [null, "Abbrechen"], ["browser", "Im Browser anmelden"], ["device", "Mit Gerätecode anmelden"],
+        ]);
+        if (choice === null) return 1;
+        requireOk(execute(codex, ["login", ...(choice === "device" ? ["--device-auth"] : [])], { env }),
+          "Codex sign-in did not complete. Sign in as the service user and resume with --skip-flash.");
+      }
+    }
+    const flags = platform === "win32" ? ["-IntervalMs", "300000", "-Bind", "0.0.0.0", "-StartNow"] : [];
+    requireOk(service("install", flags), "Could not install/start the companion. See the diagnostic above; resume with --skip-flash.");
+    requireOk(service("status"), "The user-service status check failed. Resume with --skip-flash once it is running.");
+    log("Checking the actual installed daemon for fresh owner-account quota (no account data printed)...");
+    for (let attempt = 0; attempt < 30 && !ready; attempt++) {
+      ready = hasFreshOwnerUsage(await local("/api/usage"));
+      if (!ready) await pause(1_000);
+    }
   }
   if (ready) log("Fresh owner-account quota verified through the companion service.");
   else log("Companion installed, but fresh owner-account quota is not verified. Check the service logs and sign-in under this OS user; resume with --skip-flash.");
 
-  if (phone) {
+  if (phonePort) {
     const identity = await local("/api/host");
     if (!identity) throw new Error("Cannot read the local companion identity. Keep the service running and retry.");
     const since = Date.now();
-    log("Pairing over USB. If the device is already configured, hold the display for five seconds to reopen setup.");
-    requireOk(usbPair(opts.port, identity, env), "USB pairing did not complete. Retry with --skip-flash --phone-setup --port " + opts.port + ".");
-    log("USB pairing sent. Tap WIFI-Setup on the display, join its Wi-Fi on your phone, and open the page shown on the display.");
-    log("Leave the PC on your home Wi-Fi. Waiting for the display to connect...");
+    log("Tippe am Display auf WIFI-Setup und lass das USB-Kabel angeschlossen. Halte die normale Anzeige fünf Sekunden gedrückt, um das Setup erneut zu öffnen.");
+    requireOk(usbPair(phonePort, identity, env), "USB pairing did not complete. Retry with --skip-flash --phone-setup --port " + phonePort + ".");
+    log("USB-Kopplung bestätigt. Verbinde dein Handy mit dem WLAN am Display und wähle auf der Einrichtungsseite dein Heim-WLAN.");
+    log("Lass den PC im Heimnetz. Warte auf die Verbindung des Displays...");
     for (let attempt = 0; attempt < 150; attempt++) {
       const state = await local("/api/transports");
       if (Date.parse(state?.wifi?.lastAuthenticatedAt) > since) {

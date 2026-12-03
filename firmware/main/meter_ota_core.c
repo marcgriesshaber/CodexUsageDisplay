@@ -16,8 +16,14 @@
 #include "mbedtls/ecp.h"
 #include "mbedtls/pk.h"
 #include "mbedtls/sha256.h"
+#include "sdkconfig.h"
 
 #define BOARD "waveshare-esp32-s3-touch-amoled-2.16"
+#if CONFIG_METER_WIFI_STANDALONE
+#define LAYOUT "protected"
+#else
+#define LAYOUT "ota"
+#endif
 #define PROJECT "codex_usage_meter"
 #define IMAGE PROJECT ".bin"
 #define MAX_MANIFEST 1024
@@ -315,17 +321,19 @@ static esp_err_t parse_manifest(const char *data, size_t size, const uint32_t *c
     }
     cJSON *root = cJSON_ParseWithLengthOpts(data, size + 1, NULL, true);
     esp_err_t err = ESP_ERR_INVALID_RESPONSE;
-    if (!cJSON_IsObject(root) || cJSON_GetArraySize(root) != 6) {
+    if (!cJSON_IsObject(root) || cJSON_GetArraySize(root) != 7) {
         goto done;
     }
     const cJSON *schema = cJSON_GetObjectItemCaseSensitive(root, "schema");
     const cJSON *board = cJSON_GetObjectItemCaseSensitive(root, "board");
+    const cJSON *layout = cJSON_GetObjectItemCaseSensitive(root, "layout");
     const cJSON *version = cJSON_GetObjectItemCaseSensitive(root, "version");
     const cJSON *image = cJSON_GetObjectItemCaseSensitive(root, "image");
     const cJSON *length = cJSON_GetObjectItemCaseSensitive(root, "size");
     const cJSON *hash = cJSON_GetObjectItemCaseSensitive(root, "sha256");
     uint32_t candidate[3];
-    if (!cJSON_IsNumber(schema) || schema->valueint != 1 || !json_string_is(board, BOARD) ||
+    if (!cJSON_IsNumber(schema) || schema->valueint != 2 || !json_string_is(board, BOARD) ||
+        !json_string_is(layout, LAYOUT) ||
         !json_string_is(image, IMAGE) || !cJSON_IsString(version) ||
         !stable_version(version->valuestring, candidate) || !cJSON_IsNumber(length) ||
         length->valueint < (int)MIN_IMAGE || length->valueint >= (int)MAX_IMAGE ||
