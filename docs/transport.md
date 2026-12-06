@@ -158,8 +158,7 @@ back to loopback even when `-Bind 0.0.0.0` is supplied. To use Wi-Fi in
 
 ### 🪟 Prepare BLE on Windows
 
-BLE requires native Windows Python 3.11+ and Bleak. Do not use WSL Python; it
-cannot directly access the Windows Bluetooth/WinRT backend required here.
+BLE uses native Windows Python 3.11+ and Bleak to access Windows Bluetooth through WinRT.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\prepare-ble-windows.ps1

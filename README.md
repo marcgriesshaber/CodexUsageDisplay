@@ -28,13 +28,13 @@ cache to the device over Wi-Fi or BLE.
 
 <a id="installation"></a>
 
-**Installation: Linux und Windows**
+**Installation unter Linux, macOS und Windows**
 
-Beide Einzeiler laden denselben Installer von GitHub (`main`). Starte ihn als der Benutzer, der Codex oder Claude Code nutzt: ohne Git-Klon, ohne manuellen Python-Aufruf und ohne erhöhte Rechte. **Vor dem Merge:** Verwende die getesteten Einzeiler in der [PR-Vorschau](https://github.com/marcgriesshaber/CodexUsageDisplay/pull/24).
+Beide Einzeiler wählen automatisch ein [signiertes Release](docs/COMPANION-RELEASE.md) auf GitHub. Starte die Installation unter dem Benutzerkonto, das Codex oder Claude Code nutzt. Der Begleitdienst läuft auf diesem Rechner.
 
-**1. Linux / Ubuntu unter WSL (Bash)**
+**Linux und macOS (Bash)**
 
-Öffne Bash (unter WSL das Ubuntu-Terminal). Du brauchst `curl`, Python 3.10+, Node.js 20+ und für den Dienst eine systemd-Benutzersitzung (auch unter WSL). Auf macOS geht derselbe Befehl; der Dienst braucht dort eine grafische Anmeldung. Für USB unter WSL muss das Gerät dort als serieller Anschluss verfügbar sein; für den Dienst allein brauchst du kein USB.
+Du brauchst `curl`, Python 3.10+ und Node.js 20+. Unter Linux startet der Installer den Dienst über systemd in deiner Benutzersitzung, unter macOS über einen LaunchAgent bei deiner grafischen Anmeldung.
 
 ```bash
 curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash
@@ -42,28 +42,24 @@ curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Code
 
 ![Startmenü des Installers im Linux-Terminal mit Bash: Dienst oder neues Display auswählen](docs/assets/installer/linux-bash.png)
 
-*Echte Aufnahme des Vorschau-Launchers in Bash unter Linux.*
+**Windows (PowerShell)**
 
-**2. Windows (PowerShell)**
-
-Öffne Windows PowerShell 5.1 oder PowerShell 7 (nicht als Administrator). Du brauchst Python 3.10+ und Node.js 20+.
+Öffne Windows PowerShell 5.1 oder PowerShell 7 als normaler Benutzer. Du brauchst Python 3.10+ und Node.js 20+. Der Installer richtet für den Dienst eine Aufgabe bei deiner Windows-Anmeldung ein und nutzt deine Windows-Codex-Anmeldung.
 
 ```powershell
 irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
 ```
 
-![Startmenü des Installers nach dem PowerShell-Einzeiler: Dienst oder neues Display auswählen](docs/assets/installer/powershell-linux.png)
-
-*Echte Aufnahme mit PowerShell 7 unter Linux, kein Windows-Screenshot. Die Vorschau lädt nach dem verworfenen `main`-Bootstrap die zum Hash passende Ersatzquelle.*
-
 Wähle mit **↑/↓**, bestätige mit **Enter**, brich mit **Esc** ab:
 
 - **Nur den Dienst auf diesem Computer installieren:** Dieser Rechner liest die Kontingente und bleibt dafür eingeschaltet. Du brauchst kein Display und kein USB. Der Installer fragt einmal, ob der Dienst im Heimnetz erreichbar sein darf. Er ändert nicht deine Firewall und koppelt kein Gerät.
-- **Ein neues Display einrichten:** Derselbe Rechner beschreibt das **Waveshare ESP32-S3-Touch-AMOLED-2.16** per USB und liefert danach die Kontingente. Du brauchst ein USB-Datenkabel und das passende Hersteller-Wiederherstellungsimage. Bestätige Modell und Überschreiben, den temporären Download des Flash-Werkzeugs und den eindeutig zum Display gehörenden Anschluss. Ist er noch nicht sichtbar, wähle **Anschlüsse erneut suchen**. Ein laufender verwalteter Dienst wird weder umgestellt noch aktualisiert. Einen neuen Dienst richtet der Installer nur nach separater LAN-Zustimmung ein.
+- **Ein neues Display einrichten:** Derselbe Rechner beschreibt das **Waveshare ESP32-S3-Touch-AMOLED-2.16** per USB und liefert danach die Kontingente. Die Neueinrichtung löscht gespeichertes WLAN, Kopplung und Geräteeinstellungen. Du brauchst ein USB-Datenkabel und das passende Hersteller-Wiederherstellungsimage. Bestätige Modell und Überschreiben, den temporären Download des Flash-Werkzeugs und den eindeutig zum Display gehörenden Anschluss. Ist er noch nicht sichtbar, wähle **Anschlüsse erneut suchen**. Einen neuen Dienst richtet der Installer nach separater LAN-Zustimmung ein.
 
-Auf Seite **1/3** zeigt das Display einen WLAN-QR-Code. Scanne ihn mit der Handykamera und bestätige den Beitritt zum Display-WLAN. WLAN-Name und Passwort stehen auch unter dem Code. Unter macOS/Linux folgst du für den Begleitdienst den Anweisungen zur [geschützten lokalen Kopplung](docs/PAIR-DISPLAY.md). Sobald die Kontingente erscheinen, kannst du das Display an ein USB-Netzteil anschließen. Der Computer mit dem Dienst bleibt im Heimnetz eingeschaltet.
+Auf Seite **1/3** zeigt das Display einen WLAN-QR-Code. Scanne ihn mit der Handykamera und bestätige den Beitritt zum Display-WLAN. WLAN-Name und Passwort stehen unter dem Code. Wähle auf der Einrichtungsseite am Handy dein Heim-WLAN und gib das Passwort ein. Unter Windows überträgt der Assistent die Kopplung per USB. Unter Linux und macOS folgst du den Anweisungen zur [geschützten lokalen Kopplung](docs/PAIR-DISPLAY.md). Sobald die Kontingente erscheinen, kannst du das Display an ein USB-Netzteil anschließen. Der Rechner mit dem Dienst bleibt im Heimnetz eingeschaltet.
 
-**Aktuelle Release-Grenze:** Die Vorschau zeigt das Startmenü. Die öffentliche Neuinstallation bleibt gesperrt, weil `1.1.1` kein signiertes Companion-Manifest enthält. Der Installer wartet nicht auf eine manuelle Freigabe der Dateien, sondern bricht ab, solange kein [passendes signiertes Release](docs/COMPANION-RELEASE.md) verfügbar ist.
+Nach dem Schreiben startet das Display neu und öffnet bei der Neueinrichtung die QR-Seite. OTA-Updates und `--flash-only` behalten deine Einstellungen. Falls das Display im Download-Modus bleibt, drücke kurz RESET ohne BOOT. Auf einem konfigurierten Display öffnest du das WLAN-Setup mit einem fünf Sekunden langen Druck auf den Touchscreen.
+
+Falls eine frühere CodexMeter-Aufgabe die Windows-Installation blockiert, sichere und migriere sie nach der [Anleitung zur Dienstmigration](docs/COMPANION-MIGRATION.md).
 
 <a id="advanced"></a>
 
@@ -319,7 +315,6 @@ idf.py -C firmware size
 - The ChatGPT desktop app installed and signed in, with Codex opened at least once
 - Node.js 20 or newer
 - Native Windows Python 3.11 or newer for BLE, including `pip` and `venv`
-  (do not use WSL Python)
 - ESP-IDF 5.5 or newer only when building firmware from source
 - For the current reference firmware target: Waveshare ESP32-S3-Touch-AMOLED-2.16
 - A USB data cable

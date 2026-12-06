@@ -28,6 +28,10 @@ LAYOUTS = {
 }
 SETTINGS = {'flash_mode': 'dio', 'flash_size': '16MB', 'flash_freq': '80m'}
 ESPTOOL_VERSION = '4.12.0'
+# Both unprotected layouts pin the same six-sector settings partition.
+SETTINGS_OFFSET = '0x9000'
+SETTINGS_SIZE = 0x6000
+BLANK_SETTINGS = 'blank-settings.bin'
 # Pin the generated tables too: matching write addresses alone do not identify a partition layout.
 TABLE_HASHES = {
     'baseline': 'd3e6663d9cbd407623c82f215df58a5c9bd1e353fd937ad519018c06fd9298fb',
@@ -313,13 +317,17 @@ def validate_port(port):
         raise ValueError('invalid port; use a device name such as COM5 or /dev/ttyACM0')
 
 
-def flash_command(python, layout, port):
+def flash_command(python, layout, port, clear_settings=False):
     validate_port(port)
     result = [*python, '-u', '-c', GUARDED_FLASH, '--chip', 'esp32s3', '--port', port, 'write_flash']
     for key, value in SETTINGS.items():
         result.extend((f'--{key}', value))
     for offset, name in LAYOUTS[layout].items():
         result.extend((offset, name))
+    if clear_settings:
+        if layout not in ('baseline', 'ota'):
+            raise ValueError('settings reset requires a supported unprotected layout')
+        result.extend((SETTINGS_OFFSET, BLANK_SETTINGS))
     return result
 
 
@@ -328,6 +336,7 @@ def write_with_progress(cmd, cwd):
     with subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, errors='replace') as child:
         assert child.stdout is not None  # opened with PIPE
+        watchdog_started = False
         for line in child.stdout:
             match = re.search(r'Writing at 0x[0-9a-fA-F]+.*?\(\s*(\d{1,3})\s*%\)', line)
             if match and (percent := int(match[1])) <= 100:
@@ -335,8 +344,13 @@ def write_with_progress(cmd, cwd):
                 print(f'Image [{"#" * filled}{"-" * (20 - filled)}] {percent:3}%  {line.strip()}', flush=True)
             elif line.strip():
                 print(line.rstrip(), flush=True)
+            if line.strip() == 'Hard resetting with a watchdog...':
+                watchdog_started = True
         if child.wait():
-            raise subprocess.CalledProcessError(child.returncode, cmd)
+            if not watchdog_started:
+                raise subprocess.CalledProcessError(child.returncode, cmd)
+            # The USB port can disappear while esptool is acknowledging the watchdog write.
+            print('Flash write verified. USB disconnected during restart; check that the display boots.', flush=True)
 
 
 # Keep authorization and writing on the same open serial connection.
@@ -359,13 +373,15 @@ try:
     if (info['chip_id'] != 9 or esp.secure_download_mode or info['flash_crypt_cnt'] != 0
             or flags['SECURE_BOOT_EN'] or flags['SECURE_DOWNLOAD_ENABLE']):
         sys.exit('Not an unprotected ESP32-S3. No firmware was written.')
-    esptool.main([*sys.argv[1:5], '--after', 'hard_reset', *sys.argv[5:]], esp=esp)
+    # A reset through native USB can leave the latched BOOT pin in download mode.
+    reset = 'watchdog_reset' if esp.uses_usb_jtag_serial() else 'hard_reset'
+    esptool.main([*sys.argv[1:5], '--after', reset, *sys.argv[5:]], esp=esp)
 except (FatalError, OSError) as error:
     sys.exit(str(error))
 '''.replace('__ESPTOOL_VERSION__', repr(ESPTOOL_VERSION))
 
 
-def flash(layout, port, folder, prompt=None, structured_prompt=None):
+def flash(layout, port, folder, prompt=None, structured_prompt=None, *, clear_settings=False):
     if port is not None:
         validate_port(port)
     if prompt is None:
@@ -375,7 +391,9 @@ def flash(layout, port, folder, prompt=None, structured_prompt=None):
     install_prompt = (lambda text: structured_prompt('install', text)) if structured_prompt else prompt
     with flash_python(install_prompt) as python:
         port = select_port(python, prompt, structured_prompt) if port is None else port
-        cmd = flash_command(python, layout, port)
+        cmd = flash_command(python, layout, port, clear_settings)
+        if clear_settings:
+            (Path(folder) / BLANK_SETTINGS).write_bytes(b'\xff' * SETTINGS_SIZE)
         print(f'Flashing on {port}. Keep USB connected through verification.', flush=True)
         write_with_progress(cmd, cwd=folder)
     print('Flash complete. Check that the display boots.', flush=True)
@@ -392,6 +410,7 @@ def main():
     parser.add_argument('--flash', action='store_true', help='write to the selected board after interactive consent; default validates only')
     parser.add_argument('--stdio-prompts', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--structured-prompts', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--clear-settings', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if sys.version_info < (3, 10):
         parser.error('Python 3.10 or newer is required')
@@ -399,6 +418,8 @@ def main():
         parser.error('--stdio-prompts requires the guided archive flasher with piped input and output')
     if args.structured_prompts and not args.stdio_prompts:
         parser.error('--structured-prompts requires --stdio-prompts')
+    if args.clear_settings and not args.structured_prompts:
+        parser.error('--clear-settings requires the guided new-display confirmation')
     try:
         if args.archive is not None:
             layout, files = validate_archive(args.archive, args.sha256)
@@ -425,7 +446,8 @@ def main():
 
                     with redirect_stdout(sys.stderr):
                         flashed_port = flash(layout, args.port, folder, prompt,
-                                             structured_prompt if args.structured_prompts else None)
+                                             structured_prompt if args.structured_prompts else None,
+                                             clear_settings=args.clear_settings)
                     if args.structured_prompts:
                         print(json.dumps(dict(type='flash-complete', port=flashed_port)), file=protocol, flush=True)
                 else:
