@@ -70,6 +70,17 @@ class ReleaseInstallTest(unittest.TestCase):
                 installer.check_new_host(Path('fixture'))
             self.assertEqual(connection.return_value.close.call_count, 2)
 
+    def test_stable_packager_accepts_bare_and_legacy_tags(self):
+        script = ROOT / 'scripts/package-stable-release.sh'
+        for tag, valid in [('1.1.0', True), ('v1.0.0', True), ('01.1.0', False), ('1.1.0-rc.1', False)]:
+            with self.subTest(tag=tag), tempfile.TemporaryDirectory() as tmp:
+                bash = Path(shutil.which('git')).resolve().parents[1] / 'bin/bash.exe' if os.name == 'nt' else 'bash'
+                # Stop at the next guard (missing key), before any network or build.
+                result = subprocess.run([bash, str(script), 'owner/repo', tag, 'absent/key', 'out'],
+                                        cwd=tmp, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('absent/key' if valid else 'Expected a stable version tag', result.stderr)
+
     def test_setup_release_step_stays_on_firmware_snapshot(self):
         # Execute the actual release step after moving HEAD in a disposable clone.
         with tempfile.TemporaryDirectory() as tmp:

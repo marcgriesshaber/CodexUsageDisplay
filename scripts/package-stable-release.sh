@@ -4,10 +4,10 @@ set -euo pipefail
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 [[ $# == 4 || ( $# == 5 && $5 == --draft ) ]] ||
-    die 'Usage: bash scripts/package-stable-release.sh OWNER/REPO vMAJOR.MINOR.PATCH PRIVATE_KEY NEW_OUTPUT_DIR [--draft]'
+    die 'Usage: bash scripts/package-stable-release.sh OWNER/REPO MAJOR.MINOR.PATCH PRIVATE_KEY NEW_OUTPUT_DIR [--draft]'
 repo=$1 tag=$2
 [[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] || die 'Expected GitHub OWNER/REPO'
-[[ $tag =~ ^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]] || die 'Expected a stable version tag'
+[[ $tag =~ ^v?(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]] || die 'Expected a stable version tag'
 key=$(realpath -e -- "$3")
 output=$(realpath -m -- "$4")
 [[ -f $key && ! -e $output && ! -L $output ]] || die 'Expected an existing private key and a new output directory'
@@ -77,11 +77,15 @@ cp -- "$work/usb/codex_usage_meter.bin" "$work/assets/"
     --key "$public_key"
 GIT_DIR="$(git rev-parse --absolute-git-dir)" "$python" "$work/src/scripts/package-setup.py" "$work/setup" --commit "$sha"
 mv -- "$work/setup/"CodexMeter-Setup.zip{,.sha256} "$work/assets/"
+"$python" "$work/src/scripts/companion-manifest.py" "$tag" "$work/assets/CodexMeter-Setup.zip" "$work/assets/companion-manifest.json"
+openssl dgst -sha256 -sign "$key" -out "$work/assets/companion-manifest.sig" "$work/assets/companion-manifest.json"
+openssl dgst -sha256 -verify "$public_key" -signature "$work/assets/companion-manifest.sig" "$work/assets/companion-manifest.json"
 (cd -- "$work/assets"; sha256sum -- "$bundle" > "$bundle.sha256"; sha256sum --check "$bundle.sha256" CodexMeter-Setup.zip.sha256)
 "$python" -m zipfile -e "$work/assets/CodexMeter-Setup.zip" "$work/setup-check"
 node "$work/setup-check/scripts/setup.mjs" --dry-run --flash-only --bundle "$work/assets/$bundle" \
     --sha256 "$(cut -d' ' -f1 "$work/assets/$bundle.sha256")"
-assets=("$bundle" "$bundle.sha256" codex_usage_meter.bin ota-manifest.json ota-manifest.sig CodexMeter-Setup.zip CodexMeter-Setup.zip.sha256)
+assets=("$bundle" "$bundle.sha256" codex_usage_meter.bin ota-manifest.json ota-manifest.sig
+        CodexMeter-Setup.zip CodexMeter-Setup.zip.sha256 companion-manifest.json companion-manifest.sig)
 mkdir -- "$output"
 for asset in "${assets[@]}"; do mv -- "$work/assets/$asset" "$output/"; done
 printf 'Verified release assets: %s\n' "$output"

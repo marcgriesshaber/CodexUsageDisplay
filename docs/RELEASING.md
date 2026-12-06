@@ -52,14 +52,16 @@ Die Preview-Pipeline akzeptiert absichtlich keine stabilen Tags. Der getrennte
 Kandidatenpfad `scripts/package-stable-release.sh` prüft den stabilen Tag gegen
 `main` und den grünen CI-Lauf desselben Commits. Er baut aus diesem Commit das
 Begleitfirmware mit OTA-Slots und Rollback, erstellt das USB-Paket und das
-Windows-Setup und signiert das OTA-Manifest lokal. Der öffentliche Prüf-Schlüssel
+Begleitdienst-Setup und signiert beide Manifeste lokal. Das Release enthält
+`companion-manifest.json` und `companion-manifest.sig` neben dem unveränderten
+Setup-ZIP. Der öffentliche Prüfschlüssel
 steht im Repository. Sichere den dazu passenden privaten Schlüssel außerhalb des
 Checkouts und verwende ihn für alle weiteren Releases. Bei einem Schlüsselwechsel
 brauchen vorhandene Geräte erneut ein USB-Update. `--draft` erzeugt einen
 unveröffentlichten GitHub-Entwurf. Ohne diese Option bleiben die Asset-Dateien lokal.
 
 ```bash
-bash scripts/package-stable-release.sh OWNER/REPO v1.1.0 /secure/ota-signing.pem /path/to/new-output-dir --draft
+bash scripts/package-stable-release.sh OWNER/REPO 1.1.0 /secure/ota-signing.pem /path/to/new-output-dir --draft
 ```
 
 Das Skript verlangt ein öffentliches, aktives OTA-Ziel. Ohne explizites Ziel prüft es das Quellrepo und bricht bei einem privaten Repo ab. Tag, CI und optionaler Entwurf bleiben im Quellrepo. Bei getrenntem Ziel nach Freigabe nur `ota-manifest.json`, `ota-manifest.sig` und `codex_usage_meter.bin` unverändert im stabilen Release des Asset-Repos bereitstellen, als neuestes Release markieren und alle drei Downloads ohne Anmeldung prüfen. Das Skript veröffentlicht nichts und ändert keine Sichtbarkeit.
