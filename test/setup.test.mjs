@@ -118,7 +118,7 @@ test("phone setup installs the host, sends identity by USB and waits for fresh W
       assert.equal(paired, true);
       return { wifi: { lastAuthenticatedAt: new Date(Date.now() + 100).toISOString() } };
     }
-    return fresh();
+    return calls.some(([name, ...args]) => name === "install-autostart.ps1" && args.includes("-StartNow")) ? fresh() : null;
   };
   options.usbPair = (port, candidate) => {
     assert.equal(port, "COM3");
@@ -130,6 +130,34 @@ test("phone setup installs the host, sends identity by USB and waits for fresh W
   assert.equal(await setup(["--skip-flash", "--phone-setup", "--port", "COM3"], options), 0);
   assert.ok(calls.every(([name]) => name !== "pair-display.mjs"));
   assert.ok(output.every((line) => !line.includes(identity.pairingToken)));
+});
+
+test("Windows release setup reuses the selected USB port and the running owner service", async () => {
+  const { calls, questions, options } = harness({ platform: "win32", answers: [true] });
+  const identity = { hostId: "test-host", pairingToken: "secret".repeat(7) };
+  let paired = false;
+  options.flash = (_exe, args) => {
+    assert.ok(args.includes("--structured-prompts"));
+    assert.ok(!args.some((arg) => arg.startsWith("--port=")));
+    return { status: 0, port: "COM3" };
+  };
+  options.usbPair = (port, candidate) => {
+    assert.equal(port, "COM3");
+    assert.equal(candidate, identity);
+    paired = true;
+    return { status: 0 };
+  };
+  options.local = async (route) => {
+    if (route === "/api/host") return identity;
+    if (route === "/api/transports") {
+      assert.equal(paired, true);
+      return { wifi: { lastAuthenticatedAt: new Date(Date.now() + 100).toISOString() } };
+    }
+    return fresh();
+  };
+  assert.equal(await setup(["--bundle", "bundle.zip", "--sha256", digest], options), 0);
+  assert.equal(questions.length, 1);
+  assert.deepEqual(calls.map(([name]) => name), ["py", "install-display.py"]);
 });
 
 test("owner login is private, and the service runs before pairing without flashing again", async (t) => {

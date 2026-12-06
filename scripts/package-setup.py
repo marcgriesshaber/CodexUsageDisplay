@@ -61,9 +61,10 @@ def git(*args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='new output directory (must not exist)')
+    parser.add_argument('--commit', default='HEAD', help='firmware source revision (default: HEAD)')
     args = parser.parse_args()
     try:
-        commit = git('rev-parse', '--verify', 'HEAD^{commit}').decode().strip()
+        commit = git('rev-parse', '--verify', f'{args.commit}^{{commit}}').decode().strip()
         objects = {}
         for line in git('ls-tree', '-rz', commit, '--', *FILES).decode().split('\0')[:-1]:
             info, name = line.split('\t', 1)

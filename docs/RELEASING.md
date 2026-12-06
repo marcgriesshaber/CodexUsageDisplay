@@ -35,7 +35,7 @@ Der Helfer liest nur ausdrücklich freigegebene, reguläre Dateien aus Git `HEAD
 
 Der Helfer lädt nichts hoch. Nach Freigabe beide Dateien aus `"$work/first"` **unverändert** als `CodexMeter-Setup.zip` und `CodexMeter-Setup.zip.sha256` an denselben GitHub-Release-Entwurf hängen. Stabile Releases als „Latest“ bereitstellen; Vorschauen als „Pre-release“, nie als „Latest“. Der USB-Vorschauworkflow hängt beide Setup-Dateien automatisch an den Entwurf an. Nach Veröffentlichung beide Downloads aus dem vorgesehenen Kanal ohne Anmeldung prüfen, die Prüfsumme vergleichen und die [Installationsanleitung](BEGLEITDIENST.md#download-ohne-git-checkout-auch-per-ssh) in die Release Notes aufnehmen. Das Setup-Asset ersetzt keine Hardwarefreigabe und macht ein geschütztes Standalone-Paket nicht flashbar.
 
-Wenn der Release-Starter auch USB-Flash anbieten soll, benötigt dasselbe Release zusätzlich das freigegebene, flashbare Begleitfirmware-Paket `CodexUsageDisplay-TAG-USB-baseline.zip` bzw. `CodexUsageDisplay-TAG-USB-preview.zip` (`TAG` durch den exakten Release-Tag ersetzen). Andernfalls funktioniert nur der Pfad `--skip-flash` für ein bereits vorbereitetes Display. Prüfe auch, dass GitHub für die benötigten Assets einen SHA-256-Digest in den Release-Metadaten liefert; die `.sha256`-Datei dient dem manuellen Download.
+Der Release-Starter bevorzugt `CodexUsageDisplay-TAG-USB-ota.zip` und unterstützt für ältere Releases weiter `USB-baseline.zip` und `USB-preview.zip`. Prüfe, dass GitHub für die benötigten Assets einen SHA-256-Digest in den Release-Metadaten liefert. Die `.sha256`-Datei dient dem manuellen Download.
 
 ## Versionierte USB-Vorschau (kein OTA)
 
@@ -46,37 +46,33 @@ Wenn der Release-Starter auch USB-Flash anbieten soll, benötigt dasselbe Releas
 
 Vor der Freigabe kann ein berechtigter Maintainer den Entwurf per `--draft --version TAG --dry-run --flash-only` mit dem [Release-Starter](BEGLEITDIENST.md#download-ohne-git-checkout-auch-per-ssh) laden und prüfen. Der öffentliche Installer zeigt den Tag an, bietet den Entwurf aber nicht zur Installation an.
 
-## Erstes stabiles Release und OTA (noch nicht verfügbar)
+## Stabile Releases mit signiertem OTA
 
 Die Preview-Pipeline akzeptiert absichtlich keine stabilen Tags. Der getrennte
 Kandidatenpfad `scripts/package-stable-release.sh` prüft den stabilen Tag gegen
 `main` und den grünen CI-Lauf desselben Commits. Er baut aus diesem Commit das
-gemeinsame Profil für geschütztes Standalone-WLAN und signiertes OTA mit Rollback,
-erstellt das USB-Provisionierungspaket, signiert das OTA-Manifest lokal und prüft
-die Signatur. Der private
-Schlüssel bleibt beim Besitzer; er wird weder in den Build-Container noch zu
-GitHub übertragen. `--draft` erlaubt einen unveröffentlichten GitHub-Entwurf mit
-Release Notes. Ohne die Option erstellt das Skript nur lokale Dateien.
+Begleitfirmware mit OTA-Slots und Rollback, erstellt das USB-Paket und das
+Windows-Setup und signiert das OTA-Manifest lokal. Der öffentliche Prüf-Schlüssel
+steht im Repository. Sichere den dazu passenden privaten Schlüssel außerhalb des
+Checkouts und verwende ihn für alle weiteren Releases. Bei einem Schlüsselwechsel
+brauchen vorhandene Geräte erneut ein USB-Update. `--draft` erzeugt einen
+unveröffentlichten GitHub-Entwurf. Ohne diese Option bleiben die Asset-Dateien lokal.
 
 ```bash
-METER_OTA_ASSET_REPO=OWNER/PUBLIC-ASSETS bash scripts/package-stable-release.sh OWNER/REPO v1.0.0 /secure/ota-signing.pem /path/to/new-output-dir
+bash scripts/package-stable-release.sh OWNER/REPO v1.1.0 /secure/ota-signing.pem /path/to/new-output-dir --draft
 ```
 
 Das Skript verlangt ein öffentliches, aktives OTA-Ziel. Ohne explizites Ziel prüft es das Quellrepo und bricht bei einem privaten Repo ab. Tag, CI und optionaler Entwurf bleiben im Quellrepo. Bei getrenntem Ziel nach Freigabe nur `ota-manifest.json`, `ota-manifest.sig` und `codex_usage_meter.bin` unverändert im stabilen Release des Asset-Repos bereitstellen, als neuestes Release markieren und alle drei Downloads ohne Anmeldung prüfen. Das Skript veröffentlicht nichts und ändert keine Sichtbarkeit.
 
-Das ZIP `CodexUsageDisplay-v1.0.0-USB-provisioning.zip` ist **nur zur Prüfung**.
-Es enthält unverschlüsselte Build-Artefakte, keine fertigen Installations- oder
-Recovery-Images. Der Installer verweigert `--flash`; der Bootloader aktiviert die
-Flash-Verschlüsselung nicht beim ersten Start. Die getrennte, irreversible
-Provisionierung und der verschlüsselte Recovery-Pfad müssen vom Besitzer vor
-jedem Hardwaretest freigegeben werden. Siehe [Provisionierung](PROVISIONING.md).
+Das USB-Paket bootet die mitgelieferte Firmware im Factory-Slot und erhält NVS
+mit WLAN- und Kopplungsdaten. Es eignet sich für die einmalige Migration von 1.0.0
+und für USB-Recovery. Die separat gebaute geschützte Standalone-Variante verwendet
+ein anderes Layout und bleibt ein eigener [Provisionierungsprozess](PROVISIONING.md).
 
-**Nicht veröffentlichen**, solange die [V1-Abnahme](V1-DELIVERY.md) fehlt:
-WLAN ohne PC, bestätigter Codex-Kontozugriff, erfolgreiche USB-Erstinstallation,
-signiertes OTA auf dem echten Board, Ablehnung falscher Images, Abbruch,
-Rollback und USB-Recovery. Die Hardwareabnahme ist kein CI-Ergebnis. Geräte
-laden keine Entwürfe oder Vorschauversionen. Das OTA-Ziel wird ohne GitHub-Token
-abgerufen; vor der Freigabe muss der konfigurierte stabile Download-Endpunkt
-öffentlich erreichbar sein. Bei öffentlichem Quellrepo ist kein zweites
-Repository erforderlich. Erst nach Abnahme den Entwurf manuell veröffentlichen
-und als neuestes stabiles Release markieren.
+Vor der Freigabe USB-Migration, signiertes OTA, Abbruch, Rollback und
+USB-Recovery auf einem Produktionsboard prüfen. Den Entwurf anschließend als
+neuestes stabiles Release veröffentlichen. Die installierte Firmware lädt die
+drei OTA-Dateien ohne GitHub-Token über `releases/latest/download`. Prüfe nach
+Veröffentlichung, dass alle drei Dateien anonym abrufbar sind, und verifiziere
+das heruntergeladene App-Image mit `scripts/ota-manifest.py verify` und dem
+öffentlichen Schlüssel aus dem Release-Tag.

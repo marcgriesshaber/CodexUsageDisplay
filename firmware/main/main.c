@@ -292,6 +292,9 @@ failed:
 
 void app_main(void)
 {
+#if CONFIG_METER_OTA_ENABLED
+    meter_ota_begin_boot();
+#endif
     ESP_ERROR_CHECK(nvs_flash_init());
     const char *reset_error = apply_pending_factory_reset();
 #if !CONFIG_METER_WIFI_STANDALONE && !CONFIG_METER_TRANSPORT_BLE

@@ -125,7 +125,7 @@ def release_assets(release, args, *, menu=False, draft=False):
     if prerelease and not (draft or menu or args.preview):
         raise ValueError(f'Release {tag} is a prerelease; explicitly rerun with --preview to allow it.')
     firmware = None if args.skip_flash else release_asset(
-        release, f'CodexUsageDisplay-{tag}-USB-baseline.zip', f'CodexUsageDisplay-{tag}-USB-preview.zip', draft=draft)
+        release, *(f'CodexUsageDisplay-{tag}-USB-{layout}.zip' for layout in ('ota', 'baseline', 'preview')), draft=draft)
     return tag, release_asset(release, RUNTIME, draft=draft), firmware
 
 
@@ -176,7 +176,7 @@ def windows_choice(question, options):
 
 
 def select_release(args, interactive):
-    required = RUNTIME if args.skip_flash else f'{RUNTIME} and a matching USB baseline or preview ZIP'
+    required = RUNTIME if args.skip_flash else f'{RUNTIME} and a matching companion firmware USB ZIP'
     if args.version is not None:
         try:
             release, _ = api_json(f'/tags/{quote(args.version, safe="")}')
@@ -209,6 +209,10 @@ def select_release(args, interactive):
         return choices[0][2]
 
     choices.sort(key=lambda choice: semver(choice[2][0]), reverse=True)
+    if WINDOWS and not args.preview:
+        stable = next((assets for _, preview, assets in choices if not preview), None)
+        if stable:
+            return stable
     newest_tags = {}
     for entry in pages(lambda suffix: github_json(f'{REPO_API}/tags{suffix}')):
         tag = entry.get('name')

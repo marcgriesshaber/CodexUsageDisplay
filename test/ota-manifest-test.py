@@ -26,9 +26,9 @@ class ManifestTest(unittest.TestCase):
             fixture[80:96] = b'codex_usage_meter'
             image.write_bytes(fixture)
 
-            def invoke(mode, signing_key, version='1.2.3'):
+            def invoke(mode, signing_key, version='1.2.3', layout='ota'):
                 return subprocess.run([sys.executable, SCRIPT, mode, '--directory', bundle,
-                                       '--version', version, '--key', signing_key], capture_output=True)
+                                       '--version', version, '--layout', layout, '--key', signing_key], capture_output=True)
 
             self.assertNotEqual(invoke('sign', key, '1.2.4').returncode, 0)
             self.assertNotEqual(invoke('sign', key, '1.2.3-beta.1').returncode, 0)
@@ -36,6 +36,7 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             result = invoke('verify', public)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotEqual(invoke('verify', public, layout='protected').returncode, 0)
             meta = bundle / 'ota-manifest.json'
             self.assertEqual(json.loads(meta.read_bytes())['version'], '1.2.3')
             sig = bundle / 'ota-manifest.sig'
