@@ -1225,14 +1225,14 @@ static void render_onboarding(const usage_snapshot_t *snapshot)
     if (setup) {
         show_onboarding_qr(snapshot);
         set_label_text(s_ui.onboarding_instruction, s_ui.onboarding_qr ?
-                       "QR-Code mit Handykamera scannen" : "Mit dem Display-WLAN verbinden");
+                       "Scan the QR code with your phone" : "Join the display's Wi-Fi");
         set_label_text_fmt(s_ui.onboarding_text,
-            "WLAN: %s\nPasswort: %s\nBrowser: 192.168.4.1",
+            "Wi-Fi: %s\nPassword: %s\nBrowser: 192.168.4.1",
             snapshot->setup_ssid, snapshot->setup_psk);
     } else {
         clear_onboarding_qr();
-        set_label_text(s_ui.onboarding_text, connecting ? "Heim-WLAN wird verbunden..." :
-                       "PC wird gesucht. Kontingent folgt automatisch.");
+        set_label_text(s_ui.onboarding_text, connecting ? "Connecting to your home Wi-Fi..." :
+                       "Finding your computer. Usage will appear automatically.");
     }
 }
 #endif

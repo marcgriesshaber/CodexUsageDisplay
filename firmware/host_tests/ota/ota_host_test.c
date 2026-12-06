@@ -19,13 +19,16 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cf
 {
     assert(cfg->disable_auto_redirect && cfg->crt_bundle_attach == esp_crt_bundle_attach &&
            cfg->transport_type == HTTP_TRANSPORT_OVER_SSL && cfg->auth_type == HTTP_AUTH_TYPE_NONE);
+    assert((size_t)cfg->buffer_size_tx > strlen(cfg->url) + sizeof("GET  HTTP/1.1\r\n"));
     struct http *h = calloc(1, sizeof(*h));
     assert(h);
     h->cfg = *cfg;
     ++gets;
     h->status = 200;
     const char *url = cfg->url;
-    const char *asset = strrchr(url, '/') + 1;
+    const char *name = strrchr(url, '/') + 1;
+    char asset[64];
+    assert(snprintf(asset, sizeof(asset), "%.*s", (int)strcspn(name, "?"), name) < (int)sizeof(asset));
     if (mode == 1 || mode == 2 || (mode == 3 && strstr(url, "/latest/")) ||
         (mode == 3 && strstr(url, "/download/v1/"))) {
         h->status = 302;
@@ -33,9 +36,9 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cf
         if (mode == 1) h->location = "http://github.com/asset";
         if (mode == 2) h->location = "https://github.com/loop";
         if (mode == 3) {
-            static char location[128];
+            static char location[1024];
             if (strstr(url, "/latest/")) snprintf(location, sizeof(location), "/owner/repo/releases/download/v1/%s", asset);
-            else snprintf(location, sizeof(location), "https://release-assets.githubusercontent.com/asset/%s", asset);
+            else snprintf(location, sizeof(location), "https://release-assets.githubusercontent.com/asset/%s?sig=%0900d", asset, 0);
             h->location = location;
         }
     } else if (!strcmp(asset, "ota-manifest.json")) {
@@ -56,6 +59,7 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t h, int n) { (void)h; ass
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t h) { free(h); return ESP_OK; }
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
 {
+    if (mode == 15 || (mode == 14 && gets == 1)) return -ESP_ERR_HTTP_EAGAIN;
     if (h->location) {
         esp_http_client_event_t evt = {HTTP_EVENT_ON_HEADER, "Location", (char *)h->location, h->cfg.user_data};
         h->cfg.event_handler(&evt);
@@ -119,6 +123,10 @@ int main(void)
     TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_OK);
     mode = 13;
     TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_SIZE);
+    mode = 14; gets = 0;
+    TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_OK && gets == 3);
+    mode = 15; gets = 0;
+    TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_ERR_TIMEOUT && gets == 2);
     mode = 0;
     manifest_fixture[0] ^= 1;
     TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_CRC);

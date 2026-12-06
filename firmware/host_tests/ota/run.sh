@@ -10,6 +10,7 @@ for header in esp_app_desc esp_crt_bundle esp_http_client esp_ota_ops esp_app_fo
     printf '#include "ota_host_stubs.h"\n' > "stubs/$header.h"
 done
 touch stubs/sdkconfig.h
+printf '#define ESP_LOGI(tag, ...) ((void)(tag))\n#define ESP_LOGW(tag, ...) ((void)(tag))\n' > stubs/esp_log.h
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out private.pem
 openssl pkey -in private.pem -pubout -out public.pem
 python3 - <<'PY'
@@ -33,6 +34,5 @@ gcc -Wall -Wextra -Werror -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH
 ./test-core
 mkdir stubs/freertos
 touch stubs/{esp_system,esp_netif_sntp}.h stubs/freertos/{FreeRTOS,task}.h
-printf '#define ESP_LOGI(tag, ...) ((void)(tag))\n#define ESP_LOGW(tag, ...) ((void)(tag))\n' > stubs/esp_log.h
 gcc -Wall -Wextra -Werror -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH/components/esp_common/include" "$here/discovery_test.c" -o test-discovery
 ./test-discovery
