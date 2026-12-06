@@ -86,6 +86,7 @@ test("ZIP/board and LAN gates precede writes; flash-only reports the separate ho
     const { calls, options, output } = harness({ answers });
     assert.equal(await setup(["--flash-only", "--bundle", "bundle.zip", "--sha256", digest], options), code);
     assert.equal(calls.some((call) => call.includes("--flash")), willFlash);
+    assert.ok(calls.every((call) => !call.includes("--clear-settings")));
     assert.ok(calls.some(([name, flag, , sha]) => name === "install-display.py" && flag === "--archive" && sha === "--sha256"));
     assert.ok(!calls.some(([name]) => name === "host-service.mjs" || name === "pair-display.mjs"));
     if (willFlash) assert.match(output.join("\n"), /companion host.*--skip-flash/);
@@ -125,6 +126,17 @@ test("Windows uses the resolved Python for validation and USB; a failed flash ne
   assert.deepEqual(calls.at(-1).slice(-4), ["--flash", "--stdio-prompts", "--structured-prompts", "--port=COM5"]);
   assert.equal(questions.length, 1);
   assert.deepEqual(questions[0][1][0], [false, "Abbrechen"]);
+});
+
+test("guided new-display setup confirms that stored settings will be cleared", async () => {
+  const { questions, options } = harness({ platform: "win32", answers: [true] });
+  options.flash = (_exe, args) => {
+    assert.ok(args.includes("--clear-settings"));
+    return { status: 1 };
+  };
+  await assert.rejects(() => setup(["--new-display", "--bundle", "bundle.zip", "--sha256", digest], options),
+    /USB flash did not complete/);
+  assert.match(questions[0][0], /WLAN, Kopplung und Geräteeinstellungen gelöscht/);
 });
 
 test("phone setup installs the host, sends identity by USB and waits for fresh Wi-Fi authentication", async () => {

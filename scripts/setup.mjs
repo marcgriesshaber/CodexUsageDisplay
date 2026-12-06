@@ -241,8 +241,12 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
       requireOk(execute(exe, args, { env }), "ZIP validation failed. Nothing was flashed.");
       if (!dry) {
         log("Modell und Revision prüfen, passendes Hersteller-Wiederherstellungsimage sichern und andere Boards abziehen. Flashen überschreibt Bootloader, Partitionstabelle und Firmware. USB bis zum Ende verbunden lassen.");
-        if (!await confirm("Nur für ein ungeschütztes Board mit passendem Wiederherstellungsimage fortfahren.", "Firmware auf dem Board überschreiben")) return 1;
+        const warning = newDisplay
+          ? "Bei der Neueinrichtung werden gespeichertes WLAN, Kopplung und Geräteeinstellungen gelöscht."
+          : "Nur für ein ungeschütztes Board mit passendem Wiederherstellungsimage fortfahren.";
+        if (!await confirm(warning, "Firmware auf dem Board überschreiben")) return 1;
         const flashed = await flash(exe, [...args, "--flash", "--stdio-prompts", "--structured-prompts",
+          ...(newDisplay ? ["--clear-settings"] : []),
           ...(opts.port === undefined ? [] : [`--port=${opts.port}`])], { env, select, prompt });
         requireOk(flashed, "USB flash did not complete. Diagnose oben prüfen; ohne bestätigten Schreibabschluss keine fertige Installation annehmen.");
         if (newDisplay) log("USB-Schreiben abgeschlossen. Bei Problemen ab hier nicht erneut flashen: Einzeiler mit --skip-flash starten.");

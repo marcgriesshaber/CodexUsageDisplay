@@ -82,13 +82,15 @@ class UsbPackageTest(unittest.TestCase):
         installer = runpy.run_path(str(ROOT / 'scripts/install-display.py'))
         code = installer['GUARDED_FLASH']
         argv = ['worker', '--chip', 'esp32s3', '--port', 'COM5', 'write_flash']
-        for chip, encrypted, secure_boot, secure_download, secure_rom in (
-            (9, 0, False, False, False), (2, 0, False, False, False), (9, 1, False, False, False),
-            (9, 0, True, False, False), (9, 0, False, True, False), (9, 0, False, False, True),
+        for chip, encrypted, secure_boot, secure_download, secure_rom, native_usb in (
+            (9, 0, False, False, False, False), (9, 0, False, False, False, True),
+            (2, 0, False, False, False, True), (9, 1, False, False, False, True),
+            (9, 0, True, False, False, True), (9, 0, False, True, False, True), (9, 0, False, False, True, True),
         ):
             with self.subTest(chip=chip, encrypted=encrypted, secure_boot=secure_boot,
-                              secure_download=secure_download, secure_rom=secure_rom):
-                controller = SimpleNamespace(secure_download_mode=secure_rom, get_security_info=lambda: {
+                              secure_download=secure_download, secure_rom=secure_rom, native_usb=native_usb):
+                controller = SimpleNamespace(secure_download_mode=secure_rom, uses_usb_jtag_serial=lambda: native_usb,
+                                             get_security_info=lambda: {
                     'chip_id': chip, 'flash_crypt_cnt': encrypted,
                     'parsed_flags': {'SECURE_BOOT_EN': secure_boot, 'SECURE_DOWNLOAD_ENABLE': secure_download},
                 })
@@ -104,7 +106,8 @@ class UsbPackageTest(unittest.TestCase):
                         writer.assert_not_called()
                     else:
                         exec(code, {})
-                        writer.assert_called_once_with([*argv[1:5], '--after', 'hard_reset', 'write_flash'],
+                        reset = 'watchdog_reset' if native_usb else 'hard_reset'
+                        writer.assert_called_once_with([*argv[1:5], '--after', reset, 'write_flash'],
                                                        esp=controller)
 
     def test_layouts_and_validation(self):
@@ -417,6 +420,7 @@ class UsbPackageTest(unittest.TestCase):
             worker = '''
 import runpy, subprocess, sys
 from contextlib import nullcontext
+from pathlib import Path
 from unittest.mock import patch
 installer = runpy.run_path(sys.argv.pop(1))
 expect_write = sys.argv.pop(1) == 'write'
@@ -426,6 +430,11 @@ def provision(prompt):
 def write(cmd, **kwargs):
     assert expect_write, 'cancelled port selection reached writer'
     assert cmd[cmd.index('--port') + 1] == 'COM5'
+    if '--clear-settings' in sys.argv:
+        assert cmd[-2:] == ['0x9000', 'blank-settings.bin']
+        assert (Path(kwargs['cwd']) / cmd[-1]).read_bytes() == b'\\xff' * 0x6000
+    else:
+        assert '0x9000' not in cmd
 with patch.dict(installer['main'].__globals__, flash_python=provision, write_with_progress=write), \
      patch.object(subprocess, 'check_output', return_value=b'[["COM5", "Display", "USB", 1, 2]]'):
     installer['main']()
@@ -445,11 +454,12 @@ with patch.dict(installer['main'].__globals__, flash_python=provision, write_wit
                     self.assertTrue(menu.startswith('Port number (Enter to cancel):'))
                     self.assertIn('1. COM5 (Display)', result.stderr)
 
-            result = subprocess.run([sys.executable, '-c', worker, ROOT / 'scripts/install-display.py', 'write',
-                                     *args, '--structured-prompts'], input='INSTALL\n1\n',
-                                    capture_output=True, text=True, timeout=15)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout.splitlines()[-1]), dict(type='flash-complete', port='COM5'))
+            for settings in ([], ['--clear-settings']):
+                result = subprocess.run([sys.executable, '-c', worker, ROOT / 'scripts/install-display.py', 'write',
+                                         *args, '--structured-prompts', *settings], input='INSTALL\n1\n',
+                                        capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout.splitlines()[-1]), dict(type='flash-complete', port='COM5'))
 
     def test_windows_usb_diagnostics_parse_present_devices_and_handle_unavailability(self):
         diagnose = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['windows_usb_devices']
@@ -477,6 +487,11 @@ with patch.dict(installer['main'].__globals__, flash_python=provision, write_wit
         self.assertIn('[########------------]  42%', output.getvalue())
         self.assertIn('[####################] 100%', output.getvalue())
         self.assertIn('Verification failed', output.getvalue())
+
+        child = 'import sys; print("Hard resetting with a watchdog..."); sys.exit(2)'
+        with redirect_stdout(output):
+            writer([sys.executable, '-u', '-c', child], ROOT)
+        self.assertIn('USB disconnected during restart', output.getvalue())
 
 
 if __name__ == '__main__':
