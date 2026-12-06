@@ -9,8 +9,10 @@ This profile uses Wi-Fi for the companion connection. In the setup command, pass
 `--skip-flash` when compatible firmware is already installed.
 
 Keep the PC on its usual network and leave the display connected by USB. The
-assistant starts the companion and sends its pairing identity over USB. Tap
-**WIFI-Setup** on the display and join the displayed network on your phone.
+assistant starts the companion and sends its pairing identity over USB. Scan the
+QR code on screen **1/3** and confirm joining the display's Wi-Fi. You can also
+select the displayed network and enter the password shown below the code.
+Earlier firmware shows these details after you tap **WIFI-Setup**.
 Open the setup page from the phone's Wi-Fi prompt or visit `http://192.168.4.1/`.
 Select your 2.4 GHz home network, enter its password and tap **Verbinden**.
 The display connects to the home network, finds the companion and shows the

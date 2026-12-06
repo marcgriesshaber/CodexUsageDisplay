@@ -54,6 +54,22 @@ def zip_bytes(*entries):
 
 
 class ReleaseInstallTest(unittest.TestCase):
+    def test_windows_loopback_timeout_requires_exclusive_bind_before_installation(self):
+        with (patch.object(installer, 'WINDOWS', True),
+              patch.object(installer, 'read_state', return_value=None),
+              patch.object(installer.http.client, 'HTTPConnection') as connection,
+              patch.object(installer.socket, 'SO_EXCLUSIVEADDRUSE', 1, create=True),
+              patch.object(installer.socket, 'socket') as create_socket):
+            connection.return_value.connect.side_effect = TimeoutError
+            probe = create_socket.return_value.__enter__.return_value
+            self.assertFalse(installer.check_new_host(Path('fixture')))
+            probe.setsockopt.assert_called_once_with(installer.socket.SOL_SOCKET, 1, 1)
+            probe.bind.assert_called_once_with(('0.0.0.0', 8787))
+            probe.bind.side_effect = OSError('port already in use')
+            with self.assertRaisesRegex(ValueError, 'Lokaler Dienstcheck auf TCP 8787'):
+                installer.check_new_host(Path('fixture'))
+            self.assertEqual(connection.return_value.close.call_count, 2)
+
     def test_stable_packager_accepts_bare_and_legacy_tags(self):
         script = ROOT / 'scripts/package-stable-release.sh'
         for tag, valid in [('1.1.0', True), ('v1.0.0', True), ('01.1.0', False), ('1.1.0-rc.1', False)]:
@@ -129,16 +145,18 @@ class ReleaseInstallTest(unittest.TestCase):
             self.assertEqual(prompt.call_count, len(answers))
             self.assertEqual(bool(err.getvalue()), len(answers) > 2)
 
-    def test_windows_interactive_defaults_to_latest_stable_without_menu(self):
+    def test_defaults_to_highest_installable_stable_without_menu(self):
         releases = [compatible('v1.0.0', prerelease=False, published_at='2026-12-01T12:00:00Z'),
-                    compatible('v2.0.0-beta.1'), compatible('v1.1.0', prerelease=False)]
-        args = SimpleNamespace(preview=False, version=None, skip_flash=False)
-        with (patch.object(installer, 'WINDOWS', True),
-              patch.object(installer, 'api_json', return_value=(releases, False)),
-              patch.object(installer, 'github_json') as tags,
-              patch.dict(sys.modules, msvcrt=SimpleNamespace())):
-            self.assertEqual(installer.select_release(args, interactive=True)[0], 'v1.1.0')
-            tags.assert_not_called()
+                    compatible('v2.0.0-beta.1'), compatible('v1.1.0', prerelease=False),
+                    release('v3.0.0', prerelease=False),
+                    release('v1.2.0', [asset(installer.RUNTIME, b'signed')], prerelease=False)]
+        for flags, version in (([], 'v1.1.0'), (['--service-only'], 'v1.2.0')):
+            with (patch.object(installer, 'api_json', return_value=(releases, False)),
+                  patch.object(installer, 'github_json') as tags,
+                  patch.object(installer, 'verify_runtime', side_effect=ValueError('fixture')) as verify):
+                self.assertEqual(installer.main(['--dry-run', *flags]), 1)
+                self.assertEqual(verify.call_args.args[1], version)
+                tags.assert_not_called()
 
     def test_windows_only_preview_requires_explicit_selection(self):
         args = SimpleNamespace(preview=False, version=None, skip_flash=False)
@@ -372,6 +390,7 @@ class ReleaseInstallTest(unittest.TestCase):
                 expected += ['--bundle', str(bundle), '--sha256', hashlib.sha256(firmware).hexdigest()]
             self.assertEqual(command[2:], expected)
             self.assertNotIn('NODE_OPTIONS', env)
+            self.assertNotIn('METER_SETUP_LAN_APPROVED', env)
             self.assertFalse(check)
             return SimpleNamespace(returncode=2)
 
@@ -385,11 +404,12 @@ class ReleaseInstallTest(unittest.TestCase):
               patch.object(installer.subprocess, 'run', side_effect=wizard),
               patch.object(installer, 'WINDOWS', False),
               patch.object(sys.stdin, 'isatty', return_value=True), contextlib.redirect_stdout(io.StringIO()) as output,
+              patch.object(sys.stderr, 'isatty', return_value=True),
               patch.object(output, 'isatty', return_value=pinned or persistent), patch('builtins.input', side_effect=['preview', '']) as prompt,
-              patch.dict(os.environ, {'NODE_OPTIONS': 'untrusted'})):
+              patch.dict(os.environ, {'NODE_OPTIONS': 'untrusted', 'METER_SETUP_LAN_APPROVED': '1'})):
             self.assertEqual(installer.main(args), 2)
             api.assert_called_once_with(f'/tags/{TAG}' if pinned else '?per_page=100&page=1')
-            self.assertEqual(prompt.call_count, 2 if persistent else 0)
+            prompt.assert_not_called()
             self.assertEqual(downloads, [installer.RUNTIME] + ([] if '--skip-flash' in args else [FIRMWARE]))
             self.assertEqual(len(roots), 1)
             if persistent:

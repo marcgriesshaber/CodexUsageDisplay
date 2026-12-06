@@ -135,7 +135,7 @@ test("phone setup installs the host, sends identity by USB and waits for fresh W
     if (route === "/api/host") return identity;
     if (route === "/api/transports") {
       assert.equal(paired, true);
-      return { wifi: { lastAuthenticatedAt: new Date(Date.now() + 100).toISOString() } };
+      return { v: 1, wifi: { enabled: true, lastAuthenticatedRemoteAddress: '192.168.1.10', lastAuthenticatedAt: new Date(Date.now() + 100).toISOString() } };
     }
     return calls.some(([name, ...args]) => name === "install-autostart.ps1" && args.includes("-StartNow")) ? fresh() : null;
   };
@@ -170,7 +170,7 @@ test("Windows release setup reuses the selected USB port and the running owner s
     if (route === "/api/host") return identity;
     if (route === "/api/transports") {
       assert.equal(paired, true);
-      return { wifi: { lastAuthenticatedAt: new Date(Date.now() + 100).toISOString() } };
+      return { v: 1, wifi: { enabled: true, lastAuthenticatedRemoteAddress: '192.168.1.10', lastAuthenticatedAt: new Date(Date.now() + 100).toISOString() } };
     }
     return fresh();
   };
@@ -221,6 +221,24 @@ test("missing daemon quota or explicit pairing deferral are incomplete", async (
   const deferred = harness({ answers: [true] });
   assert.equal(await setup(["--skip-flash", "--skip-pairing"], deferred.options), 2);
   assert.ok(!deferred.calls.some(([name]) => name === "pair-display.mjs"));
+});
+
+test('service only never invokes USB, pairing or login; an existing display host is never reinstalled', async () => {
+  const service = harness({ answers: [true], loggedIn: false, usage: () => null });
+  assert.equal(await setup(['--service-only'], service.options), 2);
+  assert.equal(service.questions.length, 1);
+  assert.deepEqual(service.calls, [['/owner/codex','login','status'], ['host-service.mjs','install'], ['host-service.mjs','status']]);
+  assert.match(service.output.join('\n'), /`codex login`/);
+  const device = harness({ answers: [true, true] });
+  device.options.local = async (route) => route === '/healthz' ? {v: 1, release: '2.0.0', transport: {wifi: 'listening'}} : fresh();
+  assert.equal(await setup(['--new-display', '--bundle', 'bundle.zip', '--sha256', digest, '--keep-service=2.0.0'], device.options), 0);
+  assert.equal(device.questions.length, 2);
+  assert.ok(device.calls.some(call => call.includes('--flash')));
+  assert.ok(!device.calls.some(call => call.includes('host-service.mjs')));
+  assert.deepEqual(device.calls.at(-1), ['pair-display.mjs', 'pair', '--transport', 'wifi', '--single-display']);
+  device.calls.length = 0;
+  assert.equal(await setup(['--skip-flash', '--keep-service=2.0.0'], device.options), 0);
+  assert.deepEqual(device.calls, [['pair-display.mjs']]);
 });
 
 test("fresh quota requires actual LAN owner-auth mode, ChatGPT identity, and a valid primary window", () => {

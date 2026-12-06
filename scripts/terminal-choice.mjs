@@ -26,19 +26,14 @@ function display(label, columns = Infinity) {
 export async function choose(question, options) {
   const input = process.stdin, output = process.stderr;
   if (!input.isTTY || !output.isTTY) throw new Error("Auswahl benötigt ein interaktives Terminal.");
-  if (process.platform !== "win32") {
-    output.write(`${display(question)}\n${options.map(([, label], i) => `  ${i + 1}. ${display(label)}`).join("\n")}\n`);
-    const answer = (await ask("Nummer eingeben (Enter = 1): ")).trim();
-    return options.find((_, i) => (answer || "1") === String(i + 1))?.[0] ?? null;
-  }
 
   const wasRaw = input.isRaw;
   let selected = 0, rows = 0, timer;
   let cleanup = () => {};
   function render() {
-    const count = Math.min(options.length, Math.max(1, Math.min(7, (output.rows ?? 24) - 3)));
+    const count = Math.min(options.length, Math.max(1, Math.min(7, (output.rows || 24) - 3)));
     const first = Math.max(0, Math.min(selected, options.length - count));
-    const width = Math.max(0, (output.columns ?? 80) - 5);
+    const width = Math.max(0, (output.columns || 80) - 5);
     const labels = options.slice(first, first + count).map(([, label], i) =>
       `${first + i === selected ? "> " : "  "}${display(label, width)}`);
     output.write(`${rows ? `\x1b[${rows}A\r\x1b[J` : ""}${labels.join("\r\n")}\r\n`);
@@ -49,6 +44,7 @@ export async function choose(question, options) {
     const finish = (answer) => { cleanup(); resolve(answer); };
     const keypress = (_, key) => {
       if (!key) return;
+      if (key.ctrl && key.name === 'd') return closed();
       if (key.name === "escape" || (key.ctrl && key.name === "c")) return finish(null);
       if (key.name === "return" || key.name === "enter") return finish(options[selected][0]);
       const next = Math.max(0, Math.min(options.length - 1, selected + (key.name === "up" ? -1 : key.name === "down" ? 1 : 0)));

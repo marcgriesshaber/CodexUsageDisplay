@@ -2,12 +2,13 @@
 # Parse the whole launcher before doing anything when piped into bash.
 {
     set -eu
-expected='a16402f89daf433b28de68cc1a04129a752284d1635d54d4660c46f0a550b3fa'
+expected='270c4ed11f02e8fcf4b99e6bbd436e5d4d30dc1fe6ee827ab5eadd647d85eeb3'
     raw='https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
     fail() { printf '%s\n' "$1" >&2; exit 1; }
 
     [[ $expected =~ ^[0-9a-f]{64}$ ]] || fail 'Installer bootstrap SHA256 has not been pinned.'
     command -v curl >/dev/null || fail 'curl is required. Install it and run this launcher again.'
+    printf '%s\n' 'CodexMeter: Prüfe Python 3.10+ ...' >&2
     python=''
     for candidate in python3 python; do
         if "$candidate" -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' </dev/null 2>/dev/null; then
@@ -23,8 +24,9 @@ expected='a16402f89daf433b28de68cc1a04129a752284d1635d54d4660c46f0a550b3fa'
     trap 'exit 143' TERM
     bootstrap=$tmp/release-install.py
     verified=false
-    # The feature ref also lets a reviewed launcher run before its bootstrap reaches main.
-    for ref in main v1.0.0; do
+    # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
+    for ref in main ba9a11120bd0222d91a8be9dcc026cabfa6a5131; do
+        printf 'CodexMeter: Lade Installer (%s, maximal 30 Sekunden) ...\n' "$ref" >&2
         if status=$(curl -q --fail --silent --show-error --max-time 30 \
             --output "$bootstrap" --write-out '%{http_code}' "$raw/$ref/scripts/release-install.py") &&
             [[ $status == 200 ]] &&
@@ -34,7 +36,8 @@ expected='a16402f89daf433b28de68cc1a04129a752284d1635d54d4660c46f0a550b3fa'
             break
         fi
     done
-    "$verified" || fail 'Could not download an installer bootstrap matching the pinned SHA256.'
+    "$verified" || fail 'Could not download an installer bootstrap matching the pinned SHA256. Run the same command again; do not bypass the check.'
+    printf '%s\n' 'CodexMeter: Installer geprüft, starte Assistent ...' >&2
 
     # In bash -s the launcher itself occupies stdin; prompts need the terminal instead.
     if [[ -z ${BASH_SOURCE[0]:-} && ! -t 0 ]]; then

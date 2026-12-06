@@ -99,7 +99,8 @@ class CompanionTest(unittest.TestCase):
             self.assertTrue(url.startswith(prefix))
             return io.BytesIO(payloads[url[len(prefix):]])
         with (patch.object(i,'api_json',return_value=(metadata,False)) as api, patch.object(i,'urlopen',side_effect=fetch),
-              patch.object(i,'PUBLIC_KEY',key), contextlib.redirect_stderr(io.StringIO()) as err):
+              patch.object(i,'PUBLIC_KEY',key), contextlib.redirect_stderr(io.StringIO()) as err,
+              patch.object(err, 'isatty', return_value=True)):
             code = i.main(list(args))
             api.assert_called_once_with('/latest' if '--update-companion' in args else f'/tags/{tag}')
             return code,err.getvalue()
@@ -152,8 +153,7 @@ import {setup} from './wizard.mjs'; import fs from 'node:fs'; import path from '
 const home=process.env.FIXTURE_HOME, mode=process.env.FIXTURE_MODE;
 process.exitCode=await setup(process.argv.slice(2),{platform:'linux',uid:1000,tty:true,
   resolveCodex:async()=>null,resolveClaude:()=>'/fixture/claude',local:async()=>null,pause:async()=>{},
-  select:async(question)=>{if(!question.includes('TCP 8787')) throw Error('unexpected question');
-    fs.appendFileSync(path.join(home,'gates'),'LAN\\n'); return mode!=='decline';},
+  select:async()=>{throw Error('unexpected wizard question');},
   execute:(cmd,args)=>{if(!args[0].endsWith('host-service.mjs'))throw Error('unexpected command');
     if(args[1]==='install'){if(mode==='manager-error')return {status:1};
       fs.writeFileSync(path.join(home,'registration'),process.cwd(),{flag:'wx'});}
@@ -163,9 +163,16 @@ process.exitCode=await setup(process.argv.slice(2),{platform:'linux',uid:1000,tt
         registration=self.home/'registration'
         identity=self.home/'host.json'; original=json.dumps(dict(v=1,hostId='paired-fixture',pairingToken='fixture_'*6)).encode()
         identity.write_bytes(original)
+        gates = []
         def install(tag,mode):
-            with patch.dict(os.environ,FIXTURE_HOME=str(self.home),FIXTURE_MODE=mode):
-                return self.run_release(tag,data,'--skip-flash','--skip-pairing','--version',tag)
+            def choose(question, options):
+                self.assertIn('TCP 8787', question)
+                self.assertFalse(options[0][0])
+                gates.append('LAN')
+                return mode != 'decline'
+            with (patch.dict(os.environ,FIXTURE_HOME=str(self.home),FIXTURE_MODE=mode),
+                  patch.object(i,'terminal_choice',side_effect=choose)):
+                return self.run_release(tag,data,'--service-only','--version',tag)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
         stop=Event()
@@ -185,16 +192,23 @@ process.exitCode=await setup(process.argv.slice(2),{platform:'linux',uid:1000,tt
             self.assertEqual(install('2.0.0',first)[0],1)
             self.assertFalse(registration.exists()); self.assertIsNone(self.proc)
             self.assertFalse((self.home/'current.json').exists()); self.assertFalse((self.home/'statusline.cjs').exists())
-            if first=='decline': self.assertFalse(list(self.home.glob('slot-*')))
+            if first=='decline':
+                self.assertFalse(list(self.home.glob('slot-*')))
+                self.assertFalse((self.home/'installer.lock').exists())
             self.assertEqual(identity.read_bytes(),original)
-            self.assertEqual(install(target,'accept'),(2,''))  # deliberately defer physical pairing
-            self.assertEqual((self.home/'gates').read_text().splitlines(),['LAN','LAN'])
+            self.assertEqual(install(target,'accept'),(2,''))  # no private account or device
+            self.assertEqual(gates,['LAN','LAN'])
             state=i.read_state(self.home); self.assertEqual(state['tag'],target)
             self.assertTrue(Path(registration.read_text()).samefile(self.home/state['anchor']))
             assert self.proc is not None
             self.assertIsNone(self.proc.poll()); real_health(target,1,port)
             before=(self.home/'current.json').read_bytes(); pid=self.proc.pid
-            self.assertEqual(install(target,'decline')[0],1)
+            self.port = port
+            with patch.object(i,'api_json') as api, patch.object(i,'terminal_choice') as prompt, patch.object(sys.stderr,'isatty',return_value=True):
+                self.assertEqual(i.main(['--service-only']),0)
+                api.assert_not_called(); prompt.assert_not_called()
+            self.assertEqual(install(target,'decline'),(0,''))  # exact tag also works, after signature verification
+            self.assertEqual(gates,['LAN','LAN'])
             self.assertEqual((self.home/'current.json').read_bytes(),before); self.assertEqual(self.proc.pid,pid)
             self.assertEqual(identity.read_bytes(),original); real_health(target,1,port)
 

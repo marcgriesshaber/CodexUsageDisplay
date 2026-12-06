@@ -52,7 +52,9 @@ Die Preview-Pipeline akzeptiert absichtlich keine stabilen Tags. Der getrennte
 Kandidatenpfad `scripts/package-stable-release.sh` prüft den stabilen Tag gegen
 `main` und den grünen CI-Lauf desselben Commits. Er baut aus diesem Commit das
 Begleitfirmware mit OTA-Slots und Rollback, erstellt das USB-Paket und das
-Windows-Setup und signiert das OTA-Manifest lokal. Der öffentliche Prüf-Schlüssel
+Begleitdienst-Setup und signiert beide Manifeste lokal. Das Release enthält
+`companion-manifest.json` und `companion-manifest.sig` neben dem unveränderten
+Setup-ZIP. Der öffentliche Prüfschlüssel
 steht im Repository. Sichere den dazu passenden privaten Schlüssel außerhalb des
 Checkouts und verwende ihn für alle weiteren Releases. Bei einem Schlüsselwechsel
 brauchen vorhandene Geräte erneut ein USB-Update. `--draft` erzeugt einen

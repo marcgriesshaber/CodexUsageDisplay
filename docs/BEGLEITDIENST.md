@@ -8,23 +8,23 @@ Am einfachsten installierst du alles auf demselben Rechner. Ein dauerhaft laufen
 
 ### Download ohne Git-Checkout (auch per SSH)
 
-Der Release-Starter braucht Python 3.10+ und Node.js 20+, aber keinen Git-Checkout und kein `npm install`. Außerhalb von Windows braucht der Starter Bash und `curl`. Im Kanalmenü steht die **neueste öffentlich installierbare Version** neben Stable (Standard) und Preview. Der neueste Versions-Tag nach SemVer wird separat angezeigt: Ist er noch nicht veröffentlicht oder fehlen für den gewählten Modus benötigte Dateien, ist er nicht auswählbar. Unter Windows navigierst du mit **↑/↓**, bestätigst mit **Enter** und brichst mit **Esc** ab. Je nach Terminal unter Linux/macOS sind die Menüs nummeriert. Die neueste installierbare Version des gewählten Kanals ist vorausgewählt. Ist Stable leer, wähle Preview ausdrücklich. Ältere Release-Pakete behalten ihre bisherigen Eingabeaufforderungen. Ohne interaktives Terminal gilt standardmäßig nur der stabile Kanal. Für öffentliche Downloads ist keine GitHub-Anmeldung nötig. Der Starter prüft die heruntergeladenen Assets gegen GitHubs SHA-256-Angaben und bezieht das Setup-ZIP nie aus dem Quellbranch.
+Der [Schnellstart in der README](../README.md#installation) fragt zuerst: **Nur den Dienst auf diesem Computer installieren** oder **Ein neues Display einrichten**. Der Dienstweg braucht kein USB und startet keine Kopplung. Der Geräteweg beginnt mit dem USB-Schritt; ein neuer Dienst braucht eine eigene LAN-Zustimmung. In den Standardmenüs navigierst du mit **↑/↓**, bestätigst mit **Enter** und brichst mit **Esc** ab. Nur `--advanced` öffnet zusätzlich die Versionsauswahl; auf macOS/Linux sind dort Kanal und Version nummeriert. Für öffentliche Downloads ist keine GitHub-Anmeldung nötig. Der Starter prüft das signierte Companion-Manifest und die Release-Prüfsummen; das Setup-ZIP kommt nie aus dem Quellbranch.
 
-Lade `install.sh` bzw. `install.ps1` aus dem offiziellen Projektarchiv für einen von dir geprüften Tag oder Commit herunter und prüfe das Skript vor dem Start. Führe heruntergeladenen Code nicht direkt aus einer Pipeline aus. Auf einem entfernten Linux-Host öffnest du als Codex-Benutzer ein Terminal, z. B. mit `ssh -t owner@companion` (Benutzer und Rechner ersetzen, kein `sudo`). Speichere `install.sh` auf diesem Host und starte dort den Trockenlauf:
+Wenn du den Starter erst ansehen möchtest, speichere `install.sh` bzw. `install.ps1` aus der offiziellen Projektquelle und prüfe ihn vor dem Start. Auf einem entfernten Linux-Host öffnest du als Codex-Benutzer ein Terminal, z. B. mit `ssh -t owner@companion` (Benutzer und Rechner ersetzen, kein `sudo`). Starte dort den Trockenlauf:
 
 ```bash
-bash ./install.sh --dry-run --skip-flash
+bash ./install.sh --service-only --dry-run
 ```
 
 Unter Windows im Ordner mit dem geprüften `install.ps1` in PowerShell:
 
 ```powershell
-.\install.ps1 --dry-run --skip-flash
+.\install.ps1 --service-only --dry-run
 ```
 
-`--skip-flash` ist für einen Begleithost mit bereits vorbereitetem Display. Zum Einrichten entferne `--dry-run`. Auf dem USB-Rechner verwende stattdessen `--flash-only` und beachte die Voraussetzungen und Wiederherstellung in Schritt 2 und 3. Für einen Host ohne WLAN nutze zusätzlich `--skip-pairing` und folge Schritt 4.
+Zum Einrichten des Dienstes entferne `--dry-run`. Verwende `--skip-flash` statt `--service-only`, wenn du ein bereits vorbereitetes Display jetzt koppeln willst. Auf einem getrennten USB-Rechner verwende `--flash-only` und beachte Schritt 2 und 3. Hat der Dienstrechner kein WLAN, kopple von einem WLAN-Rechner aus (siehe Schritt 4).
 
-- Im Menü sind Betas ohne Parameter wählbar. `--preview` wird nur für die automatische Auswahl ohne Terminal oder für einen expliziten Vorschau-Tag benötigt.
+- Im Menü von `--advanced` kannst du Betas bewusst auswählen. `--preview` erlaubt sie bei automatischer Auswahl oder bei einem expliziten Vorschau-Tag.
 - `--version TAG` überspringt die Auswahl und verwendet genau den angegebenen GitHub-Release-Tag. Ersetze `v1.2.3` unten durch den gewünschten Tag. Für einen Vorschau-Tag musst du zusätzlich `--preview` angeben. Fehlen beim angegebenen Release benötigte Dateien, bricht der Starter ab, statt eine andere Version zu wählen.
 
 ```bash
@@ -62,11 +62,11 @@ Für Codex muss die offizielle CLI für den Dienstbenutzer verfügbar sein; unte
 node scripts/setup.mjs
 ```
 
-Im normalen interaktiven Assistenten wählt **Enter** die WLAN-Suche ohne USB-Flash. Nur wenn du Firmware installieren willst, wähle „Firmware per USB installieren“ und bestätige den separaten Flash-Schritt. Schließe das Board erst zum Flashen an. Prüfe das Modell auf der Platine und wähle bewusst den richtigen USB-Port. Bei mehreren identischen Geräten: alle bis auf das gewünschte abziehen. Wenn der Port fehlt, wähle „Anschlüsse erneut suchen“ oder unter Windows „Display durch Umstecken finden“. Wähle einen neu erschienenen Port nur, wenn er tatsächlich zum Display gehört. Ein Balken zeigt den Fortschritt beim Schreiben; ziehe das Kabel erst nach der abschließenden Erfolgsmeldung ab. Ist das Gerät schon mit kompatibler Begleitfirmware eingerichtet, nicht erneut flashen. Beim Release-Starter vermeidet `--skip-flash` zusätzlich Download und Prüfung des USB-Pakets.
+Wenn du `node scripts/setup.mjs` manuell aus einem entpackten Paket startest, wählt **Enter** dort die WLAN-Suche ohne USB-Flash. Im [Release-Starter](../README.md#installation) führt „Ein neues Display einrichten“ direkt zum USB-Schritt. Prüfe das Modell auf der Platine und wähle bewusst den richtigen USB-Port. Bei mehreren identischen Geräten: alle bis auf das gewünschte abziehen. Wenn der Port fehlt, wähle „Anschlüsse erneut suchen“ oder unter Windows „Display durch Umstecken finden“. Wähle einen neu erschienenen Port nur, wenn er tatsächlich zum Display gehört. Ein Balken zeigt den Schreibfortschritt; ziehe das Kabel erst nach der Erfolgsmeldung ab. Ist kompatible Begleitfirmware schon installiert, nicht erneut flashen. Beim Release-Starter vermeidet `--skip-flash` zusätzlich Download und Prüfung des USB-Pakets.
 
 ## 4. Anmeldung, Dienst und WLAN koppeln
 
-Die Installation des Begleitdienstes mit LAN-Zugriff erfordert eine eigene Zustimmung. Auf einem Server ohne Browser wähle „Mit Gerätecode anmelden“ und bestätige die Anmeldung auf deinem Handy. Unter Linux installiert der Assistent eine systemd-Benutzereinheit (normalerweise ab Benutzeranmeldung; Start ohne Anmeldung erfordert bereits aktiviertes Lingering). Auf dem Mac startet der LaunchAgent bei der Benutzeranmeldung, unter Windows die geplante Aufgabe. Der eingerichtete Host fragt alle fünf Minuten ab. Er öffnet keine Router- oder Firewall-Regeln.
+Die Installation des Begleitdienstes mit LAN-Zugriff erfordert eine eigene Zustimmung. Falls Codex noch nicht angemeldet ist, starte `codex login` als Dienstbenutzer. Auf einem Server ohne Browser kannst du `codex login --device-auth` verwenden und auf deinem Handy bestätigen. Unter Linux installiert der Assistent eine systemd-Benutzereinheit (normalerweise ab Benutzeranmeldung; Start ohne Anmeldung erfordert bereits aktiviertes Lingering). Auf dem Mac startet der LaunchAgent bei der Benutzeranmeldung, unter Windows die geplante Aufgabe. Der eingerichtete Host fragt alle fünf Minuten ab. Er öffnet keine Router- oder Firewall-Regeln.
 
 **Laptop zum Flashen, separater Server als Dienst:** Auf dem Laptop `node scripts/setup.mjs --flash-only`, auf dem Server `node scripts/setup.mjs --skip-flash`. Hat der Server kein WLAN, auf ihm zusätzlich `--skip-pairing` angeben und die [Kopplung vom WLAN-Laptop per SSH](PAIR-DISPLAY.md) durchführen. Danach darf der Laptop aus sein. Nach einem Abbruch ebenfalls `--skip-flash` nutzen, sofern das Display bereits erfolgreich geflasht wurde.
 
