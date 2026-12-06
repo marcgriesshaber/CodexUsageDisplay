@@ -56,7 +56,7 @@ Der Trockenlauf ist kein Flash und kein Nachweis einer Verbindung. Für den USB-
 
 Für den USB-Schritt brauchst du Python 3.10+ mit `venv` und `ensurepip` (unter Debian/Ubuntu ggf. `python3-venv`) sowie Internetzugriff auf PyPI. Nach der ZIP-Prüfung bestätigst du das Überschreiben der Firmware und den Download jeweils separat. Beide Menüs stehen zunächst auf „Abbrechen“; Enter allein erteilt keine Zustimmung. Der Assistent installiert `esptool` in der festgelegten Version und seine Abhängigkeiten in einer temporären, isolierten Python-Umgebung und entfernt sie anschließend. Nichts global installieren oder eine Umgebung aktivieren. `--dry-run`, WLAN-Auswahl und `--skip-flash` installieren keine USB-Werkzeuge und greifen nicht auf USB zu.
 
-Unter Linux/macOS muss die offizielle `codex`-CLI für den Dienstbenutzer installiert sein (`codex --version`). Auf Windows kann der Assistent die signierte Laufzeit aus der installierten ChatGPT-Desktop-App vorbereiten. Das Board bleibt nach dem Flash nur bis zum bestätigten Neustart am Rechner.
+Für Codex muss die offizielle CLI für den Dienstbenutzer verfügbar sein; unter Windows kann der Assistent die Laufzeit aus der installierten ChatGPT-Desktop-App vorbereiten. Für einen reinen Claude-Host ist kein Codex nötig: [Claude Code verbinden](CLAUDE-COMPANION.md). Das Board bleibt nach dem Flash nur bis zum bestätigten Neustart am Rechner.
 
 ```sh
 node scripts/setup.mjs

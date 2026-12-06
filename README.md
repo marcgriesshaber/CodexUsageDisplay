@@ -26,7 +26,27 @@ cache to the device over Wi-Fi or BLE.
 
 </div>
 
-**Windows: Installation mit einem PowerShell-Befehl**
+**Begleitdienst für Codex und Claude Code: Windows, macOS und Linux**
+
+Im Terminal des **angemeldeten Benutzers** ausführen, der die Anbieter-CLIs nutzt, ohne `sudo` oder Administratorrechte. Für ein bereits vorbereitetes WLAN-Display brauchst du weder USB noch einen Git-Klon. Voraussetzungen: Python 3.10+, Node.js 20+, auf Linux eine systemd-Benutzersitzung, auf macOS eine grafische Anmeldung. Die beiden Starter rufen denselben geprüften Installer auf.
+
+Windows (PowerShell):
+
+```powershell
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1'))) --skip-flash
+```
+
+Linux/macOS (Terminal mit `curl` und Bash):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash -s -- --skip-flash
+```
+
+Ein zusätzliches `--dry-run` prüft ohne Dienstinstallation. Für ein ausdrücklich gewünschtes **Companion-Update** ersetze `--skip-flash` durch `--update-companion` (`--dry-run` zur Prüfung). Ohne `--version TAG` prüft der Updater GitHub **Latest**. Der neue Installer verlangt auch beim ersten Installieren das signierte Companion-Manifest; ein Setup-ZIP mit `.sha256` allein reicht nicht. **1.1.1 enthält weder das Manifest noch Claude-Support.** Bis zu einem [entsprechend signierten Release](docs/COMPANION-RELEASE.md) kann dieser neue Starter nichts installieren. Für einen gewollten historischen Stand verwende die Anleitung und den Starter genau seines Release-Tags. Firmware-Updates und die Kopplung sind davon unabhängig.
+
+**Was wird angezeigt?** Der Dienst prüft die lokalen Clients getrennt. Codex liest seine Kontingente über den lokalen App-Server. Bei Claude unterscheidet [`claude auth status`](https://code.claude.com/docs/en/cli-reference) die Anmeldung mit `claude.ai` von API-Key-/Drittanbieterbetrieb. Für die tatsächlichen 5-Stunden- und 7-Tage-Limits wird die [offizielle Claude-Code-Statusline](https://code.claude.com/docs/en/statusline) benötigt. **[Claude-Statusline einmalig verbinden](docs/CLAUDE-COMPANION.md)**; der Installer überschreibt keine vorhandene Statusline. Fehlende oder abgelaufene Fenster werden nicht geschätzt. Auf der neuen Begleitfirmware schaltest du mit der Kontotaste zwischen Codex und Claude um. Ältere Firmware zeigt weiterhin Codex.
+
+**Windows: Erstinstallation mit USB und einem PowerShell-Befehl**
 
 Öffne PowerShell auf dem PC, auf dem der Begleitdienst später laufen soll. Du brauchst Python 3.10+ und Node.js 20+, aber keinen Git-Klon und keinen manuellen ZIP-Download. Die Befehle führen den [Launcher dieses Repositorys](install.ps1) aus.
 

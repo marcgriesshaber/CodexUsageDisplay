@@ -21,6 +21,7 @@ import {
   startMdnsAdvertiser,
 } from "./mdns-advertiser.mjs";
 import { MultiAccountMeter } from "./multi-account-meter.mjs";
+import { claudeAccount, claudeAuth, claudeState, currentClaude } from './claude-usage.mjs';
 import { readUsage } from "./read-usage.mjs";
 import { normalizePlanLabelOverride } from "./plan-label.mjs";
 import {
@@ -138,13 +139,15 @@ const daemonLock = process.platform === "win32"
   ? await acquireSingleInstanceLock({ stateDirectory })
   : null;
 const identity = await loadOrCreateHostIdentity({ stateDirectory });
-const codexCommand = await resolveCodexCommand();
+let codexCommand;
+let claude = { status: 'not-installed' };
 const accountsDirectory = defaultAccountsDirectory({ stateDirectory });
 const accountMeter = new MultiAccountMeter({
-  discoverProfiles: () => discoverAccountProfiles({
-    accountsDirectory,
-    fallbackCodexHome: defaultCodexHome(),
-  }),
+  discoverProfiles: async () => {
+    codexCommand = await resolveCodexCommand().catch(() => null);
+    if (!codexCommand) return { profiles: [], invalidProfileIds: [], ignoredProfileIds: [], explicit: false };
+    return discoverAccountProfiles({ accountsDirectory, fallbackCodexHome: defaultCodexHome() });
+  },
   createClient: (profile) => new AppServerClient({
     command: codexCommand,
     env: profile.inheritEnvironment ? {} : { CODEX_HOME: profile.codexHome },
@@ -157,16 +160,18 @@ const accountMeter = new MultiAccountMeter({
 });
 
 function serviceState() {
+  const provider = currentClaude(claude);
   return {
-    status: state.status,
+    status: provider.status === 'ok' ? 'ok' : !state.snapshot && provider.status === 'stale' ? 'stale' : state.status,
     ownerAuthOnly,
+    providers: { claude: provider.status, codex: codexCommand ? state.status : 'not-installed' },
     lastPollAt: state.lastPollAt,
     nextPollAt: state.nextPollAt,
     pollIntervalMs: state.pollIntervalMs,
     consecutiveFailures: state.consecutiveFailures,
     lastPollDelayMs: state.lastPollDelayMs,
     lastError: state.lastError,
-    accountCount: state.accounts.length,
+    accountCount: state.accounts.length + Number(claude.status !== 'not-installed'),
     explicitProfiles: state.explicitProfiles,
     ignoredProfileIds: state.ignoredProfileIds,
     invalidProfileIds: state.invalidProfileIds,
@@ -174,7 +179,7 @@ function serviceState() {
   };
 }
 
-function devicePayload() {
+function devicePayload(byteLimit) {
   const compatibleAccount = state.accounts.find(
     (account) => account.usage === state.snapshot,
   );
@@ -184,6 +189,8 @@ function devicePayload() {
   }, Date.now(), {
     planLabel: planLabelOverride,
     accounts: state.accounts,
+    claude: currentClaude(claude),
+    byteLimit,
   });
 }
 
@@ -193,6 +200,8 @@ async function poll() {
   pollPromise = (async () => {
     state.status = state.snapshot ? "refreshing" : "starting";
     state.lastPollAt = new Date().toISOString();
+    const checkClaude = claudeAuth().then(auth => claudeState(auth, stateDirectory))
+      .then(result => { claude = result; }, () => { claude = { status: 'unavailable' }; });
     try {
       const meterState = await accountMeter.poll();
       state.snapshot = meterState.snapshot;
@@ -213,6 +222,7 @@ async function poll() {
       state.lastError = error.message;
       state.consecutiveFailures += 1;
     } finally {
+      await checkClaude;
       const schedule = nextPollSchedule({
         baseIntervalMs: pollIntervalMs,
         // Account failures have independent backoff. Keep the global discovery
@@ -376,10 +386,10 @@ const server = http.createServer(async (request, response) => {
     // A discovered account list remains useful even when every account is
     // awaiting authentication or has no renderable quota yet. New firmware can
     // show those identities/states; legacy firmware safely rejects no-data v1.
-    const statusCode = state.snapshot || state.accounts.length > 0 ? 200 : 503;
+    const statusCode = state.snapshot || state.accounts.length > 0 || claude.status !== 'not-installed' || state.nextPollAt ? 200 : 503;
     let payload;
     try {
-      payload = devicePayload();
+      payload = devicePayload(request.headers['x-meter-capacity'] === '4095' ? 4095 : undefined);
     } catch (error) {
       const value = { v: 1, status: "error", error: error.message };
       if (isTrustedLocalRequest) {
@@ -404,9 +414,11 @@ const server = http.createServer(async (request, response) => {
   }
 
   if (url.pathname === "/healthz") {
-    sendJson(response, state.status === "error" ? 503 : 200, {
+    const status = serviceState().status;
+    sendJson(response, status === "error" ? 503 : 200, {
       v: 1,
-      status: state.status,
+      release: process.env.METER_COMPANION_RELEASE ?? null,
+      status,
       transport: {
         mode: transport.mode,
         wifi: wifiTransportState.state,
@@ -423,10 +435,11 @@ const server = http.createServer(async (request, response) => {
   }
 
   if (url.pathname === "/api/usage") {
-    sendJson(response, state.snapshot ? 200 : 503, {
+    const provider = currentClaude(claude);
+    sendJson(response, state.snapshot || provider.windows ? 200 : 503, {
       service: serviceState(),
       usage: state.snapshot,
-      accounts: state.accounts,
+      accounts: provider.status === 'not-installed' ? state.accounts : [...state.accounts, claudeAccount(provider)],
     });
     return;
   }

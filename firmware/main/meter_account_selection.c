@@ -61,6 +61,8 @@ void meter_account_selection_reconcile(
     selection->generation_freshness_tick = snapshot->freshness_tick;
 
     uint8_t selected = 0;
+    while (selected + 1 < snapshot->account_count && !snapshot->accounts[selected].valid) ++selected;
+    if (!snapshot->accounts[selected].valid) selected = 0;
     if (selection->selected_id[0] != '\0') {
         for (uint8_t index = 0; index < snapshot->account_count; ++index) {
             if (strcmp(selection->selected_id, snapshot->accounts[index].id) == 0) {

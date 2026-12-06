@@ -1,6 +1,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include "usage_payload.h"
+#include "meter_account_selection.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -518,6 +520,8 @@ int main(int argc, char **argv)
     const char *scenario_name = "healthy";
     const char *page_name = "overview";
     const char *screenshot_path = NULL;
+    bool protocol_fixture = false;
+    const char *account_id = "";
     for (int index = 1; index < argc; ++index) {
         if (strcmp(argv[index], "--scenario") == 0 && index + 1 < argc) {
             scenario_name = argv[++index];
@@ -525,6 +529,10 @@ int main(int argc, char **argv)
             page_name = argv[++index];
         } else if (strcmp(argv[index], "--screenshot") == 0 && index + 1 < argc) {
             screenshot_path = argv[++index];
+        } else if (strcmp(argv[index], "--device-stdin") == 0) {
+            protocol_fixture = true;
+        } else if (strcmp(argv[index], "--account") == 0 && index + 1 < argc) {
+            account_id = argv[++index];
         } else if (strcmp(argv[index], "--reset-fails") == 0) {
             s_reset_fails = true;
         } else {
@@ -570,6 +578,17 @@ int main(int argc, char **argv)
     meter_ui_create(display);
     simulator_state_t state = healthy_state();
     apply_action(initial_action, &state);
+    if (protocol_fixture) {
+        char json[4096];
+        if (!fgets(json, sizeof(json), stdin) || !meter_usage_payload_parse(json, &state.usage)) return EXIT_FAILURE;
+        meter_account_selection_t selection = {0};
+        snprintf(selection.selected_id, sizeof(selection.selected_id), "%s", account_id);
+        meter_link_state_t link = state.usage.link_state;
+        meter_account_selection_reconcile(&selection, &state.usage);
+        meter_account_selection_apply_transport_link(&state.usage, link);
+        if (account_id[0] && strcmp(account_id, selection.selected_id)) return EXIT_FAILURE;
+        state.usage.source = METER_SOURCE_WIFI;
+    }
     render_fixture(&state);
 #if CONFIG_METER_WIFI_STANDALONE
     phone_fixture_screenshot = screenshot_path != NULL;

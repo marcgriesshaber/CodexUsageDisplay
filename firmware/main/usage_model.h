@@ -5,7 +5,9 @@
 
 #include "freertos/FreeRTOS.h"
 
-#define METER_MAX_ACCOUNTS 4
+#define METER_MAX_CODEX_ACCOUNTS 4
+#define METER_MAX_ACCOUNTS (METER_MAX_CODEX_ACCOUNTS + 1)
+#define METER_CLAUDE_ID "@claude"
 #define METER_ACCOUNT_ID_SIZE 33
 #define METER_ACCOUNT_LABEL_SIZE 65
 
@@ -45,6 +47,7 @@ typedef struct {
     bool valid;
     meter_link_state_t link_state;
     meter_transport_source_t source;
+    bool no_providers;
     int used;
     int remaining;
     int window_mins;

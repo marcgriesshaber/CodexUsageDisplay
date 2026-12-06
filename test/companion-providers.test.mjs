@@ -1,0 +1,63 @@
+// Exercise the real service with isolated, synthetic CLI processes, never the owner's clients.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { cp, mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
+const root = process.env.METER_TEST_PACKAGE ?? fileURLToPath(new URL('../',import.meta.url));
+for (const [codex,claude] of [[false,false],[false,true],[true,false],[true,true]]) {
+  test(`HTTP quota fixture: Codex=${codex}, Claude=${claude}`,async t => {
+    const home = await mkdtemp(path.join(os.tmpdir(),'meter-fixture-')); t.after(()=>rm(home,{recursive:true,force:true}));
+    const missing = path.join(home,'not-installed');
+    const env = { HOME:home, USERPROFILE:home, PATH:home, METER_STATE_DIR:home, CODEX_HOME:path.join(home,'codex'),
+      SYSTEMROOT:process.env.SYSTEMROOT ?? '',
+      CODEX_EXECUTABLE:codex?process.execPath:missing, CLAUDE_EXECUTABLE:claude?process.execPath:missing };
+    let daemon = path.join(root,'src/daemon.mjs'), hook = path.join(root,'scripts/claude-statusline.mjs');
+    if (process.env.METER_TEST_PACKAGE) {
+      // Exercise the real packaged dispatcher and read its actual active version via /healthz.
+      const slots = path.join(home,'.codex-meter-releases'), anchor = path.join(slots,'slot-anchor');
+      await cp(root,path.join(slots,'slot-tested'),{recursive:true});
+      await mkdir(path.join(anchor,'scripts'),{recursive:true});
+      daemon = path.join(anchor,'scripts/companion-entry.mjs');
+      await cp(path.join(root,'scripts/companion-entry.mjs'),daemon); await writeFile(path.join(anchor,'.managed'),'');
+      await writeFile(path.join(slots,'current.json'),JSON.stringify({tag:'0.0.1',slot:'slot-tested',anchor:'slot-anchor'}));
+      hook = path.join(slots,'statusline.cjs'); await writeFile(hook,"import('./slot-anchor/scripts/companion-entry.mjs');");
+    }
+    await writeFile(path.join(home,'auth'),`if(process.argv[2]!=='status')process.exit(2); console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',email:'private-fixture@example.invalid'}));`);
+    await writeFile(path.join(home,'app-server'),`require('node:readline').createInterface({input:process.stdin}).on('line',line=>{ const {id,method}=JSON.parse(line); if(id==null)return; const result=method==='account/read'?{account:{type:'chatgpt',planType:'pro'}}:method==='account/rateLimits/read'?{rateLimits:{limitId:'codex',primary:{usedPercent:7,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+3600}}}:{}; console.log(JSON.stringify({id,result})); });`);
+    if (claude) {
+      const reset = Math.floor(Date.now()/1000)+3600;
+      const ingest = spawnSync(process.execPath,[hook],{cwd:home,env,input:JSON.stringify({rate_limits:{five_hour:{used_percentage:26,resets_at:reset},seven_day:{used_percentage:91,resets_at:reset+86400}},cwd:'private-fixture'})});
+      assert.equal(ingest.status,0); assert.equal(ingest.stdout.length,0);
+    }
+    const listener = net.createServer().listen(0,'127.0.0.1'); await once(listener,'listening'); const {port} = listener.address(); await new Promise(resolve=>listener.close(resolve));
+    const url = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath,[daemon,`--port=${port}`,'--owner-auth-only'],{env,cwd:home,stdio:['ignore','pipe','pipe']});
+    const exited = once(child,'exit'); t.after(async()=>{child.kill(); await exited;});
+    let logs=''; for(const stream of [child.stdout,child.stderr])stream.on('data',d=>logs+=d);
+    let usage; for(let i=0;i<200;i++){
+      usage=await fetch(url+'/api/usage').then(r=>r.json()).catch(()=>null);
+      if(usage?.service.nextPollAt)break; await sleep(30);
+    }
+    assert.ok(usage?.service.nextPollAt,logs); assert.equal(usage.accounts.length, Number(codex)+Number(claude));
+    const reply=await fetch(url+'/api/device'); const packet=await reply.json();
+    assert.equal(reply.status,200); assert.equal(Boolean(packet.noProviders),!codex && !claude); assert.equal(packet.preferred?.primary.remaining ?? null,codex?93:null);
+    assert.equal(packet.claude?.[2]?.[0] ?? null,claude?74:null);
+    if(claude){ const account=usage.accounts.find(a=>a.id==='@claude'); assert.equal(account.status,'ok'); assert.equal(account.usage.account.type,'claude.ai'); assert.equal(packet.claude[3][0],9); }
+    assert.doesNotMatch(JSON.stringify(usage)+logs,/private-fixture/);
+    assert.equal((await (await fetch(url+'/healthz')).json()).release,process.env.METER_TEST_PACKAGE?'0.0.1':null);
+    if(process.env.METER_TEST_SIMULATOR){
+      const views = codex && claude ? [['default','codex'],['@claude','claude'],['@claude','claude-details']] : [[claude?'@claude':codex?'default':'',claude?'claude-only':codex?'codex-only':'no-providers']];
+      for(const [id,basename] of views){
+        const out=path.join(process.env.METER_TEST_FRAMES??home,`${basename}.bmp`);
+        const sim=spawnSync(process.env.METER_TEST_SIMULATOR,['--device-stdin','--account',id,'--page',basename==='claude-details'?'details':'overview','--screenshot',out],{env:{...process.env,SDL_VIDEODRIVER:'dummy'},input:JSON.stringify(packet)});
+        assert.equal(sim.status,0,sim.stderr.toString());
+      }
+    }
+  });
+}

@@ -130,7 +130,7 @@ export function toDevicePayload(
   snapshot,
   service,
   nowMs = Date.now(),
-  { planLabel = null, accounts = null } = {},
+  { planLabel = null, accounts = null, claude = null, byteLimit = MAX_DEVICE_PAYLOAD_BYTES } = {},
 ) {
   const nowSeconds = Math.floor(nowMs / 1000);
   const compatiblePlanLabel = snapshot?.account?.planLabel ?? planLabel;
@@ -187,10 +187,31 @@ export function toDevicePayload(
   }
 
   const encodedBytes = Buffer.byteLength(JSON.stringify(payload), "utf8") + 1;
-  if (encodedBytes > MAX_DEVICE_PAYLOAD_BYTES) {
+  if (encodedBytes > byteLimit) {
     throw new RangeError(
-      `Device payload is ${encodedBytes} bytes; maximum is ${MAX_DEVICE_PAYLOAD_BYTES}`,
+      `Device payload is ${encodedBytes} bytes; maximum is ${byteLimit}`,
     );
+  }
+  if (claude && claude.status !== 'not-installed') {
+    // Additive extension: v1 firmware still sees only its original Codex accounts.
+    const window = key => {
+      const w = claude.windows?.[key];
+      return w && (w.resets_at == null || w.resets_at > nowSeconds)
+        ? [Math.round(100 - w.used_percentage), w.resets_at == null ? null : w.resets_at - nowSeconds] : null;
+    };
+    payload.claude = [claude.status, claude.capturedAt ?? null, window('five_hour'), window('seven_day')];
+    if (Buffer.byteLength(JSON.stringify(payload)) + 1 > byteLimit) {
+      // Old BLE devices have only 2016 bytes; their parser inherits the mirror's plan.
+      for (const account of payload.accounts ?? []) {
+        if (account.planLabel === payload.planLabel) delete account.planLabel;
+        for (const extra of account.extras) if (extra.primary) delete extra.primary.windowMins;
+      }
+      if (Buffer.byteLength(JSON.stringify(payload)) + 1 > byteLimit) delete payload.claude;
+    }
+  }
+  if (accounts?.length === 0 && service.lastPollAt && claude) {
+    payload.capturedAt = Math.max(claude.capturedAt ?? 0, Math.floor(Date.parse(service.lastPollAt) / 1000));
+    if (claude.status === 'not-installed') payload.noProviders = true;
   }
   return payload;
 }
