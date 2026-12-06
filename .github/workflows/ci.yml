@@ -36,6 +36,8 @@ jobs:
       - run: python test/release-launchers-test.py
       - run: python test/release-install-test.py
       - run: python test/companion-update-test.py
+      - if: runner.os == 'Windows'
+        run: ./test/companion-task-test.ps1
   guided-install:
     runs-on: windows-latest
     timeout-minutes: 10
