@@ -33,7 +33,7 @@ typedef struct { int event_id; char *header_key; char *header_value; void *user_
 typedef esp_err_t (*http_event_handle_cb)(esp_http_client_event_t *);
 typedef struct {
     const char *url;
-    int method, auth_type, transport_type, timeout_ms;
+    int method, auth_type, transport_type, timeout_ms, buffer_size_tx;
     bool disable_auto_redirect;
     esp_err_t (*crt_bundle_attach)(void *);
     http_event_handle_cb event_handler;

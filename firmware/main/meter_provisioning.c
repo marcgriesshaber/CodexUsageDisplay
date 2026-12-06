@@ -49,12 +49,12 @@
 static const char *TAG = "meter_setup";
 
 static const char PHONE_PAGE[] =
-    "<!doctype html><html lang=\"de\"><meta charset=\"utf-8\">"
+    "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
     "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-    "<title>Codex Meter WLAN</title><style>"
+    "<title>Codex Meter Wi-Fi setup</title><style>"
     "body{font:18px system-ui;margin:2rem auto;padding:0 1rem;max-width:28rem}"
     "select,input,button{box-sizing:border-box;font:inherit;width:100%;padding:.7rem;margin:.4rem 0 1rem}"
-    "</style><main><h1>WLAN verbinden</h1>";
+    "</style><main><h1>Connect to Wi-Fi</h1>";
 
 static const char SETUP_PAGE[] =
     "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -263,9 +263,9 @@ static esp_err_t require_setup_ap_client(httpd_req_t *request)
     httpd_resp_set_type(request, "text/html; charset=utf-8");
     httpd_resp_sendstr(request, "<!doctype html><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width\">"
-        "<h1>Mit dem Display-WLAN verbinden</h1>"
-        "<p>Verbinde dein Handy mit dem WLAN vom Display und &ouml;ffne "
-        "<a href=\"http://192.168.4.1/\">die Einrichtung</a> erneut.</p>");
+        "<h1>Join the display's Wi-Fi</h1>"
+        "<p>Connect your phone to the display's Wi-Fi and reopen "
+        "<a href=\"http://192.168.4.1/\">the setup page</a>.</p>");
     return ESP_ERR_NOT_ALLOWED;
 }
 
@@ -564,19 +564,19 @@ static esp_err_t phone_page(httpd_req_t *request, bool ready)
     if (!ready) {
         result = httpd_resp_sendstr_chunk(request, form);
         if (result == ESP_OK) result = httpd_resp_sendstr_chunk(request,
-            "<p>Starte zuerst die Einrichtung am PC und lade diese Seite neu.</p>"
-            "<p><a href=\"/\">Neu laden</a> · <a href=\"/advanced\">Erweitert</a></p></main>");
+            "<p>Start setup on your computer, then reload this page.</p>"
+            "<p><a href=\"/\">Reload</a> · <a href=\"/advanced\">Advanced</a></p></main>");
     } else {
         result = httpd_resp_sendstr_chunk(request, "<form method=\"post\" action=\"/api/wifi\">");
         if (result == ESP_OK) result = httpd_resp_sendstr_chunk(request, form);
         if (result == ESP_OK) result = httpd_resp_sendstr_chunk(request,
-            "<label>Heim-WLAN (2,4 GHz)<select name=\"ssid\"><option value=\"\">Netz auswaehlen</option>");
+            "<label>Home Wi-Fi (2.4 GHz)<select name=\"ssid\"><option value=\"\">Select a network</option>");
         if (result == ESP_OK) result = send_wifi_options(request);
         if (result == ESP_OK) result = httpd_resp_sendstr_chunk(request,
-            "</select></label><details><summary>Netz fehlt?</summary>"
-            "<label>WLAN-Name<input name=\"hiddenSsid\" maxlength=\"32\"></label></details>"
-            "<label>WLAN-Passwort<input type=\"password\" name=\"password\" maxlength=\"64\"></label>"
-            "<button>Verbinden</button></form></main>");
+            "</select></label><details><summary>Network missing?</summary>"
+            "<label>Wi-Fi network name<input name=\"hiddenSsid\" maxlength=\"32\"></label></details>"
+            "<label>Wi-Fi password<input type=\"password\" name=\"password\" maxlength=\"64\"></label>"
+            "<button>Connect</button></form></main>");
     }
     return result == ESP_OK ? httpd_resp_send_chunk(request, NULL, 0) : result;
 }
@@ -624,7 +624,7 @@ static esp_err_t captive_redirect(httpd_req_t *request)
     httpd_resp_set_status(request, "302 Found");
     httpd_resp_set_hdr(request, "Location", "http://192.168.4.1/");
     httpd_resp_set_type(request, "text/html; charset=utf-8");
-    return httpd_resp_sendstr(request, "<a href=\"http://192.168.4.1/\">WLAN einrichten</a>");
+    return httpd_resp_sendstr(request, "<a href=\"http://192.168.4.1/\">Set up Wi-Fi</a>");
 }
 
 static esp_err_t config_post_handler(httpd_req_t *request)

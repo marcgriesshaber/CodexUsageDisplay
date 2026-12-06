@@ -66,7 +66,7 @@ class ReleaseInstallTest(unittest.TestCase):
             probe.setsockopt.assert_called_once_with(installer.socket.SOL_SOCKET, 1, 1)
             probe.bind.assert_called_once_with(('0.0.0.0', 8787))
             probe.bind.side_effect = OSError('port already in use')
-            with self.assertRaisesRegex(ValueError, 'Lokaler Dienstcheck auf TCP 8787'):
+            with self.assertRaisesRegex(ValueError, 'local service check on TCP 8787'):
                 installer.check_new_host(Path('fixture'))
             self.assertEqual(connection.return_value.close.call_count, 2)
 

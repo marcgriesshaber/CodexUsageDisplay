@@ -11,6 +11,7 @@
 #include "esp_app_format.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "mbedtls/ecp.h"
@@ -32,9 +33,10 @@
 #define MIN_IMAGE (sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t))
 #define MAX_URL 2048
 #define MAX_REDIRECTS 4
-#define IO_TIMEOUT_MS 5000
-#define CHECK_TIMEOUT_US (30LL * 1000000)
+#define IO_TIMEOUT_MS 10000
+#define CHECK_TIMEOUT_US (45LL * 1000000)
 #define STAGE_TIMEOUT_US (180LL * 1000000)
+static const char *TAG = "meter_ota_http";
 
 typedef struct {
     char url[MAX_URL];
@@ -119,7 +121,9 @@ static esp_err_t http_open(const char *base, const char *asset, int64_t deadline
     if (n < 0 || (size_t)n >= sizeof(urls->url)) {
         goto done;
     }
-    for (unsigned hop = 0; hop <= MAX_REDIRECTS; ++hop) {
+    unsigned hop = 0;
+    bool retried = false;
+    for (;;) {
         int timeout = remaining_ms(deadline);
         if (!timeout) {
             err = ESP_ERR_TIMEOUT;
@@ -135,6 +139,8 @@ static esp_err_t http_open(const char *base, const char *asset, int64_t deadline
             .crt_bundle_attach = esp_crt_bundle_attach,
             .disable_auto_redirect = true,
             .timeout_ms = timeout,
+            // ESP-IDF writes the entire request line, including the signed CDN query, in one buffer.
+            .buffer_size_tx = MAX_URL + 256,
             .event_handler = on_http_header,
             .user_data = urls,
         };
@@ -144,10 +150,11 @@ static esp_err_t http_open(const char *base, const char *asset, int64_t deadline
             break;
         }
         err = esp_http_client_open(client, 0);
+        int status = -1;
         if (err == ESP_OK) {
             *length = esp_http_client_fetch_headers(client);
-            int status = esp_http_client_get_status_code(client);
-            if (!remaining_ms(deadline)) {
+            status = esp_http_client_get_status_code(client);
+            if (*length == -ESP_ERR_HTTP_EAGAIN || !remaining_ms(deadline)) {
                 err = ESP_ERR_TIMEOUT;
             } else if (*length < 0) {
                 err = ESP_ERR_HTTP_FETCH_HEADER;
@@ -161,12 +168,20 @@ static esp_err_t http_open(const char *base, const char *asset, int64_t deadline
                        (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) &&
                        redirect_url(urls)) {
                 esp_http_client_cleanup(client);
+                ++hop;
+                retried = false;
                 continue;
             } else {
                 err = ESP_ERR_INVALID_RESPONSE;
             }
         }
         esp_http_client_cleanup(client);
+        if (!retried && remaining_ms(deadline) &&
+            (err == ESP_ERR_TIMEOUT || err == ESP_ERR_HTTP_FETCH_HEADER)) {
+            retried = true;
+            continue;
+        }
+        ESP_LOGW(TAG, "Asset %s failed at hop %u (HTTP %d): %s", asset, hop, status, esp_err_to_name(err));
         break;
     }
 done:

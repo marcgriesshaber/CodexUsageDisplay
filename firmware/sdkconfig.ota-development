@@ -2,3 +2,5 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.ota.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # Let large TLS allocations use PSRAM alongside the active display and Wi-Fi.
 CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
+# Keep OTA TLS off the AES DMA path while the display and Wi-Fi are active.
+CONFIG_MBEDTLS_HARDWARE_AES=n

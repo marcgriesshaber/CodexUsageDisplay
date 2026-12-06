@@ -166,7 +166,7 @@ def windows_choice(question, options):
     print(question, flush=True)
     for _, label in options:
         print(f'  {label}')
-    print('Pfeiltasten: Auswahl | Enter: OK | Esc: Abbrechen')
+    print('Arrow keys: select | Enter: confirm | Esc: cancel')
     index = width = 0
     while True:
         mark = f'> {index + 1}/{len(options)} {options[index][1]}'[:max(1, shutil.get_terminal_size().columns - 1)]
@@ -196,7 +196,7 @@ def terminal_choice(question, options):
         print(question)
         for _, label in options:
             print(f'  {label}')
-        print('Pfeiltasten: Auswahl | Enter: OK | Esc: Abbrechen')
+        print('Arrow keys: select | Enter: confirm | Esc: cancel')
         deadline = time.monotonic() + 900
         while True:
             mark = f'> {index + 1}/{len(options)} {options[index][1]}'[:max(1, shutil.get_terminal_size().columns - 1)]
@@ -277,17 +277,17 @@ def select_release(args, interactive):
                          'with valid SHA-256 metadata.')
     if WINDOWS:
         channels: list[tuple[bool | None, str]] = (
-            [(False, 'Stable')] if False in newest_installable else [(None, 'Abbrechen')])
+            [(False, 'Stable')] if False in newest_installable else [(None, 'Cancel')])
         if True in newest_installable:
             channels.append((True, 'Preview'))
         if False in newest_installable:
-            channels.append((None, 'Abbrechen'))
-        selected = windows_choice('Kanal auswählen', channels)
+            channels.append((None, 'Cancel'))
+        selected = windows_choice('Select a release channel', channels)
         if selected is not None:
             versions = [(assets, assets[0]) for _, preview, assets in choices if preview == selected]
             assets, label = versions[0]
             versions[0] = assets, f'{label} (neueste installierbare Version)'
-            version = windows_choice('Version auswählen', [*versions, (None, 'Abbrechen')])
+            version = windows_choice('Select a version', [*versions, (None, 'Cancel')])
             if version is not None:
                 return version
         raise ValueError('Versionsauswahl abgebrochen.')
@@ -514,15 +514,15 @@ def check_new_host(home, port=8787):
                 pass
             else:
                 return False
-        raise ValueError(f'Lokaler Dienstcheck auf TCP {port} hat das Zeitlimit erreicht. '
-                         'Prüfe, ob ein Begleitdienst oder ein Windows-Netzwerkfilter den Port blockiert.') from None
+        raise ValueError(f'The local service check on TCP {port} timed out. '
+                         'Check whether a companion service or a Windows network filter is blocking the port.') from None
     finally:
         connection.close()
     if state and 'trial' not in state:
         check_health(state['tag'], seconds=0, port=port)
         return True
     if state:
-        raise ValueError('Ein Update ist unterbrochen. Zuerst --update-companion erneut ausführen.')
+        raise ValueError('A previous update was interrupted. Run --update-companion again first.')
     raise ValueError('Port 8787 is already in use and no signed installation is registered. '
                      'The existing service and pairing are untouched. For a legacy installation, save its native '
                      'service definition first; follow the README legacy migration before retrying --skip-flash.')
@@ -577,37 +577,37 @@ def run(args):
     if sys.platform not in ('win32', 'linux', 'darwin'):
         raise ValueError('Supported platforms: Windows, macOS and Linux')
     if not args.dry_run and not interactive and not args.update_companion:
-        raise ValueError('Installer im Terminal erneut starten oder zur reinen Prüfung --dry-run anhängen.')
+        raise ValueError('Run the installer in a terminal or add --dry-run to validate the package.')
     intent = 'service' if args.service_only else None
     if not (args.dry_run or args.skip_flash or args.flash_only or args.phone_setup or args.port
             or args.service_only or args.skip_pairing or args.draft):
-        intent = terminal_choice('Was möchtest du einrichten?', [
-            ('service', 'Nur den Dienst auf diesem Computer installieren'),
-            ('display', 'Ein neues Display einrichten'), (None, 'Abbrechen'),
+        intent = terminal_choice('What would you like to set up?', [
+            ('service', 'Install the companion service only'),
+            ('display', 'Set up a new display'), (None, 'Cancel'),
         ])
         if intent is None:
-            print('Installation abgebrochen. Nichts geändert.')
+            print('Installation cancelled. No changes were made.')
             return 1
     if intent == 'service':
         args.skip_flash = True
-        print('Dieser Computer liefert die Kontingente und bleibt dafür eingeschaltet. Kein USB, keine Kopplung.', flush=True)
+        print('Keep this computer on to provide usage data. This option installs the service only.', flush=True)
     elif intent == 'display':
-        print('Dieser Computer richtet das Display per USB ein und liefert danach die Kontingente. '
-              'Anderer Rechner als Dienst-Host? Hier abbrechen und mit --flash-only starten.', flush=True)
+        print('This computer sets up the display over USB and then provides usage data. '
+              'To run the service on a different computer, select Cancel and restart with --flash-only.', flush=True)
     managed = not args.dry_run and not args.flash_only
     if managed and os.name != 'nt' and os.getuid() == 0:
-        raise ValueError('Installer als angemeldeter Benutzer starten, ohne sudo oder root.')
+        raise ValueError('Run the installer as the signed-in user, without sudo.')
     running, installed = False, None
     if intent and managed:
-        print('PC: Prüfe vorhandenen Begleitdienst auf Port 8787 ...', flush=True)
+        print('Checking for a companion service on port 8787 ...', flush=True)
         owner = owner_directory(create=False)
         running = check_new_host(owner)
         installed = read_state(owner) if running else None
         if installed and intent == 'service' and not (args.version or args.preview or args.advanced):
-            print(f"Begleitdienst läuft bereits ({installed['tag']}). Unverändert. Für Updates: --update-companion.")
+            print(f"The companion service is already running ({installed['tag']}). To update it, use --update-companion.")
             return 0
     token = gh_token() if args.draft else None
-    print('Version: Prüfe passende GitHub-Releases ...', flush=True)
+    print('Checking GitHub for a compatible release ...', flush=True)
     if args.update_companion and not args.version:
         metadata, _ = api_json('/latest')
         tag, runtime, firmware = release_assets(metadata, args)
@@ -625,14 +625,14 @@ def run(args):
     with tempfile.TemporaryDirectory(prefix='codex-meter-download-') as temp:
         temp = Path(temp)
         approved = False
-        print('Paket: Lade und prüfe Companion-Signatur und Prüfsumme ...', flush=True)
+        print('Downloading and verifying the signed companion package ...', flush=True)
         runtime_zip = verify_runtime(node, tag, runtime, temp, token)
         wizard_args = [f'--{flag}' for flag in ('dry-run', 'skip-flash', 'flash-only', 'skip-pairing', 'phone-setup')
                        if getattr(args, flag.replace('-', '_'))]
         if args.port is not None:
             wizard_args.append(f'--port={args.port}')
         if firmware is not None:
-            print('USB: Lade das zum Release gehörende Firmware-Paket ...', flush=True)
+            print('Downloading the firmware package for this release ...', flush=True)
             bundle = download(tag, firmware, temp, token)
             wizard_args.extend(['--bundle', str(bundle), '--sha256', firmware[1]])
         if intent:
@@ -640,33 +640,33 @@ def run(args):
         if intent and managed:
             if installed and intent == 'service':
                 if installed['tag'] != tag or installed['digest'] != runtime[0][1]:
-                    raise ValueError('Andere Version installiert. Für einen bewussten Wechsel --update-companion --version TAG nutzen.')
-                print(f'Begleitdienst läuft bereits ({tag}). Unverändert.')
+                    raise ValueError('Another version is installed. To change it, use --update-companion --version TAG.')
+                print(f'The companion service is already running ({tag}).')
                 return 0
             if installed:
                 wizard_args.append(f"--keep-service={installed['tag']}")
                 managed = False  # The display wizard may pair, but must never modify the existing service.
             else:
                 approved = terminal_choice(
-                    'Dienst unter diesem Benutzer installieren und auf allen IPv4-Schnittstellen erreichbar machen (TCP 8787)?\n'
-                    'Nur im vertrauenswürdigen Heimnetz; keine Firewall-Änderung und keine Internet-Portfreigabe.',
-                    [(False, 'Abbrechen'), (True, 'Begleitdienst mit LAN-Zugriff installieren')])
+                    'Install the service under this user and listen on all IPv4 interfaces (TCP 8787)?\n'
+                    'Use a trusted home network. The installer leaves the firewall and router settings intact.',
+                    [(False, 'Cancel'), (True, 'Install service with local network access')])
                 if not approved:
-                    print('Installation abgebrochen. Nichts geändert.')
+                    print('Installation cancelled. No changes were made.')
                     return 1
         if managed and not args.update_companion and not intent:
             owner = owner_directory(create=False)
             if check_new_host(owner) and args.skip_flash:
                 installed = read_state(owner)
                 if not installed or installed['tag'] != tag or installed['digest'] != runtime[0][1]:
-                    raise ValueError('Der vorhandene Dienst bleibt unverändert. Zum Koppeln seinen Tag mit '
-                                     '--skip-flash --version TAG verwenden.')
+                    raise ValueError('To pair with the running service, use its version with '
+                                     '--skip-flash --version TAG.')
                 wizard_args.append(f'--keep-service={tag}')
                 managed = False
         home = owner_directory() if managed else temp
         with owner_lock(home) if managed else nullcontext():
             if intent and managed and check_new_host(home):
-                raise ValueError('Der Dienst wurde inzwischen gestartet. Installer erneut ausführen; er bleibt unverändert.')
+                raise ValueError('The companion service started during setup. Run the installer again to use it.')
             return install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, managed, approved)
 
 
@@ -768,8 +768,8 @@ def main(argv=None):
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.TimeoutExpired, http.client.HTTPException,
             zipfile.BadZipFile, zlib.error) as error:
         print(f'Release setup stopped: {error}', file=sys.stderr)
-        print('Prüfen und erneut versuchen: denselben Einzeiler mit --dry-run starten. '
-              'Für nur den Dienst: --service-only --dry-run. Hilfe: --help.', file=sys.stderr)
+        print('Run the same command with --dry-run to diagnose the problem. '
+              'For the service only, use --service-only --dry-run. For options, use --help.', file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130

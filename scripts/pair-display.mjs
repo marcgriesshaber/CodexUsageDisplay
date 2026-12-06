@@ -157,9 +157,9 @@ export async function selectWifiDisplay(readStatus, select = choose, report = (l
     if (addresses.length) {
       report("Match the IP to your display (for example in your router); an address is not a hardware ID.");
     } else report("No recently authenticated display found. Wake or power on the meter, then refresh; a new display must be paired first.");
-    const selected = await select("Welches Display möchtest du verbinden oder überprüfen?", [
-      [null, "Abbrechen"], ...addresses.map((address) => [address, `Display unter ${address} überprüfen`]),
-      ["refresh", "Erneut nach Displays suchen"], ["pair", "Neues Display sicher koppeln"],
+    const selected = await select("Which display would you like to connect or verify?", [
+      [null, "Cancel"], ...addresses.map((address) => [address, `Verify display at ${address}`]),
+      ["refresh", "Search for displays again"], ["pair", "Pair a new display"],
     ]);
     if (selected === "refresh") continue;
     if (selected === "pair") return { command: "pair" };

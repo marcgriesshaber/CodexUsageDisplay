@@ -25,7 +25,7 @@ function display(label, columns = Infinity) {
 
 export async function choose(question, options) {
   const input = process.stdin, output = process.stderr;
-  if (!input.isTTY || !output.isTTY) throw new Error("Auswahl benötigt ein interaktives Terminal.");
+  if (!input.isTTY || !output.isTTY) throw new Error("The selection menu requires an interactive terminal.");
 
   const wasRaw = input.isRaw;
   let selected = 0, rows = 0, timer;
@@ -66,7 +66,7 @@ export async function choose(question, options) {
     input.once("error", reject);
     input.resume();
     timer = setTimeout(() => reject(new Error("Timed out waiting for terminal input.")), 15 * 60_000);
-    output.write(`${display(question)}\r\nPfeiltasten: Auswahl | Enter: OK | Esc: Abbrechen\r\n`);
+    output.write(`${display(question)}\r\nArrow keys: select | Enter: confirm | Esc: cancel\r\n`);
     render();
   }).finally(() => cleanup());
 }
