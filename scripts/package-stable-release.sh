@@ -4,10 +4,10 @@ set -euo pipefail
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 [[ $# == 4 || ( $# == 5 && $5 == --draft ) ]] ||
-    die 'Usage: bash scripts/package-stable-release.sh OWNER/REPO vMAJOR.MINOR.PATCH PRIVATE_KEY NEW_OUTPUT_DIR [--draft]'
+    die 'Usage: bash scripts/package-stable-release.sh OWNER/REPO MAJOR.MINOR.PATCH PRIVATE_KEY NEW_OUTPUT_DIR [--draft]'
 repo=$1 tag=$2
 [[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] || die 'Expected GitHub OWNER/REPO'
-[[ $tag =~ ^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]] || die 'Expected a stable version tag'
+[[ $tag =~ ^v?(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]] || die 'Expected a stable version tag'
 key=$(realpath -e -- "$3")
 output=$(realpath -m -- "$4")
 [[ -f $key && ! -e $output && ! -L $output ]] || die 'Expected an existing private key and a new output directory'
