@@ -152,8 +152,16 @@ class Launchers(unittest.TestCase):
                     output += chunk
                 offset = output.index(expected, offset) + len(expected)
                 if answer is not None:
-                    os.write(tty, b'\x04' if answer == '\x04' else answer.encode('ascii') + b'\n')
-            self.assertEqual(process.wait(timeout=20), code, output)
+                    # PTY input comes from a keyboard: Return sends CR, not the output newline.
+                    os.write(tty, b'\x04' if answer == '\x04' else answer.encode('ascii') + b'\r')
+            # Drain the terminal until exit, including any diagnostics after the last answer.
+            import time
+            deadline = time.monotonic() + 20
+            while process.poll() is None and time.monotonic() < deadline:
+                if select.select([tty], [], [], .2)[0]:
+                    try: output += os.read(tty, 4096)
+                    except OSError: break
+            self.assertEqual(process.poll() if time.monotonic() >= deadline else process.wait(timeout=2), code, output)
         finally:
             os.close(tty)
             process.kill()
@@ -332,7 +340,7 @@ sys.exit(main())
                     if os.name=='nt':
                         self.assert_windows_prompt(cmd,env,exchange=(('USB skipped',None),('Pfeiltasten: Auswahl',('Esc',))),code=1)
                     else:
-                        self.assert_prompt(cmd,env,exchange=(('USB skipped',None),('Nummer eingeben (Enter = 1):','')),code=1)
+                        self.assert_prompt(cmd,env,exchange=(('USB skipped',None),('Nummer eingeben (Enter = 1):','1')),code=1)
                     self.assertEqual(server.requests,['/'+name,MAIN,*[f'/{tag}/{module[n]}' for n in ('MANIFEST','SIGNATURE','RUNTIME')]])
                     print(f'{cmd[0]}: --skip-flash reached the verified setup LAN consent without USB.',flush=True)
 
