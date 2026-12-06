@@ -153,7 +153,8 @@ class Launchers(unittest.TestCase):
                 offset = output.index(expected, offset) + len(expected)
                 if answer is not None:
                     # PTY input comes from a keyboard: Return sends CR, not the output newline.
-                    os.write(tty, b'\x04' if answer == '\x04' else answer.encode('ascii') + b'\r')
+                    os.write(tty, answer if isinstance(answer, bytes) else
+                             b'\x04' if answer == '\x04' else answer.encode('ascii') + b'\r')
             # Drain the terminal until exit, including any diagnostics after the last answer.
             import time
             deadline = time.monotonic() + 20
@@ -195,7 +196,7 @@ class Launchers(unittest.TestCase):
             ):
                 with self.subTest(case=label):
                     server.requests, server.responses = [], responses
-                    launcher.write_text(text.replace(RAW, local), encoding="ascii")
+                    launcher.write_text(text.replace(RAW, local), encoding="utf-8")
                     result = subprocess.run([*command, str(launcher), *PREVIEW], input="answer\n", text=True,
                                             capture_output=True, env=env, timeout=20)
                     if accepted:
@@ -290,9 +291,11 @@ raise SystemExit(23)
                 self.assertEqual(server.requests, [])
             self.assertEqual(list(temp.iterdir()), [])
 
-    def test_companion_only_readme_oneliners(self):
-        # Serve both launchers and the full bootstrap, substitute only GitHub, owner home and root check.
+    def test_readme_oneliners_reach_both_intents(self):
+        # Serve the actual launchers and a signed fixture. No native service or device is touched.
         module = runpy.run_path(str(ROOT / 'scripts/release-install.py'))
+        build_fixture = runpy.run_path(str(ROOT / 'test/usb-package-test.py'))['build_fixture']
+        files = runpy.run_path(str(ROOT / 'scripts/package-setup.py'))['FILES']
         with (tempfile.TemporaryDirectory() as folder, FixtureServer(('127.0.0.1', 0), Handler) as server,
               ExitStack() as cleanup):
             Thread(target=server.serve_forever, daemon=True).start()
@@ -300,16 +303,26 @@ raise SystemExit(23)
             root = Path(folder)
             archive = root/module['RUNTIME']
             with zipfile.ZipFile(archive,'w') as package:
-                for src in [*ROOT.glob('src/*.mjs'), *ROOT.glob('scripts/*.mjs')]:
+                for name in files:
+                    src = ROOT/name
                     text = src.read_bytes()
                     if src.name == 'setup.mjs':
-                        text = text.replace(b'await setup(process.argv.slice(2))', b'await setup(process.argv.slice(2), {uid:1000, execute:()=>{throw Error("unexpected system command")}})')
-                    package.writestr(src.relative_to(ROOT).as_posix(), text)
+                        text = text.replace(b'await setup(process.argv.slice(2))', b'''await setup(process.argv.slice(2), {uid:1000,
+                          execute:(cmd, args, opts) => {
+                            if (!args.includes('-c') && !args.some(arg=>arg.endsWith('install-display.py')))
+                              throw Error('unexpected service or device command');
+                            return run(cmd, args, opts);
+                          }})''')
+                    package.writestr(name, text)
             tag = '2.0.0'
+            firmware = root/f'CodexUsageDisplay-{tag}-USB-baseline.zip'
+            build_fixture(root/'build', 'baseline')
+            subprocess.run([sys.executable, ROOT/'scripts/package-display.py', root/'build', firmware], check=True, timeout=20)
             doc = module['manifest_bytes'](tag,hashlib.sha256(archive.read_bytes()).hexdigest(),archive.stat().st_size)
             sign = "const c=require('node:crypto'),k=c.generateKeyPairSync('ec',{namedCurve:'prime256v1'});console.log(JSON.stringify([k.publicKey.export({format:'pem',type:'spki'}),c.sign('sha256',require('node:fs').readFileSync(0),k.privateKey).toString('hex')]))"
             key,sig = json.loads(subprocess.check_output(['node','-e',sign],input=doc))
             data = {module['RUNTIME']:archive.read_bytes(),module['MANIFEST']:doc,module['SIGNATURE']:bytes.fromhex(sig)}
+            data[firmware.name] = firmware.read_bytes()
             metadata = dict(tag_name=tag, prerelease=False, draft=False, published_at='fixture',assets=[dict(name=n,size=len(v),digest='sha256:'+hashlib.sha256(v).hexdigest(),state='uploaded') for n,v in data.items()])
             local = f'http://127.0.0.1:{server.server_port}'
             bootstrap = (ROOT/'scripts/release-install.py').read_text(encoding='utf-8')
@@ -317,35 +330,53 @@ raise SystemExit(23)
 PUBLIC_KEY={key!r}
 DOWNLOAD={local!r}
 api_json=lambda _: ([{metadata!r}],False)
-_select=select_release
-select_release=lambda args,interactive: _select(args,False)
-owner_directory=lambda **_: Path({folder!r})
-check_new_host=lambda _: None
+def owner_directory(create=True):
+    home=Path({str(root/'owner')!r})
+    if create: home.mkdir(exist_ok=True)
+    return home
+check_new_host=lambda _: False
 if hasattr(os,'getuid'): os.getuid=lambda:1000
-assert sys.argv[1:]==['--skip-flash'],sys.argv
 sys.exit(main())
 '''
             payload = bootstrap.encode('utf-8')
             server.responses = {MAIN:payload, **{f'/{tag}/{n}':v for n,v in data.items()}}
             env = dict(os.environ, NO_PROXY='127.0.0.1', TMPDIR=folder, TEMP=folder, TMP=folder)
             env.pop('PSModulePath', None)
-            cases = [('install.sh',['bash','-c',f'curl -fsSL {local}/install.sh | bash -s -- --skip-flash'])] if os.name!='nt' else []
+            cases = [('install.sh',['bash','-c',f'curl -fsSL {local}/install.sh | bash'])] if os.name!='nt' else []
             shells = ['powershell','pwsh'] if os.name=='nt' else ['pwsh']
-            cases += [('install.ps1',[shell,'-NoProfile','-Command',f'& ([scriptblock]::Create((irm {local}/install.ps1))) --skip-flash; exit $LASTEXITCODE']) for shell in shells if shutil.which(shell)]
+            cases += [('install.ps1',[shell,'-NoProfile','-Command',f'irm {local}/install.ps1 | iex; exit $LASTEXITCODE']) for shell in shells if shutil.which(shell)]
+            terminal = self.assert_windows_prompt if os.name == 'nt' else self.assert_prompt
+            esc = ('Esc',) if os.name == 'nt' else b'\x1b'
+            enter = ('Enter',) if os.name == 'nt' else b'\r'
+            down_enter = ('Down', 'Enter') if os.name == 'nt' else b'\x1b[B\r'
             for name,cmd in cases:
                 with self.subTest(launcher=cmd[0]):
-                    server.requests = []
                     launcher = (ROOT/name).read_text().replace(RAW,local)
-                    server.responses['/'+name]=re.sub(r"(?m)(expected\s*=\s*)'[a-f0-9]{64}'",rf"\g<1>'{hashlib.sha256(payload).hexdigest()}'",launcher).encode('ascii')
-                    if os.name=='nt':
-                        self.assert_windows_prompt(cmd,env,exchange=(('USB skipped',None),('Pfeiltasten: Auswahl',('Esc',))),code=1)
-                    else:
-                        self.assert_prompt(cmd,env,exchange=(('USB skipped',None),('Nummer eingeben (Enter = 1):','1')),code=1)
-                    self.assertEqual(server.requests,['/'+name,MAIN,*[f'/{tag}/{module[n]}' for n in ('MANIFEST','SIGNATURE','RUNTIME')]])
-                    self.assertFalse((root/'current.json').exists())
-                    self.assertFalse((root/'statusline.cjs').exists())
-                    self.assertFalse(list(root.glob('slot-*')))
-                    print(f'{cmd[0]}: --skip-flash reached the verified setup LAN consent without USB.',flush=True)
+                    server.responses['/'+name]=re.sub(r"(?m)(expected\s*=\s*)'[a-f0-9]{64}'",rf"\g<1>'{hashlib.sha256(payload).hexdigest()}'",launcher).encode('utf-8')
+                    assets = [f'/{tag}/{module[n]}' for n in ('MANIFEST','SIGNATURE','RUNTIME')]
+                    mode = '> 1/3 Nur den Dienst'
+                    lan = '> 1/2 Abbrechen'
+                    for label, exchange, downloads in (
+                        ('Esc exits before downloads', ((mode, esc),), []),
+                        ('service declines LAN without USB', ((mode, enter), (lan, esc)), assets),
+                        ('display validates USB ZIP and declines firmware overwrite',
+                         ((mode, down_enter), (lan, down_enter), ('Trusted ZIP SHA-256', None),
+                          ('  Firmware auf dem Board überschreiben', esc)), [*assets, f'/{tag}/{firmware.name}']),
+                    ):
+                        server.requests = []
+                        terminal(cmd, env, exchange=exchange, code=1)
+                        self.assertEqual(server.requests, ['/'+name, MAIN, *downloads])
+                        home = root/'owner'
+                        if label.startswith('display'):
+                            self.assertEqual({entry.name for entry in home.iterdir()}, {'installer.lock'})
+                            shutil.rmtree(home)
+                        else:
+                            self.assertFalse(home.exists())
+                        print(f'{cmd[0]}: {label}.', flush=True)
+                    result = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=20)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn(b'--dry-run', result.stderr)
+                    self.assertFalse(home.exists())
 
     def test_guided_usb_console(self):
         build_fixture = runpy.run_path(str(ROOT / 'test/usb-package-test.py'))['build_fixture']
@@ -355,7 +386,7 @@ sys.exit(main())
             root = Path(folder)
             (root / 'scripts').mkdir()
             (root / 'src').mkdir()
-            for name in ('setup.mjs', 'terminal-choice.mjs', 'host-service.mjs', 'activate-install.mjs'):
+            for name in ('setup.mjs', 'terminal-choice.mjs', 'host-service.mjs', 'activate-install.mjs', 'pair-display.mjs'):
                 shutil.copyfile(ROOT / 'scripts' / name, root / 'scripts' / name)
             shutil.copytree(ROOT / 'src', root / 'src', dirs_exist_ok=True)
             flasher = (ROOT / 'scripts/install-display.py').read_text(encoding='utf-8')
@@ -404,20 +435,20 @@ windows_usb_devices = set
             command = [node, str(runtime / 'scripts/setup.mjs'), '--flash-only', '--bundle', str(archive), '--sha256', digest]
             env = dict(os.environ, PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ['PATH'])
             terminal = self.assert_windows_prompt if os.name == 'nt' else self.assert_prompt
-            def choose(*keys, number):
-                return keys if os.name == 'nt' else number
+            def choose(*keys):
+                return keys if os.name == 'nt' else b''.join({'Down': b'\x1b[B', 'Enter': b'\r', 'Esc': b'\x1b'}[key] for key in keys)
 
-            confirm = choose('Down', 'Enter', number='2')
-            default = choose('Enter', number='')
+            confirm = choose('Down', 'Enter')
+            default = choose('Enter')
             board = ('Firmware auf dem Board überschreiben', confirm)
             install = ('USB-Werkzeug herunterladen', confirm)
             port = 'USB UART; USB'
             cases = [
                 ('default board cancellation', ((board[0], default),), 1),
                 ('decline', (board, (install[0], default), ('USB tool installation declined', None)), 1),
-                ('cancel port', (board, install, (port, choose('Esc', number='')), ('port selection cancelled', None)), 1),
+                ('cancel port', (board, install, (port, choose('Esc')), ('port selection cancelled', None)), 1),
                 ('retry and select port', (board, install, ('Fixture provision:', None), (port, confirm),
-                    ('USB UART nach Aktualisierung', choose(*(('Down',) * 4), 'Enter', number='4')),
+                    ('USB UART nach Aktualisierung', choose(*(('Down',) * 4), 'Enter')),
                     ('Fixture flash boundary: COM9', None), ('Ja, das Display ist gestartet', confirm)), 0),
             ]
             if os.name == 'nt':
@@ -426,7 +457,7 @@ windows_usb_devices = set
                     ('  Display ist abgezogen', ('Down', 'Enter')),
                     ('Replug fixture; USB) – neu nach Einstecken', ('Esc',)), ('port selection cancelled', None)), 1))
             if os.name == 'posix':
-                cases.append(('EOF', (board, (install[0], None), ('Nummer eingeben', '\x04'),
+                cases.append(('EOF', (board, (install[0], '\x04'),
                                       ('input closed before USB tool installation', None),
                                       ('Terminal input closed before an answer', None)), 1))
             for name, exchange, code in cases:

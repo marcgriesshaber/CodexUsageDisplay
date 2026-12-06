@@ -180,8 +180,47 @@ def windows_choice(question, options):
             return options[index][0] if key == '\r' else None
 
 
+def terminal_choice(question, options):
+    if WINDOWS:
+        return windows_choice(question, options)
+    import select
+    import termios
+    import tty
+
+    fd = sys.stdin.fileno()
+    terminal = termios.tcgetattr(fd)
+    index = width = 0
+    try:
+        tty.setcbreak(fd)
+        print(question)
+        for _, label in options:
+            print(f'  {label}')
+        print('Pfeiltasten: Auswahl | Enter: OK | Esc: Abbrechen')
+        deadline = time.monotonic() + 900
+        while True:
+            mark = f'> {index + 1}/{len(options)} {options[index][1]}'[:max(1, shutil.get_terminal_size().columns - 1)]
+            print('\r' + mark.ljust(width), end='', flush=True)
+            width = max(width, len(mark))
+            if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
+                raise ValueError('Keine Eingabe erhalten. Installer erneut im Terminal starten.')
+            key = os.read(fd, 1)
+            if key == b'\x1b':
+                def next_key():
+                    return os.read(fd, 1) if select.select([fd], [], [], .08)[0] else b''
+                if next_key() in (b'[', b'O'):
+                    index = max(0, min(len(options) - 1, index + {b'A': -1, b'B': 1}.get(next_key(), 0)))
+                    continue
+            if key in (b'\x1b', b'\r', b'\n', b'\x04', b''):
+                return options[index][0] if key in (b'\r', b'\n') else None
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, terminal)
+        print(flush=True)
+
+
 def select_release(args, interactive):
-    required = RUNTIME if args.skip_flash else f'{RUNTIME} and a matching companion firmware USB ZIP'
+    required = f'{RUNTIME}, {MANIFEST} and {SIGNATURE}'
+    if not args.skip_flash:
+        required += ' and a matching companion firmware USB ZIP'
     if args.version is not None:
         try:
             release, _ = api_json(f'/tags/{quote(args.version, safe="")}')
@@ -204,20 +243,16 @@ def select_release(args, interactive):
         except ValueError:
             continue
         eligible[assets[0]] = release['published_at'], release['prerelease'], assets
-    choices = sorted(eligible.values(), key=lambda choice: (choice[0], choice[2][0]), reverse=True)
+    choices = sorted(eligible.values(), key=lambda choice: (semver(choice[2][0]), choice[0]), reverse=True)
     if not choices and not interactive:
         channel = 'published' if args.preview else 'stable'
         hint = '' if args.preview else ' To allow prereleases, explicitly rerun with --preview.'
         raise ValueError(f'No compatible {channel} release at {REPO}. Check GitHub Releases for one with {required} '
                          f'with valid SHA-256 metadata.{hint}')
     if not interactive:
-        return choices[0][2]
+        return (max(choices, key=lambda choice: (choice[0], semver(choice[2][0]))) if args.preview else choices[0])[2]
 
-    choices.sort(key=lambda choice: semver(choice[2][0]), reverse=True)
-    if WINDOWS and not args.preview:
-        stable = next((assets for _, preview, assets in choices if not preview), None)
-        if stable:
-            return stable
+
     newest_tags = {}
     for entry in pages(lambda suffix: github_json(f'{REPO_API}/tags{suffix}')):
         tag = entry.get('name')
@@ -466,12 +501,14 @@ def check_new_host(home, port=8787):
     try:
         connection.connect()
     except ConnectionRefusedError:
-        return
+        return False
     finally:
         connection.close()
-    if state:
+    if state and 'trial' not in state:
         check_health(state['tag'], seconds=0, port=port)
-        return
+        return True
+    if state:
+        raise ValueError('Ein Update ist unterbrochen. Zuerst --update-companion erneut ausführen.')
     raise ValueError('Port 8787 is already in use and no signed installation is registered. '
                      'The existing service and pairing are untouched. For a legacy installation, save its native '
                      'service definition first; follow the README legacy migration before retrying --skip-flash.')
@@ -522,15 +559,45 @@ def update(home, state, candidate, node, tag, digest):
 
 
 def run(args):
-    interactive = sys.stdin.isatty() and sys.stdout.isatty()
-    token = gh_token() if args.draft else None
+    interactive = sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty()
     if sys.platform not in ('win32', 'linux', 'darwin'):
         raise ValueError('Supported platforms: Windows, macOS and Linux')
+    if not args.dry_run and not interactive and not args.update_companion:
+        raise ValueError('Installer im Terminal erneut starten oder zur reinen Prüfung --dry-run anhängen.')
+    intent = 'service' if args.service_only else None
+    if not (args.dry_run or args.skip_flash or args.flash_only or args.phone_setup or args.port
+            or args.service_only or args.skip_pairing or args.draft):
+        intent = terminal_choice('Was möchtest du einrichten?', [
+            ('service', 'Nur den Dienst auf diesem Computer installieren'),
+            ('display', 'Ein neues Display einrichten'), (None, 'Abbrechen'),
+        ])
+        if intent is None:
+            print('Installation abgebrochen. Nichts geändert.')
+            return 1
+    if intent == 'service':
+        args.skip_flash = True
+        print('Dieser Computer liefert die Kontingente und bleibt dafür eingeschaltet. Kein USB, keine Kopplung.', flush=True)
+    elif intent == 'display':
+        print('Dieser Computer richtet das Display per USB ein und liefert danach die Kontingente. '
+              'Anderer Rechner als Dienst-Host? Hier abbrechen und mit --flash-only starten.', flush=True)
+    managed = not args.dry_run and not args.flash_only
+    if managed and os.name != 'nt' and os.getuid() == 0:
+        raise ValueError('Installer als angemeldeter Benutzer starten, ohne sudo oder root.')
+    running, installed = False, None
+    if intent and managed:
+        owner = owner_directory(create=False)
+        running = check_new_host(owner)
+        installed = read_state(owner) if running else None
+        if installed and intent == 'service' and not (args.version or args.preview or args.advanced):
+            print(f"Begleitdienst läuft bereits ({installed['tag']}). Unverändert. Für Updates: --update-companion.")
+            return 0
+    token = gh_token() if args.draft else None
+    print('Version: Prüfe passende GitHub-Releases ...', flush=True)
     if args.update_companion and not args.version:
         metadata, _ = api_json('/latest')
         tag, runtime, firmware = release_assets(metadata, args)
     else:
-        tag, runtime, firmware = select_draft(args, token) if args.draft else select_release(args, interactive)
+        tag, runtime, firmware = select_draft(args, token) if args.draft else select_release(args, interactive and args.advanced)
     version = semver(tag)
     if args.update_companion and (not version or not version[3]):
         raise ValueError('Companion updates require a stable semantic version')
@@ -539,27 +606,45 @@ def run(args):
                  if (found := shutil.which(str(Path(entry) / executable)))), None)
     if not node:
         raise ValueError('Install Node.js 20+ and put it on PATH')
-    if not args.dry_run:
-        if not interactive and not args.update_companion:
-            raise ValueError('Run setup in an interactive terminal or use --dry-run')
-        if not args.flash_only and os.name != 'nt' and os.getuid() == 0:
-            raise ValueError('Run setup as the signed-in Codex owner, not root or sudo')
     print(f'Selected release: {tag}' + (' (authenticated draft)' if args.draft else ''), flush=True)
     with tempfile.TemporaryDirectory(prefix='codex-meter-download-') as temp:
         temp = Path(temp)
+        print('Paket: Lade und prüfe Companion-Signatur und Prüfsumme ...', flush=True)
         runtime_zip = verify_runtime(node, tag, runtime, temp, token)
         wizard_args = [f'--{flag}' for flag in ('dry-run', 'skip-flash', 'flash-only', 'skip-pairing', 'phone-setup')
                        if getattr(args, flag.replace('-', '_'))]
         if args.port is not None:
             wizard_args.append(f'--port={args.port}')
         if firmware is not None:
+            print('USB: Lade das zum Release gehörende Firmware-Paket ...', flush=True)
             bundle = download(tag, firmware, temp, token)
             wizard_args.extend(['--bundle', str(bundle), '--sha256', firmware[1]])
-        managed = not args.dry_run and not args.flash_only
-        if managed and not args.update_companion:
+        if intent:
+            wizard_args.append('--service-only' if intent == 'service' else '--new-display')
+        if intent and managed:
+            if installed and intent == 'service':
+                if installed['tag'] != tag or installed['digest'] != runtime[0][1]:
+                    raise ValueError('Andere Version installiert. Für einen bewussten Wechsel --update-companion --version TAG nutzen.')
+                print(f'Begleitdienst läuft bereits ({tag}). Unverändert.')
+                return 0
+            if installed:
+                wizard_args.append(f"--keep-service={installed['tag']}")
+                managed = False  # The display wizard may pair, but must never modify the existing service.
+            else:
+                approved = terminal_choice(
+                    'Dienst unter diesem Benutzer installieren und auf allen IPv4-Schnittstellen erreichbar machen (TCP 8787)?\n'
+                    'Nur im vertrauenswürdigen Heimnetz; keine Firewall-Änderung und keine Internet-Portfreigabe.',
+                    [(False, 'Abbrechen'), (True, 'Begleitdienst mit LAN-Zugriff installieren')])
+                if not approved:
+                    print('Installation abgebrochen. Nichts geändert.')
+                    return 1
+                wizard_args.append('--lan-approved')
+        if managed and not args.update_companion and not intent:
             check_new_host(owner_directory(create=False))
         home = owner_directory() if managed else temp
         with owner_lock(home) if managed else nullcontext():
+            if intent and managed and check_new_host(home):
+                raise ValueError('Der Dienst wurde inzwischen gestartet. Installer erneut ausführen; er bleibt unverändert.')
             return install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, managed)
 
 
@@ -626,7 +711,8 @@ def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, ma
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--preview', action='store_true', help='include prereleases when choosing a compatible release')
+    parser.add_argument('--advanced', action='store_true', help='choose channel and version in a terminal')
+    parser.add_argument('--preview', action='store_true', help='allow prereleases in automatic or exact selection')
     parser.add_argument('--version', metavar='TAG', help='use this exact GitHub release tag without prompting')
     parser.add_argument('--draft', action='store_true', help='use an unpublished release with --version and GitHub CLI credentials')
     parser.add_argument('--dry-run', action='store_true', help='verify the selected release and run setup without installing')
@@ -634,12 +720,13 @@ def main(argv=None):
     flash = parser.add_mutually_exclusive_group()
     flash.add_argument('--skip-flash', action='store_true')
     flash.add_argument('--flash-only', action='store_true')
+    flash.add_argument('--service-only', action='store_true', help='install only the companion, without any device setup')
     parser.add_argument('--skip-pairing', action='store_true')
     parser.add_argument('--phone-setup', action='store_true', help='pair over USB and enter Wi-Fi details on a phone (Windows)')
     parser.add_argument('--port', metavar='USB_PORT')
     args = parser.parse_args(argv)
     if args.update_companion:
-        if args.preview or args.draft or args.flash_only or args.phone_setup or args.port or args.skip_pairing:
+        if args.preview or args.draft or args.flash_only or args.phone_setup or args.port or args.skip_pairing or args.service_only or args.advanced:
             parser.error('--update-companion accepts only stable releases and no setup options')
         args.skip_flash = True
     if args.draft and args.version is None:
@@ -648,11 +735,17 @@ def main(argv=None):
         parser.error('--version must be an exact GitHub release tag (for example, v1.2.3)')
     if args.skip_flash and args.port is not None and not args.phone_setup:
         parser.error('--port cannot be used with --skip-flash')
+    if args.service_only and (args.port is not None or args.phone_setup):
+        parser.error('--service-only cannot be combined with device options')
+    if args.advanced and args.dry_run:
+        parser.error('--advanced needs an interactive install; use --dry-run --version TAG instead')
     try:
         return run(args)
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.TimeoutExpired, http.client.HTTPException,
             zipfile.BadZipFile, zlib.error) as error:
         print(f'Release setup stopped: {error}', file=sys.stderr)
+        print('Prüfen und erneut versuchen: denselben Einzeiler mit --dry-run starten. '
+              'Für nur den Dienst: --service-only --dry-run. Hilfe: --help.', file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130

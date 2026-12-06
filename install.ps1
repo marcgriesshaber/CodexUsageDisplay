@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$expected = 'a16402f89daf433b28de68cc1a04129a752284d1635d54d4660c46f0a550b3fa'
+$expected = '22e59da66e6030687dec04fafd18f2bced407e8dac82de5783c6dd5548d7667d'
 $raw = 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
 
 if ($expected -cnotmatch '^[0-9a-f]{64}$') {

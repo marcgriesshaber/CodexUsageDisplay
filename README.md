@@ -2,7 +2,7 @@
 
 # 📟 CodexMeter
 
-<p><strong>English</strong> | <a href="README.zh-CN.md">简体中文</a></p>
+<p><strong>English</strong> | <a href="README.zh-CN.md">简体中文</a> | <a href="#installation">Deutsch (Installation)</a></p>
 
 **Put your remaining Codex allowance on your desk—clear at a glance and always visible.**
 
@@ -26,23 +26,60 @@ cache to the device over Wi-Fi or BLE.
 
 </div>
 
-**Begleitdienst für Codex und Claude Code: Windows, macOS und Linux**
+<a id="installation"></a>
 
-Im Terminal des **angemeldeten Benutzers** ausführen, der die Anbieter-CLIs nutzt, ohne `sudo` oder Administratorrechte. Für ein bereits vorbereitetes WLAN-Display brauchst du weder USB noch einen Git-Klon. Voraussetzungen: Python 3.10+, Node.js 20+, auf Linux eine systemd-Benutzersitzung, auf macOS eine grafische Anmeldung. Die beiden Starter rufen denselben geprüften Installer auf.
+**Installation: Windows, macOS und Linux**
+
+Öffne ein Terminal als **der Benutzer, der Codex oder Claude Code nutzt**. Kein `sudo`, keine Administratorrechte, kein Git-Klon. Voraussetzungen: Python 3.10+, Node.js 20+, auf Linux eine systemd-Benutzersitzung und auf macOS eine grafische Anmeldung. Beide Einzeiler starten denselben Installer.
 
 Windows (PowerShell):
 
 ```powershell
-& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1'))) --skip-flash
+irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 | iex
 ```
 
 Linux/macOS (Terminal mit `curl` und Bash):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash -s -- --skip-flash
+curl -fsSL https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash
 ```
 
-Ein zusätzliches `--dry-run` prüft ohne Dienstinstallation. Für ein ausdrücklich gewünschtes **Companion-Update** ersetze `--skip-flash` durch `--update-companion` (`--dry-run` zur Prüfung). Ohne `--version TAG` prüft der Updater GitHub **Latest**. Der neue Installer verlangt auch beim ersten Installieren das signierte Companion-Manifest; ein Setup-ZIP mit `.sha256` allein reicht nicht. **1.1.1 enthält weder das Manifest noch Claude-Support.** Bis zu einem [entsprechend signierten Release](docs/COMPANION-RELEASE.md) kann dieser neue Starter nichts installieren. Für einen gewollten historischen Stand verwende die Anleitung und den Starter genau seines Release-Tags. Firmware-Updates und die Kopplung sind davon unabhängig.
+Wähle mit **↑/↓**, bestätige mit **Enter**, brich mit **Esc** ab:
+
+- **Nur den Dienst auf diesem Computer installieren:** Dieser Rechner liest die Kontingente und bleibt dafür eingeschaltet. Du brauchst kein Display und kein USB. Der Installer fragt einmal, ob der Dienst im Heimnetz erreichbar sein darf. Er ändert nicht deine Firewall und koppelt kein Gerät.
+- **Ein neues Display einrichten:** Derselbe Rechner beschreibt das **Waveshare ESP32-S3-Touch-AMOLED-2.16** per USB und liefert danach die Kontingente. Du brauchst ein USB-Datenkabel und das passende Hersteller-Wiederherstellungsimage. Bestätige Modell und Überschreiben, den temporären Download des Flash-Werkzeugs und den eindeutig zum Display gehörenden Anschluss. Ist er noch nicht sichtbar, wähle **Anschlüsse erneut suchen**. Ein laufender verwalteter Dienst wird weder umgestellt noch aktualisiert. Einen neuen Dienst richtet der Installer nur nach separater LAN-Zustimmung ein.
+
+Nach dem USB-Schritt führt Windows über **WIFI-Setup** am Display und die Einrichtung am Handy. Unter macOS/Linux folgst du den Anweisungen zur [geschützten lokalen Kopplung](docs/PAIR-DISPLAY.md). Erst wenn frische Kontingente am Display ankommen, ist das ganze Setup geprüft. Das Display kann dann an ein USB-Netzteil; der Computer mit dem Dienst bleibt im Heimnetz eingeschaltet.
+
+Der Installer wählt die höchste geeignete stabile Version mit den nötigen Release-Dateien und überprüft deren Signatur und Prüfsummen. Eine fehlende oder falsche Signatur wird nicht umgangen. **Öffentlicher Stand: 1.1.1 enthält kein signiertes Companion-Manifest und keinen Claude-Support.** Bis zu einem [entsprechend signierten Release](docs/COMPANION-RELEASE.md) kann dieser Installer keine öffentliche Neuinstallation durchführen. Für einen bewusst gewählten historischen Stand gelten Anleitung und Starter seines Tags.
+
+<a id="advanced"></a>
+
+**Advanced: Prüfen, Version wählen und getrennte Rechner**
+
+Für Optionen verwende unter Windows folgende Form (hier: prüfen, ganz ohne Gerät oder Installation):
+
+```powershell
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop))) --service-only --dry-run
+```
+
+Unter macOS/Linux hängst du Optionen hinter `bash -s --` an:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash -s -- --service-only --dry-run
+```
+
+| Option | Wann verwenden? |
+| --- | --- |
+| `--service-only` | Direkt zur Dienstinstallation, ohne Gerätefragen. |
+| `--advanced` | Releasereihe und Version im Terminal auswählen. |
+| `--version TAG` | Exakt diesen veröffentlichten Tag verwenden, ohne Ersatzversion. Für Vorabversionen zusätzlich `--preview`; ohne Tag erlaubt `--preview` auch automatische Vorabversionen. |
+| `--dry-run` | Release und Paket prüfen, nichts installieren. Mit `--flash-only` zusätzlich das USB-Paket prüfen. |
+| `--flash-only` / `--skip-flash` | Am **USB-Rechner** mit `--flash-only` schreiben. Am **Dauerrechner** mit `--skip-flash` den Dienst ohne erneutes Schreiben einrichten und koppeln. Der USB-Rechner kann nach dem Koppeln ausgeschaltet werden. Mit `--skip-flash` auch nach bereits abgeschlossenem USB-Schritt fortsetzen. |
+| `--skip-pairing` | Kopplung bewusst auf später verschieben; sie gilt dann nicht als geprüft. |
+| `--update-companion` | Einen verwalteten Dienst bewusst aktualisieren. Ohne `--version TAG` prüft der Updater GitHub **Latest**. Kein USB, keine erneute Kopplung. |
+
+Ohne interaktives Terminal bricht der normale Einzeiler ab, statt auf Eingaben zu warten. Hängt der erste Download, mit **Strg+C** abbrechen und mit dem obigen `--dry-run` erneut prüfen. Ist die Firmware bereits erfolgreich geschrieben, **nicht erneut flashen**. Zum Kopplungsversuch ohne Schreibvorgang `--skip-flash` und bei fest vorgegebener Version denselben `--version TAG` verwenden. [Hilfe für Dienst, Kopplung und Wiederanlauf](docs/BEGLEITDIENST.md).
 
 **Was wird angezeigt?** Der Dienst prüft Codex und Claude Code getrennt. Codex liefert Kontingente über seinen lokalen App-Server. Bei [Claude Code 2.1 ab 2.1.337](docs/CLAUDE-COMPANION.md) liest der Dienst die 5-Stunden- und 7-Tage-Limits direkt aus der CLI, ohne Modellprompt oder Statusline-Konfiguration. Eine nicht zuordenbare Messung wird verworfen. Ein Anbieterwechsel oder Fehler blockiert den anderen nicht. Sind beide verbunden, zeigt die [Übersicht beide Quoten gleichzeitig](docs/assets/companion/parallel.png). Ein einzelner Anbieter bekommt die ganze Anzeige. Mit der Kontotaste wählst du das Konto für die Detailansicht. Ältere Firmware zeigt weiterhin Codex.
 
@@ -51,36 +88,9 @@ Ein zusätzliches `--dry-run` prüft ohne Dienstinstallation. Für ein ausdrück
 Bei belegtem Port 8787 ohne verwalteten signierten Slot bricht die Installation ab, bevor sie den Dienst verändert. Keinen unbekannten Prozess beenden. Im selben Benutzerkonto zunächst den alten Installationsordner, seine Dienstdefinition (Windows-Aufgabe als XML, Linux-User-Unit oder macOS-LaunchAgent) und das Zustandsverzeichnis privat sichern. Standard: `%LOCALAPPDATA%\CodexUsageMeter` bzw. `~/.local/state/codex-usage-meter`; vorhandene `METER_STATE_DIR`-/`XDG_STATE_HOME`-Pfade und Dienstumgebung beibehalten. Zustandsdateien enthalten die Kopplung: nicht teilen, löschen oder neu erzeugen.
 
 1. Nur die nachweislich eigene alte Registrierung über **deren alten Installationsordner** entfernen: Windows `./scripts/install-autostart.ps1 -OwnerAuthOnly -Uninstall`, Linux/macOS `node scripts/host-service.mjs uninstall`. Einen manuell gestarteten eigenen Dienst in seinem Terminal beenden. Fremde Dienste unverändert lassen.
-2. Sobald ein signiertes Release verfügbar ist: obigen One-Liner im selben Benutzerkontext mit `--skip-flash --skip-pairing` ausführen. Die bestehende Kopplung bleibt im unveränderten Zustandsverzeichnis. Bei individuellen Dienstparametern erst deren Übernahme prüfen, nicht mit anderen Pfaden neu starten.
+2. Sobald ein signiertes Release verfügbar ist: im selben Benutzerkontext mit `--service-only` und dem bereits geprüften `--version TAG` installieren. Die bestehende Kopplung bleibt im unveränderten Zustandsverzeichnis. Bei individuellen Dienstparametern erst deren Übernahme prüfen, nicht mit anderen Pfaden neu starten.
 3. Prüfen, ob das bereits gekoppelte Display wieder Werte erhält und `http://127.0.0.1:8787/healthz` die gewählte `release` meldet. Bei Fehler die neue eigene Registrierung entfernen, die gesicherte alte Definition und ihren ursprünglichen Installationspfad wiederherstellen und den alten Dienst starten. Kein erneutes Flashen oder Koppeln nötig.
 
-**Windows: Erstinstallation mit USB und einem PowerShell-Befehl**
-
-Öffne PowerShell auf dem PC, auf dem der Begleitdienst später laufen soll. Du brauchst Python 3.10+ und Node.js 20+, aber keinen Git-Klon und keinen manuellen ZIP-Download. Die Befehle führen den [Launcher dieses Repositorys](install.ps1) aus.
-
-**Erst ohne Display prüfen** (kein Flash, keine Dienstinstallation):
-
-```powershell
-& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1'))) --dry-run
-```
-
-**Mit Display installieren:**
-
-```powershell
-irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 | iex
-```
-
-`CodexMeter: checking for Python ...` erscheint erst, nachdem `irm` den Launcher geladen hat. Bleibt es davor still, brich mit `Strg+C` ab und prüfe den ersten Download separat (führt nichts aus):
-
-```powershell
-$launcher = irm 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
-```
-
-Danach kannst du den geladenen Launcher mit `& ([scriptblock]::Create($launcher)) --dry-run` ohne Gerät prüfen. Ab dem ersten `CodexMeter:`-Hinweis zeigen die Meldungen, ob der Launcher Python prüft, den Bootstrap lädt oder den Assistenten gestartet hat.
-
-Der Windows-Installer wählt automatisch das neueste kompatible stabile Release. Nutze in den Bestätigungsmenüs die Pfeiltasten und **Enter**. **Esc** bricht ab. Bei einem neuen Display brauchst du ein USB-Datenkabel und das passende Recovery-Image. Bestätige das Überschreiben der Firmware und den Download des temporären Flash-Werkzeugs. Wähle den USB-Anschluss des Displays. Ist er noch nicht sichtbar, wähle „Anschlüsse erneut suchen“.
-
-Nach dem Flashen richtet der Installer den Windows-Begleitdienst ein oder verwendet einen laufenden Dienst weiter. Tippe auf dem Display auf **WIFI-Setup**. Sobald der PC die USB-Kopplung bestätigt, verbinde dein Handy mit dem angezeigten Display-WLAN. Wähle auf der Einrichtungsseite dein Heim-WLAN und gib dort dein WLAN-Passwort ein. Der PC bleibt im Heimnetz. [Begleitdienst, Kopplung und Verbindungstest](docs/BEGLEITDIENST.md).
 
 **Firmware aktualisieren.** Für den Wechsel von 1.0.0 auf 1.1.0 einmal per USB flashen. Das neue Partitionslayout erhält WLAN- und Kopplungsdaten. In dieser Release-Firmware ist Bluetooth deaktiviert. Weitere signierte Updates findest du am Display unter **Settings → Software update**. Der Download läuft über WLAN und das Display installiert erst nach deiner Bestätigung. [USB-Installation und Wiederherstellung](docs/INSTALLATION.md).
 
