@@ -130,8 +130,7 @@ loopback 响应被错误转交给代理。因此 `ble` 模式即使传入 `-Bind
 
 ### 🪟 Windows BLE 准备
 
-BLE 使用原生 Windows Python 3.11+ 和 Bleak。不要用 WSL Python，因为它
-不能直接使用本项目依赖的 Windows Bluetooth/WinRT 后端。
+BLE 使用原生 Windows Python 3.11+ 和 Bleak，通过 WinRT 访问 Windows 蓝牙。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\prepare-ble-windows.ps1
