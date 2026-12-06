@@ -24,8 +24,8 @@ expected='4142a3b8321cdab97999f237a417c7f331f2869454cfb0d33fb3ace02f2a492d'
     trap 'exit 143' TERM
     bootstrap=$tmp/release-install.py
     verified=false
-    # The feature ref also lets a reviewed launcher run before its bootstrap reaches main.
-    for ref in main v1.0.0; do
+    # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
+    for ref in main 2391e8d562995e81ff0d24e4ed70a592fa123dbc; do
         printf 'CodexMeter: Lade Installer (%s, maximal 30 Sekunden) ...\n' "$ref" >&2
         if status=$(curl -q --fail --silent --show-error --max-time 30 \
             --output "$bootstrap" --write-out '%{http_code}' "$raw/$ref/scripts/release-install.py") &&

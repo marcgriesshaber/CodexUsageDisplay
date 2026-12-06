@@ -76,8 +76,8 @@ $bootstrap = $null
 try {
     $bootstrap = [IO.Path]::GetTempFileName()
     $verified = $false
-    # The feature ref also lets a reviewed launcher run before its bootstrap reaches main.
-    foreach ($ref in 'main', 'v1.0.0') {
+    # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
+    foreach ($ref in 'main', '2391e8d562995e81ff0d24e4ed70a592fa123dbc') {
         Write-Host "CodexMeter: downloading the installer bootstrap ($ref, up to 30 seconds)..."
         try {
             $download = $client.GetByteArrayAsync("$raw/$ref/scripts/release-install.py")
