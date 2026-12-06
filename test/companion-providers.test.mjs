@@ -12,7 +12,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const root = process.env.METER_TEST_PACKAGE ?? fileURLToPath(new URL('../',import.meta.url));
 for (const [codex,claude] of [[false,false],[false,true],[true,false],[true,true]]) {
   test(`HTTP quota fixture: Codex=${codex}, Claude=${claude}`,async t => {
-    const home = await mkdtemp(path.join(os.tmpdir(),'meter-fixture-')); t.after(()=>rm(home,{recursive:true,force:true}));
+    const home = await mkdtemp(path.join(os.tmpdir(),'meter-fixture-'));
+    let child, exited;
+    t.after(async()=>{if(child){child.kill(); await exited;} await rm(home,{recursive:true,force:true,maxRetries:5});});
     const missing = path.join(home,'not-installed');
     const env = { HOME:home, USERPROFILE:home, PATH:home, METER_STATE_DIR:home, CODEX_HOME:path.join(home,'codex'),
       SYSTEMROOT:process.env.SYSTEMROOT ?? '',
@@ -37,8 +39,8 @@ for (const [codex,claude] of [[false,false],[false,true],[true,false],[true,true
     }
     const listener = net.createServer().listen(0,'127.0.0.1'); await once(listener,'listening'); const {port} = listener.address(); await new Promise(resolve=>listener.close(resolve));
     const url = `http://127.0.0.1:${port}`;
-    const child = spawn(process.execPath,[daemon,`--port=${port}`,'--owner-auth-only'],{env,cwd:home,stdio:['ignore','pipe','pipe']});
-    const exited = once(child,'exit'); t.after(async()=>{child.kill(); await exited;});
+    child = spawn(process.execPath,[daemon,`--port=${port}`,'--owner-auth-only'],{env,cwd:home,stdio:['ignore','pipe','pipe']});
+    exited = once(child,'exit');
     let logs=''; for(const stream of [child.stdout,child.stderr])stream.on('data',d=>logs+=d);
     let usage; for(let i=0;i<200;i++){
       usage=await fetch(url+'/api/usage').then(r=>r.json()).catch(()=>null);
