@@ -359,7 +359,7 @@ sys.exit(main())
                     launcher = (ROOT/name).read_text().replace(RAW,local)
                     server.responses['/'+name]=re.sub(r"(?m)(expected\s*=\s*)'[a-f0-9]{64}'",rf"\g<1>'{hashlib.sha256(payload).hexdigest()}'",launcher).encode('utf-8')
                     assets = [f'/{tag}/{module[n]}' for n in ('MANIFEST','SIGNATURE','RUNTIME')]
-                    mode = '> 1/3 Nur den Dienst'
+                    mode = '> 1/3 Install the companion service only'
                     lan = '> 1/2 Cancel'
                     for label, exchange, downloads in (
                         ('Esc exits before downloads', ((mode, esc),), []),
