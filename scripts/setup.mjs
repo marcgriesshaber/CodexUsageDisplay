@@ -333,10 +333,10 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
   if (phonePort) {
     const identity = await local("/api/host");
     if (!identity) throw new Error("Cannot read the local companion identity. Keep the service running and retry.");
-    log("Zum Übertragen der Kopplungsdaten: Tippe am Display auf WIFI-Setup und lass USB verbunden. Andere gekoppelte Displays ausschalten. Halte die Anzeige fünf Sekunden gedrückt, um das Setup erneut zu öffnen.");
+    log("Lass USB verbunden, bis das Display die Kopplung bestätigt. Halte die Anzeige fünf Sekunden gedrückt, um das WLAN-Setup erneut zu öffnen. Ältere Firmware zeigt dafür WIFI-Setup an.");
     requireOk(usbPair(phonePort, identity, env), "USB pairing did not complete. Retry with --skip-flash --phone-setup --port " + phonePort + ".");
     const since = Date.now();
-    log("USB-Kopplung bestätigt. Verbinde dein Handy mit dem WLAN am Display und wähle auf der Einrichtungsseite dein Heim-WLAN.");
+    log("USB-Kopplung bestätigt. Scanne den QR-Code oder wähle das angezeigte WLAN am Handy. Wähle auf der Einrichtungsseite dein Heim-WLAN.");
     log("Lass den PC im Heimnetz und andere gekoppelte Displays bis zur Prüfung ausgeschaltet. Warte auf die Verbindung ...");
     for (let attempt = 0; attempt < 150; attempt++) {
       const state = await local("/api/transports");

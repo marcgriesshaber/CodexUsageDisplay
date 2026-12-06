@@ -94,7 +94,7 @@ jobs:
       - name: Build and render the original LVGL UI
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsdl2-dev ninja-build
+          sudo apt-get install -y libsdl2-dev ninja-build zbar-tools
           cmake -S ui-simulator -B ui-simulator/build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build ui-simulator/build-ci --parallel 4
           SDL_VIDEODRIVER=dummy ui-simulator/build-ci/codex_meter_ui_simulator \
@@ -104,6 +104,7 @@ jobs:
           SDL_VIDEODRIVER=dummy ui-simulator/build-ci/codex_meter_ui_simulator \
             --scenario setup --page details --screenshot "$RUNNER_TEMP/setup-details.bmp"
           test -s "$RUNNER_TEMP/setup-details.bmp"
+          test "$(zbarimg --quiet --raw "$RUNNER_TEMP/setup-details.bmp")" = 'WIFI:T:WPA;S:Codex-Meter-DEMO;P:DEMO-123456;;'
           for page in settings wifi account display update system; do
             SDL_VIDEODRIVER=dummy ui-simulator/build-ci/codex_meter_ui_simulator \
               --page "$page" --screenshot "$RUNNER_TEMP/settings-$page.bmp"

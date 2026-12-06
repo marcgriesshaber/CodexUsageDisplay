@@ -41,7 +41,7 @@ try {
         if ($line.Length -gt 4096) { $line = '' }
         Start-Sleep -Milliseconds 100
     }
-    throw 'The display did not confirm USB pairing. Open WIFI-Setup on the display and retry.'
+    throw 'The display did not confirm USB pairing. Open Wi-Fi setup on the display and retry.'
 }
 finally {
     $serial.Dispose()

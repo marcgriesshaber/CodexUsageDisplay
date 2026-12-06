@@ -149,12 +149,12 @@ typedef struct {
     lv_obj_t *onboarding;
     lv_obj_t *onboarding_step;
     lv_obj_t *onboarding_text;
-    lv_obj_t *onboarding_button;
+    lv_obj_t *onboarding_instruction;
+    lv_obj_t *onboarding_qr;
     lv_obj_t *onboarding_progress;
 } meter_ui_t;
 
 static meter_ui_t s_ui;
-static bool onboarding_details;
 static char s_account_label[METER_ACCOUNT_LABEL_SIZE];
 static quota_level_t s_primary_level = QUOTA_LEVEL_UNKNOWN;
 static quota_level_t s_extra_level = QUOTA_LEVEL_UNKNOWN;
@@ -1111,10 +1111,45 @@ static lv_obj_t *settings_button(lv_obj_t *parent, int x, int y, int width, int 
 }
 
 #if !CONFIG_METER_WIFI_STANDALONE && !CONFIG_METER_TRANSPORT_BLE
-static void onboarding_click(lv_event_t *event)
+static char onboarding_qr_payload[80];
+
+static void clear_onboarding_qr(void)
 {
-    (void)event;
-    onboarding_details = true;
+    if (!s_ui.onboarding_qr) return;
+    lv_obj_delete(lv_obj_get_parent(s_ui.onboarding_qr));
+    s_ui.onboarding_qr = NULL;
+    memset(onboarding_qr_payload, 0, sizeof(onboarding_qr_payload));
+}
+
+static void show_onboarding_qr(const usage_snapshot_t *snapshot)
+{
+    char payload[sizeof(onboarding_qr_payload)];
+    // Both fields come from the setup AP and use an alphabet without QR delimiters.
+    int size = snprintf(payload, sizeof(payload), "WIFI:T:WPA;S:%s;P:%s;;",
+                        snapshot->setup_ssid, snapshot->setup_psk);
+    if (size < 0 || (size_t)size >= sizeof(payload) || !snapshot->setup_psk[0]) {
+        clear_onboarding_qr();
+        return;
+    }
+    if (s_ui.onboarding_qr && strcmp(payload, onboarding_qr_payload) == 0) return;
+    if (!s_ui.onboarding_qr) {
+        lv_obj_t *tile = make_card(s_ui.onboarding, 130, 116, 220, 220);
+        lv_obj_set_style_bg_color(tile, lv_color_white(), 0);
+        s_ui.onboarding_qr = lv_qrcode_create(tile);
+        if (!s_ui.onboarding_qr) {
+            lv_obj_delete(tile);
+            return;
+        }
+        lv_qrcode_set_size(s_ui.onboarding_qr, 176);
+        lv_qrcode_set_dark_color(s_ui.onboarding_qr, lv_color_black());
+        lv_qrcode_set_light_color(s_ui.onboarding_qr, lv_color_white());
+        lv_obj_center(s_ui.onboarding_qr);
+    }
+    if (lv_qrcode_update(s_ui.onboarding_qr, payload, (uint32_t)size) != LV_RESULT_OK) {
+        clear_onboarding_qr();
+        return;
+    }
+    memcpy(onboarding_qr_payload, payload, (size_t)size + 1);
 }
 
 static void move_onboarding_progress(void *indicator, int32_t x)
@@ -1159,9 +1194,9 @@ static void create_onboarding(lv_obj_t *layer)
     lv_obj_set_width(s_ui.onboarding_text, 406);
     lv_obj_set_style_text_align(s_ui.onboarding_text, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(s_ui.onboarding_text, LV_ALIGN_TOP_MID, 0, 139);
-    s_ui.onboarding_button = settings_button(s_ui.onboarding, 104, 323, 272, 64, "WIFI-Setup", 0);
-    lv_obj_remove_event_cb(s_ui.onboarding_button, page_event_cb);
-    lv_obj_add_event_cb(s_ui.onboarding_button, onboarding_click, LV_EVENT_CLICKED, NULL);
+    s_ui.onboarding_instruction = make_label(s_ui.onboarding, "", &lv_font_montserrat_20,
+                                             lv_color_hex(COLOR_PRIMARY_TEXT));
+    lv_obj_align(s_ui.onboarding_instruction, LV_ALIGN_TOP_MID, 0, 75);
 
     lv_obj_t *track = make_card(s_ui.onboarding, 90, 250, 300, 14);
     lv_obj_set_style_bg_color(track, lv_color_hex(COLOR_TRACK), 0);
@@ -1177,22 +1212,27 @@ static void render_onboarding(const usage_snapshot_t *snapshot)
     bool finding_host = snapshot->link_state == METER_LINK_DISCOVERING;
     if (snapshot->valid || (!setup && !connecting && !finding_host)) {
         show_onboarding_progress(false);
+        clear_onboarding_qr();
         lv_obj_add_flag(s_ui.onboarding, LV_OBJ_FLAG_HIDDEN);
-        onboarding_details = false;
         return;
     }
     lv_obj_remove_flag(s_ui.onboarding, LV_OBJ_FLAG_HIDDEN);
     show_onboarding_progress(connecting || finding_host);
-    if (setup && !onboarding_details) lv_obj_remove_flag(s_ui.onboarding_button, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_add_flag(s_ui.onboarding_button, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_flag(s_ui.onboarding_instruction, LV_OBJ_FLAG_HIDDEN, !setup);
     set_label_text(s_ui.onboarding_step, setup ? "1/3" : (connecting ? "2/3" : "3/3"));
-    if (setup && onboarding_details) {
+    lv_obj_align(s_ui.onboarding_step, LV_ALIGN_TOP_MID, 0, setup ? 34 : 68);
+    lv_obj_align(s_ui.onboarding_text, LV_ALIGN_TOP_MID, 0, setup ? 353 : 139);
+    if (setup) {
+        show_onboarding_qr(snapshot);
+        set_label_text(s_ui.onboarding_instruction, s_ui.onboarding_qr ?
+                       "QR-Code mit Handykamera scannen" : "Mit dem Display-WLAN verbinden");
         set_label_text_fmt(s_ui.onboarding_text,
-            "Handy mit diesem WLAN verbinden:\n\n%s\nPasswort: %s\n\nSeite im Browser: 192.168.4.1",
+            "WLAN: %s\nPasswort: %s\nBrowser: 192.168.4.1",
             snapshot->setup_ssid, snapshot->setup_psk);
     } else {
-        set_label_text(s_ui.onboarding_text, setup ? "WLAN einrichten" :
-                       (connecting ? "Heim-WLAN wird verbunden..." : "PC wird gesucht. Kontingent folgt automatisch."));
+        clear_onboarding_qr();
+        set_label_text(s_ui.onboarding_text, connecting ? "Heim-WLAN wird verbunden..." :
+                       "PC wird gesucht. Kontingent folgt automatisch.");
     }
 }
 #endif
@@ -1427,7 +1467,6 @@ void meter_ui_create(lv_display_t *display)
     lv_obj_set_style_bg_opa(settings_page, LV_OPA_COVER, 0);
     lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
 #if !CONFIG_METER_WIFI_STANDALONE && !CONFIG_METER_TRANSPORT_BLE
-    onboarding_details = false;
     create_onboarding(layer);
 #endif
     set_active_page(0);

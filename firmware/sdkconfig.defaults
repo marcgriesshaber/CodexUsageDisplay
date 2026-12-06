@@ -35,6 +35,7 @@ CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=y
 # otherwise consumes enough IRAM to push Xtensa exception code out of range
 # once the Wi-Fi and NimBLE stacks are linked together.
 # CONFIG_LV_DRAW_SW_SUPPORT_I1 is not set
+CONFIG_LV_USE_QRCODE=y
 CONFIG_LV_FONT_MONTSERRAT_12=y
 CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_FONT_MONTSERRAT_16=y
