@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -502,6 +503,19 @@ def check_new_host(home, port=8787):
         connection.connect()
     except ConnectionRefusedError:
         return False
+    except TimeoutError:
+        if WINDOWS:
+            try:
+                # Windows can silently drop a loopback connection to an unused port.
+                with socket.socket() as probe:
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                    probe.bind(('0.0.0.0', port))
+            except OSError:
+                pass
+            else:
+                return False
+        raise ValueError(f'Lokaler Dienstcheck auf TCP {port} hat das Zeitlimit erreicht. '
+                         'Prüfe, ob ein Begleitdienst oder ein Windows-Netzwerkfilter den Port blockiert.') from None
     finally:
         connection.close()
     if state and 'trial' not in state:
@@ -585,6 +599,7 @@ def run(args):
         raise ValueError('Installer als angemeldeter Benutzer starten, ohne sudo oder root.')
     running, installed = False, None
     if intent and managed:
+        print('PC: Prüfe vorhandenen Begleitdienst auf Port 8787 ...', flush=True)
         owner = owner_directory(create=False)
         running = check_new_host(owner)
         installed = read_state(owner) if running else None

@@ -54,6 +54,22 @@ def zip_bytes(*entries):
 
 
 class ReleaseInstallTest(unittest.TestCase):
+    def test_windows_loopback_timeout_requires_exclusive_bind_before_installation(self):
+        with (patch.object(installer, 'WINDOWS', True),
+              patch.object(installer, 'read_state', return_value=None),
+              patch.object(installer.http.client, 'HTTPConnection') as connection,
+              patch.object(installer.socket, 'SO_EXCLUSIVEADDRUSE', 1, create=True),
+              patch.object(installer.socket, 'socket') as create_socket):
+            connection.return_value.connect.side_effect = TimeoutError
+            probe = create_socket.return_value.__enter__.return_value
+            self.assertFalse(installer.check_new_host(Path('fixture')))
+            probe.setsockopt.assert_called_once_with(installer.socket.SOL_SOCKET, 1, 1)
+            probe.bind.assert_called_once_with(('0.0.0.0', 8787))
+            probe.bind.side_effect = OSError('port already in use')
+            with self.assertRaisesRegex(ValueError, 'Lokaler Dienstcheck auf TCP 8787'):
+                installer.check_new_host(Path('fixture'))
+            self.assertEqual(connection.return_value.close.call_count, 2)
+
     def test_setup_release_step_stays_on_firmware_snapshot(self):
         # Execute the actual release step after moving HEAD in a disposable clone.
         with tempfile.TemporaryDirectory() as tmp:
