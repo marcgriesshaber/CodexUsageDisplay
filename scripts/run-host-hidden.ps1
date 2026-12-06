@@ -10,14 +10,16 @@ param(
     [string]$BlePython,
     [switch]$OwnerAuthOnly,
     [string]$NodePath,
-    [string]$CodexPath
+    [string]$CodexPath,
+    [string]$ClaudePath
 )
 
 $ErrorActionPreference = "Stop"
 if ($OwnerAuthOnly) {
-    Get-ChildItem Env: | Where-Object { $_.Name -match '^(OPENAI_|CODEX_|METER_)' } |
+    Get-ChildItem Env: | Where-Object { $_.Name -match '^(OPENAI_|CODEX_|METER_|CLAUDE_|ANTHROPIC_|NODE_OPTIONS$|NODE_PATH$)' } |
         ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
     if ($CodexPath) { $env:CODEX_EXECUTABLE = $CodexPath }
+    if ($ClaudePath) { $env:CLAUDE_EXECUTABLE = $ClaudePath }
 }
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $logDir = Join-Path $env:LOCALAPPDATA "CodexUsageMeter"

@@ -20,11 +20,17 @@ FetchContent_Declare(
     GIT_TAG 85aa60d18b3d5e5588d7b247abf90198f07c8a63 # v9.5.0
 )
 FetchContent_MakeAvailable(lvgl_source)
+FetchContent_Declare(cjson_source GIT_REPOSITORY https://github.com/DaveGamble/cJSON.git
+    GIT_TAG c859b25da02955fef659d658b8f324b5cde87be3 SOURCE_SUBDIR no-cmake-project)
+FetchContent_MakeAvailable(cjson_source)
 target_link_libraries(lvgl PUBLIC PkgConfig::SDL2)
 
 add_executable(
     codex_meter_ui_simulator
     main.c
+    ${cjson_source_SOURCE_DIR}/cJSON.c
+    ../firmware/main/usage_payload.c
+    ../firmware/main/meter_account_selection.c
     ../firmware/main/meter_ui.c
     ../firmware/main/meter_activity_policy.c
     ../firmware/main/meter_battery_policy.c
@@ -33,6 +39,7 @@ target_include_directories(
     codex_meter_ui_simulator
     PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/compat"
+        "${cjson_source_SOURCE_DIR}"
         "${CMAKE_CURRENT_LIST_DIR}/../firmware/main"
 )
 target_compile_definitions(codex_meter_ui_simulator PRIVATE METER_UI_SIMULATOR=1)

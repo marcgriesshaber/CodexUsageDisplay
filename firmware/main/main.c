@@ -102,6 +102,7 @@ static void on_transport_setup(const char *ssid, const char *password, void *con
     s_snapshot.valid = false;
     s_snapshot.link_state = METER_LINK_SETUP;
     s_snapshot.account_count = 0;
+    s_snapshot.no_providers = false;
     s_snapshot.selected_account = 0;
     snprintf(s_snapshot.setup_ssid, sizeof(s_snapshot.setup_ssid), "%s", ssid ? ssid : "");
     snprintf(s_snapshot.setup_psk, sizeof(s_snapshot.setup_psk), "%s",

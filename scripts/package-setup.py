@@ -16,6 +16,7 @@ ble/bridge.py
 ble/protocol.py
 ble/requirements-windows.txt
 docs/BEGLEITDIENST.md
+docs/CLAUDE-COMPANION.md
 docs/INSTALLATION.md
 docs/PAIR-DISPLAY.md
 package.json
@@ -23,6 +24,8 @@ public/app.js
 public/index.html
 public/styles.css
 scripts/host-service.mjs
+scripts/companion-entry.mjs
+scripts/activate-install.mjs
 scripts/install-autostart.ps1
 scripts/install-display.py
 scripts/pair-display.mjs
@@ -36,6 +39,8 @@ scripts/terminal-choice.mjs
 src/account-registry.mjs
 src/app-server-client.mjs
 src/ble-helper-supervisor.mjs
+src/claude-usage.mjs
+scripts/claude-statusline.mjs
 src/daemon.mjs
 src/device-payload.mjs
 src/device-response.mjs

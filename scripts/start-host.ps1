@@ -15,15 +15,16 @@ param(
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 
-if (-not $env:CODEX_EXECUTABLE) {
+if (-not $env:CODEX_EXECUTABLE -and (-not $env:CLAUDE_EXECUTABLE -or (Test-Path -LiteralPath (Join-Path $projectRoot '.runtime\codex.exe')))) {
     & (Join-Path $PSScriptRoot "prepare-windows.ps1") -CheckOnly:$OwnerAuthOnly
+    $env:CODEX_EXECUTABLE = Join-Path $projectRoot '.runtime\codex.exe'
 }
 
 $node = if ($NodePath) { $NodePath } else { (Get-Command node -ErrorAction Stop).Source }
 Push-Location $projectRoot
 try {
     $daemonArguments = @(
-        "src\daemon.mjs",
+        "scripts\companion-entry.mjs",
         "--bind=$Bind",
         "--port=$Port",
         "--interval-ms=$IntervalMs",

@@ -113,6 +113,7 @@ typedef enum {
 
 typedef struct {
     lv_obj_t *overview_page;
+    lv_obj_t *dual, *dual_value[2], *dual_meta[2], *dual_bar[2];
     lv_obj_t *details_page;
 
     lv_obj_t *header;
@@ -130,6 +131,7 @@ typedef struct {
 
     lv_obj_t *detail_window;
     lv_obj_t *details_account;
+    lv_obj_t *provider_title;
     lv_obj_t *view_button;
     lv_obj_t *detail_remaining;
     lv_obj_t *detail_used;
@@ -756,9 +758,9 @@ static void create_overview_page(lv_obj_t *screen)
     lv_obj_add_event_cb(s_ui.overview_page, page_event_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(s_ui.overview_page, page_event_cb, LV_EVENT_LONG_PRESSED, NULL);
 
-    lv_obj_t *title = make_label(s_ui.overview_page, "Codex", &lv_font_montserrat_24,
+    s_ui.provider_title = make_label(s_ui.overview_page, "Codex", &lv_font_montserrat_24,
                                  lv_color_hex(COLOR_PRIMARY_TEXT));
-    lv_obj_set_pos(title, 30, 23);
+    lv_obj_set_pos(s_ui.provider_title, 30, 23);
 
     s_ui.plan = make_label(s_ui.overview_page, "", &lv_font_montserrat_12,
                             lv_color_hex(COLOR_SECONDARY_TEXT));
@@ -807,6 +809,26 @@ static void create_overview_page(lv_obj_t *screen)
     lv_obj_set_width(s_ui.sync, 392);
     lv_obj_set_style_text_align(s_ui.sync, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_ui.sync, 44, 381);
+
+    s_ui.dual = make_page(s_ui.overview_page);
+    lv_obj_set_pos(s_ui.dual, 0, 62);
+    lv_obj_set_size(s_ui.dual, 480, 345);
+    lv_obj_remove_flag(s_ui.dual, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(s_ui.dual, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_ui.dual, LV_OPA_COVER, 0);
+    lv_obj_set_flag(s_ui.dual, LV_OBJ_FLAG_HIDDEN, true);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *card = make_card(s_ui.dual, 38, 12 + i * 154, 404, 142);
+        lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t *title = make_label(card, i ? "Claude" : "Codex", &lv_font_montserrat_28, lv_color_hex(COLOR_PRIMARY_TEXT));
+        lv_obj_set_pos(title, 24, 21);
+        s_ui.dual_value[i] = make_label(card, "--%", &lv_font_montserrat_48, lv_color_hex(COLOR_PRIMARY_TEXT));
+        lv_obj_align(s_ui.dual_value[i], LV_ALIGN_TOP_RIGHT, -24, 10);
+        s_ui.dual_bar[i] = make_bar(card, 24, 74, 356);
+        lv_obj_set_style_bg_color(s_ui.dual_bar[i], lv_color_hex(i ? 0xE7A47D : COLOR_BLUE), LV_PART_INDICATOR);
+        s_ui.dual_meta[i] = make_label(card, "", &lv_font_montserrat_16, lv_color_hex(COLOR_SECONDARY_TEXT));
+        lv_obj_set_pos(s_ui.dual_meta[i], 24, 100);
+    }
 
 }
 
@@ -1257,7 +1279,7 @@ static void show_wifi_entry(bool password)
 static void show_settings(int section)
 {
     static const char *const titles[] = {
-        "Settings", "Wi-Fi", "Codex account", "Display", "Software update", "System", "Factory reset",
+        "Settings", "Wi-Fi", "Account", "Display", "Software update", "System", "Factory reset",
 #if CONFIG_METER_WIFI_STANDALONE
         "Set up with phone",
 #endif
@@ -1324,8 +1346,12 @@ static void show_settings(int section)
 #endif
     case SETTINGS_ACCOUNT:
         if (s_account_label[0]) settings_text(s_account_label, 111);
-        settings_text("This firmware cannot sign in to Codex. To check your usage, enter /status in an active Codex CLI session.",
+#if CONFIG_METER_WIFI_STANDALONE
+        settings_text("This firmware cannot sign in to Codex.", 111);
+#else
+        settings_text("Manage your login in Codex or Claude Code on the paired computer. The display never receives provider credentials.",
                       s_account_label[0] ? 170 : 111);
+#endif
         break;
     case SETTINGS_DISPLAY:
         settings_value = settings_text("", 101);
@@ -1444,6 +1470,37 @@ void meter_ui_render(
     }
 
     remember_account(snapshot);
+    const bool claude = snapshot->selected_account < snapshot->account_count &&
+        snapshot->selected_account < METER_MAX_ACCOUNTS &&
+        strcmp(snapshot->accounts[snapshot->selected_account].id, METER_CLAUDE_ID) == 0;
+    const usage_account_t *pair[2] = {NULL, NULL};
+    for (unsigned i = 0; i < snapshot->account_count && i < METER_MAX_ACCOUNTS; i++) {
+        const usage_account_t *a = &snapshot->accounts[i];
+        if (!strcmp(a->id, METER_CLAUDE_ID)) pair[1] = a;
+        else if (!pair[0] || i == snapshot->selected_account || (!pair[0]->valid && a->valid)) pair[0] = a;
+    }
+    const bool dual = pair[0] && pair[1] && !reset_boot_error;
+    lv_obj_set_flag(s_ui.dual, LV_OBJ_FLAG_HIDDEN, !dual);
+    lv_obj_set_flag(s_ui.plan, LV_OBJ_FLAG_HIDDEN, dual);
+    set_label_text(s_ui.provider_title, dual ? "Usage left" : snapshot->no_providers ? "Usage" : claude ? "Claude" : "Codex");
+    if (dual) {
+        int elapsed = (xTaskGetTickCount() - snapshot->received_tick) / configTICK_RATE_HZ;
+        for (int i = 0; i < 2; i++) {
+            const usage_account_t *a = pair[i];
+            bool valid = a->valid && (a->resets_in < 0 || a->resets_in > elapsed);
+            if (valid) {
+                char window[32], duration[24];
+                format_window(a->window_mins, window, sizeof(window));
+                format_duration(a->resets_in < 0 ? -1 : a->resets_in - elapsed, duration, sizeof(duration));
+                set_label_text_fmt(s_ui.dual_value[i], "%d%%", a->remaining);
+                set_label_text_fmt(s_ui.dual_meta[i], "%s  /  %s%s", window, a->link_state == METER_LINK_LIVE ? "Reset " : "Stale  /  Reset ", duration);
+            } else {
+                set_label_text(s_ui.dual_value[i], "--%");
+                set_label_text(s_ui.dual_meta[i], "Awaiting verified quota");
+            }
+            lv_bar_set_value(s_ui.dual_bar[i], valid ? a->remaining : 0, LV_ANIM_OFF);
+        }
+    }
     apply_link_state(snapshot->link_state);
     lv_obj_set_flag(s_ui.sync, LV_OBJ_FLAG_HIDDEN, snapshot->valid && !reset_boot_error);
     if (reset_boot_error) {
@@ -1490,7 +1547,18 @@ void meter_ui_render(
 
     if (!snapshot->valid) {
         clear_quota_presentation();
-        if (snapshot->link_state == METER_LINK_SETUP && snapshot->setup_ssid[0] != '\0') {
+        if (snapshot->no_providers) {
+            set_label_text(s_ui.header_status, "NO DATA");
+            set_label_text(s_ui.window, "NO PROVIDER");
+            set_label_text(s_ui.detail_window, "NO PROVIDER");
+            set_label_text(s_ui.sync, "No Codex or Claude client");
+            set_label_text(s_ui.host_sync, "Check the signed-in user on the host");
+        } else if (claude) {
+            set_label_text(s_ui.window, "CLAUDE LIMIT");
+            set_label_text(s_ui.detail_window, "CLAUDE LIMIT");
+            set_label_text(s_ui.sync, "No Claude quota available");
+            set_label_text(s_ui.host_sync, snapshot->plan[0] ? snapshot->plan : "Waiting for verified usage");
+        } else if (snapshot->link_state == METER_LINK_SETUP && snapshot->setup_ssid[0] != '\0') {
             set_label_text(s_ui.transport, "Wi-Fi setup");
             set_label_text_fmt(s_ui.sync, "Join %s  /  SETUP", snapshot->setup_ssid);
             set_label_text_fmt(s_ui.host_sync, "192.168.4.1  /  Key %s",

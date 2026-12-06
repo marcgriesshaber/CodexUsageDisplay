@@ -26,7 +26,35 @@ cache to the device over Wi-Fi or BLE.
 
 </div>
 
-**Windows: Installation mit einem PowerShell-Befehl**
+**Begleitdienst für Codex und Claude Code: Windows, macOS und Linux**
+
+Im Terminal des **angemeldeten Benutzers** ausführen, der die Anbieter-CLIs nutzt, ohne `sudo` oder Administratorrechte. Für ein bereits vorbereitetes WLAN-Display brauchst du weder USB noch einen Git-Klon. Voraussetzungen: Python 3.10+, Node.js 20+, auf Linux eine systemd-Benutzersitzung, auf macOS eine grafische Anmeldung. Die beiden Starter rufen denselben geprüften Installer auf.
+
+Windows (PowerShell):
+
+```powershell
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1'))) --skip-flash
+```
+
+Linux/macOS (Terminal mit `curl` und Bash):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash -s -- --skip-flash
+```
+
+Ein zusätzliches `--dry-run` prüft ohne Dienstinstallation. Für ein ausdrücklich gewünschtes **Companion-Update** ersetze `--skip-flash` durch `--update-companion` (`--dry-run` zur Prüfung). Ohne `--version TAG` prüft der Updater GitHub **Latest**. Der neue Installer verlangt auch beim ersten Installieren das signierte Companion-Manifest; ein Setup-ZIP mit `.sha256` allein reicht nicht. **1.1.1 enthält weder das Manifest noch Claude-Support.** Bis zu einem [entsprechend signierten Release](docs/COMPANION-RELEASE.md) kann dieser neue Starter nichts installieren. Für einen gewollten historischen Stand verwende die Anleitung und den Starter genau seines Release-Tags. Firmware-Updates und die Kopplung sind davon unabhängig.
+
+**Was wird angezeigt?** Der Dienst prüft Codex und Claude Code getrennt. Codex liefert Kontingente über seinen lokalen App-Server. Bei [Claude Code 2.1 ab 2.1.337](docs/CLAUDE-COMPANION.md) liest der Dienst die 5-Stunden- und 7-Tage-Limits direkt aus der CLI, ohne Modellprompt oder Statusline-Konfiguration. Eine nicht zuordenbare Messung wird verworfen. Ein Anbieterwechsel oder Fehler blockiert den anderen nicht. Sind beide verbunden, zeigt die [Übersicht beide Quoten gleichzeitig](docs/assets/companion/parallel.png). Ein einzelner Anbieter bekommt die ganze Anzeige. Mit der Kontotaste wählst du das Konto für die Detailansicht. Ältere Firmware zeigt weiterhin Codex.
+
+**[Bestandsmigration (1.1.1): Sicherung und Wiederherstellung je Betriebssystem](docs/COMPANION-MIGRATION.md).** Ohne signierten Nachfolger den bisherigen Dienst weiterlaufen lassen. Vor dem Abmelden das konkrete Ziel mit `--skip-flash --dry-run --version TAG` prüfen und später exakt denselben Tag installieren. Dies ist kein normales `--update-companion`.
+
+Bei belegtem Port 8787 ohne verwalteten signierten Slot bricht die Installation ab, bevor sie den Dienst verändert. Keinen unbekannten Prozess beenden. Im selben Benutzerkonto zunächst den alten Installationsordner, seine Dienstdefinition (Windows-Aufgabe als XML, Linux-User-Unit oder macOS-LaunchAgent) und das Zustandsverzeichnis privat sichern. Standard: `%LOCALAPPDATA%\CodexUsageMeter` bzw. `~/.local/state/codex-usage-meter`; vorhandene `METER_STATE_DIR`-/`XDG_STATE_HOME`-Pfade und Dienstumgebung beibehalten. Zustandsdateien enthalten die Kopplung: nicht teilen, löschen oder neu erzeugen.
+
+1. Nur die nachweislich eigene alte Registrierung über **deren alten Installationsordner** entfernen: Windows `./scripts/install-autostart.ps1 -OwnerAuthOnly -Uninstall`, Linux/macOS `node scripts/host-service.mjs uninstall`. Einen manuell gestarteten eigenen Dienst in seinem Terminal beenden. Fremde Dienste unverändert lassen.
+2. Sobald ein signiertes Release verfügbar ist: obigen One-Liner im selben Benutzerkontext mit `--skip-flash --skip-pairing` ausführen. Die bestehende Kopplung bleibt im unveränderten Zustandsverzeichnis. Bei individuellen Dienstparametern erst deren Übernahme prüfen, nicht mit anderen Pfaden neu starten.
+3. Prüfen, ob das bereits gekoppelte Display wieder Werte erhält und `http://127.0.0.1:8787/healthz` die gewählte `release` meldet. Bei Fehler die neue eigene Registrierung entfernen, die gesicherte alte Definition und ihren ursprünglichen Installationspfad wiederherstellen und den alten Dienst starten. Kein erneutes Flashen oder Koppeln nötig.
+
+**Windows: Erstinstallation mit USB und einem PowerShell-Befehl**
 
 Öffne PowerShell auf dem PC, auf dem der Begleitdienst später laufen soll. Du brauchst Python 3.10+ und Node.js 20+, aber keinen Git-Klon und keinen manuellen ZIP-Download. Die Befehle führen den [Launcher dieses Repositorys](install.ps1) aus.
 

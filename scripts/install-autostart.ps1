@@ -10,6 +10,7 @@ param(
     [switch]$Status,
     [switch]$DryRun,
     [switch]$StartNow,
+    [switch]$Restart,
     [switch]$OwnerAuthOnly,
     [ValidateSet("127.0.0.1", "0.0.0.0")]
     [string]$Bind,
@@ -64,10 +65,15 @@ if ($Bind) {
 }
 if ($OwnerAuthOnly) {
     $arguments += " -OwnerAuthOnly"
-    if ($env:CODEX_EXECUTABLE) {
+    if ($env:CODEX_EXECUTABLE -and -not $Restart) {
         if (-not [IO.Path]::IsPathRooted($env:CODEX_EXECUTABLE)) { throw "CODEX_EXECUTABLE must be an absolute path for autostart." }
         $exe = (Resolve-Path -LiteralPath $env:CODEX_EXECUTABLE -ErrorAction Stop).Path
         $arguments += " -CodexPath `"$exe`""
+    }
+    if ($env:CLAUDE_EXECUTABLE -and -not $Restart) {
+        if (-not [IO.Path]::IsPathRooted($env:CLAUDE_EXECUTABLE)) { throw "CLAUDE_EXECUTABLE must be absolute." }
+        $exe = (Resolve-Path -LiteralPath $env:CLAUDE_EXECUTABLE -ErrorAction Stop).Path
+        $arguments += " -ClaudePath `"$exe`""
     }
 }
 if ($NodePath) {
@@ -92,6 +98,17 @@ if ($OwnerAuthOnly) {
     $owned = $task -and $task.Actions.Count -eq 1 -and $task.Actions[0].Execute -ieq $shellPath -and
         $task.Actions[0].Arguments.Contains("-File `"$runner`"") -and $task.Actions[0].Arguments.Contains(" -OwnerAuthOnly")
     if ($task -and -not $owned) { throw "A different task already uses $taskName; no task was changed." }
+    if ($Restart) {
+        if (-not $owned) { throw "The owner's companion task is not registered at this anchor." }
+        Stop-ScheduledTask -InputObject $task
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ((Get-ScheduledTask -TaskName $taskName -TaskPath "\").State -eq "Running") {
+            if ($clock.Elapsed.TotalSeconds -ge 10) { throw "Task did not stop." }
+            Start-Sleep -Milliseconds 100
+        }
+        Start-ScheduledTask -InputObject $task
+        exit 0
+    }
     if ($Uninstall) {
         if ($owned) {
             if ($task.State -eq "Running") { Stop-ScheduledTask -InputObject $task }

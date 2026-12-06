@@ -1,6 +1,8 @@
 """Offline launcher regression test: python3 test/release-launchers-test.py."""
 from contextlib import ExitStack
 import hashlib
+import json
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -150,8 +152,16 @@ class Launchers(unittest.TestCase):
                     output += chunk
                 offset = output.index(expected, offset) + len(expected)
                 if answer is not None:
-                    os.write(tty, b'\x04' if answer == '\x04' else answer.encode('ascii') + b'\n')
-            self.assertEqual(process.wait(timeout=20), code, output)
+                    # PTY input comes from a keyboard: Return sends CR, not the output newline.
+                    os.write(tty, b'\x04' if answer == '\x04' else answer.encode('ascii') + b'\r')
+            # Drain the terminal until exit, including any diagnostics after the last answer.
+            import time
+            deadline = time.monotonic() + 20
+            while process.poll() is None and time.monotonic() < deadline:
+                if select.select([tty], [], [], .2)[0]:
+                    try: output += os.read(tty, 4096)
+                    except OSError: break
+            self.assertEqual(process.poll() if time.monotonic() >= deadline else process.wait(timeout=2), code, output)
         finally:
             os.close(tty)
             process.kill()
@@ -237,7 +247,7 @@ from types import SimpleNamespace
 assert sys.stdin.isatty() and sys.stdout.isatty()
 tags = ['v1.0.0', 'v1.1.0-beta.2', 'v1.1.0-beta.1']
 releases = [dict(tag_name=tag, prerelease='-' in tag, published_at='2026-11-30T12:00:00Z', draft=False,
-                 assets=[dict(name=RUNTIME, state='uploaded', size=1, digest='sha256:' + '0' * 64)]) for tag in tags]
+                 assets=[dict(name=n, state='uploaded', size=1, digest='sha256:' + '0' * 64) for n in (RUNTIME, MANIFEST, SIGNATURE)]) for tag in tags]
 api_json = lambda _: (releases, False)
 github_json = lambda _: ([], False)
 args = SimpleNamespace(version=None, preview=False, skip_flash=True)
@@ -280,6 +290,63 @@ raise SystemExit(23)
                 self.assertEqual(server.requests, [])
             self.assertEqual(list(temp.iterdir()), [])
 
+    def test_companion_only_readme_oneliners(self):
+        # Serve both launchers and the full bootstrap, substitute only GitHub, owner home and root check.
+        module = runpy.run_path(str(ROOT / 'scripts/release-install.py'))
+        with (tempfile.TemporaryDirectory() as folder, FixtureServer(('127.0.0.1', 0), Handler) as server,
+              ExitStack() as cleanup):
+            Thread(target=server.serve_forever, daemon=True).start()
+            cleanup.callback(server.shutdown)
+            root = Path(folder)
+            archive = root/module['RUNTIME']
+            with zipfile.ZipFile(archive,'w') as package:
+                for src in [*ROOT.glob('src/*.mjs'), *ROOT.glob('scripts/*.mjs')]:
+                    text = src.read_bytes()
+                    if src.name == 'setup.mjs':
+                        text = text.replace(b'await setup(process.argv.slice(2))', b'await setup(process.argv.slice(2), {uid:1000, execute:()=>{throw Error("unexpected system command")}})')
+                    package.writestr(src.relative_to(ROOT).as_posix(), text)
+            tag = '2.0.0'
+            doc = module['manifest_bytes'](tag,hashlib.sha256(archive.read_bytes()).hexdigest(),archive.stat().st_size)
+            sign = "const c=require('node:crypto'),k=c.generateKeyPairSync('ec',{namedCurve:'prime256v1'});console.log(JSON.stringify([k.publicKey.export({format:'pem',type:'spki'}),c.sign('sha256',require('node:fs').readFileSync(0),k.privateKey).toString('hex')]))"
+            key,sig = json.loads(subprocess.check_output(['node','-e',sign],input=doc))
+            data = {module['RUNTIME']:archive.read_bytes(),module['MANIFEST']:doc,module['SIGNATURE']:bytes.fromhex(sig)}
+            metadata = dict(tag_name=tag, prerelease=False, draft=False, published_at='fixture',assets=[dict(name=n,size=len(v),digest='sha256:'+hashlib.sha256(v).hexdigest(),state='uploaded') for n,v in data.items()])
+            local = f'http://127.0.0.1:{server.server_port}'
+            bootstrap = (ROOT/'scripts/release-install.py').read_text(encoding='utf-8')
+            bootstrap = bootstrap[:bootstrap.rindex("if __name__ == '__main__':")] + f'''
+PUBLIC_KEY={key!r}
+DOWNLOAD={local!r}
+api_json=lambda _: ([{metadata!r}],False)
+_select=select_release
+select_release=lambda args,interactive: _select(args,False)
+owner_directory=lambda **_: Path({folder!r})
+check_new_host=lambda _: None
+if hasattr(os,'getuid'): os.getuid=lambda:1000
+assert sys.argv[1:]==['--skip-flash'],sys.argv
+sys.exit(main())
+'''
+            payload = bootstrap.encode('utf-8')
+            server.responses = {MAIN:payload, **{f'/{tag}/{n}':v for n,v in data.items()}}
+            env = dict(os.environ, NO_PROXY='127.0.0.1', TMPDIR=folder, TEMP=folder, TMP=folder)
+            env.pop('PSModulePath', None)
+            cases = [('install.sh',['bash','-c',f'curl -fsSL {local}/install.sh | bash -s -- --skip-flash'])] if os.name!='nt' else []
+            shells = ['powershell','pwsh'] if os.name=='nt' else ['pwsh']
+            cases += [('install.ps1',[shell,'-NoProfile','-Command',f'& ([scriptblock]::Create((irm {local}/install.ps1))) --skip-flash; exit $LASTEXITCODE']) for shell in shells if shutil.which(shell)]
+            for name,cmd in cases:
+                with self.subTest(launcher=cmd[0]):
+                    server.requests = []
+                    launcher = (ROOT/name).read_text().replace(RAW,local)
+                    server.responses['/'+name]=re.sub(r"(?m)(expected\s*=\s*)'[a-f0-9]{64}'",rf"\g<1>'{hashlib.sha256(payload).hexdigest()}'",launcher).encode('ascii')
+                    if os.name=='nt':
+                        self.assert_windows_prompt(cmd,env,exchange=(('USB skipped',None),('Pfeiltasten: Auswahl',('Esc',))),code=1)
+                    else:
+                        self.assert_prompt(cmd,env,exchange=(('USB skipped',None),('Nummer eingeben (Enter = 1):','1')),code=1)
+                    self.assertEqual(server.requests,['/'+name,MAIN,*[f'/{tag}/{module[n]}' for n in ('MANIFEST','SIGNATURE','RUNTIME')]])
+                    self.assertFalse((root/'current.json').exists())
+                    self.assertFalse((root/'statusline.cjs').exists())
+                    self.assertFalse(list(root.glob('slot-*')))
+                    print(f'{cmd[0]}: --skip-flash reached the verified setup LAN consent without USB.',flush=True)
+
     def test_guided_usb_console(self):
         build_fixture = runpy.run_path(str(ROOT / 'test/usb-package-test.py'))['build_fixture']
         node = shutil.which('node')
@@ -288,9 +355,9 @@ raise SystemExit(23)
             root = Path(folder)
             (root / 'scripts').mkdir()
             (root / 'src').mkdir()
-            for name in ('setup.mjs', 'terminal-choice.mjs'):
+            for name in ('setup.mjs', 'terminal-choice.mjs', 'host-service.mjs', 'activate-install.mjs'):
                 shutil.copyfile(ROOT / 'scripts' / name, root / 'scripts' / name)
-            shutil.copyfile(ROOT / 'src/resolve-codex.mjs', root / 'src/resolve-codex.mjs')
+            shutil.copytree(ROOT / 'src', root / 'src', dirs_exist_ok=True)
             flasher = (ROOT / 'scripts/install-display.py').read_text(encoding='utf-8')
             entry = "if __name__ == '__main__':\n    main()"
             self.assertIn(entry, flasher)

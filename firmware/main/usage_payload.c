@@ -186,7 +186,7 @@ static bool parse_accounts(const cJSON *root, const char *fallback_plan,
     }
 
     int count = cJSON_GetArraySize(accounts);
-    if (count < 0 || count > METER_MAX_ACCOUNTS) {
+    if (count < 0 || count > METER_MAX_CODEX_ACCOUNTS) {
         return false;
     }
     for (int index = 0; index < count; ++index) {
@@ -219,6 +219,55 @@ static bool parse_accounts(const cJSON *root, const char *fallback_plan,
     return true;
 }
 
+static bool claude_window(const cJSON *item, int *remaining, int *reset)
+{
+    if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) != 2) return false;
+    const cJSON *pct = cJSON_GetArrayItem(item, 0), *time = cJSON_GetArrayItem(item, 1);
+    if (!cJSON_IsNumber(pct) || pct->valuedouble < 0 || pct->valuedouble > 100 ||
+        (!cJSON_IsNull(time) && (!cJSON_IsNumber(time) || time->valuedouble < 0))) return false;
+    *remaining = pct->valueint;
+    *reset = cJSON_IsNumber(time) ? time->valueint : -1;
+    return true;
+}
+
+static void parse_claude(const cJSON *item, usage_snapshot_t *result)
+{
+    if (!cJSON_IsArray(item) || cJSON_GetArraySize(item) != 4) return;
+    const cJSON *status = cJSON_GetArrayItem(item, 0), *at = cJSON_GetArrayItem(item, 1);
+    if (!cJSON_IsString(status)) return;
+    usage_account_t *account = &result->accounts[result->account_count++];
+    snprintf(account->id, sizeof(account->id), "%s", METER_CLAUDE_ID);
+    snprintf(account->label, sizeof(account->label), "Claude Code");
+    const char *state = status->valuestring;
+    const bool live = strcmp(state, "ok") == 0;
+    account->link_state = METER_LINK_STALE;
+    account->extra_remaining = account->extra_resets_in = account->resets_in = -1;
+    if (!live && strcmp(state, "stale") != 0) {
+        snprintf(account->plan, sizeof(account->plan), "%s", state);
+        return;
+    }
+    int weekly, weekly_reset;
+    if (claude_window(cJSON_GetArrayItem(item, 2), &account->remaining, &account->resets_in)) account->window_mins = 300;
+    if (claude_window(cJSON_GetArrayItem(item, 3), &weekly, &weekly_reset)) {
+        if (account->window_mins) {
+            account->extra_remaining = weekly;
+            account->extra_resets_in = weekly_reset;
+            snprintf(account->extra_name, sizeof(account->extra_name), "7-DAY LIMIT");
+        } else {
+            account->remaining = weekly;
+            account->resets_in = weekly_reset;
+            account->window_mins = 10080;
+        }
+    }
+    account->valid = account->window_mins != 0;
+    account->used = 100 - account->remaining;
+    if (account->valid && live) account->link_state = METER_LINK_LIVE;
+    if (cJSON_IsNumber(at) && at->valuedouble > 0 && at->valuedouble < 1e12) {
+        account->captured_at = (int64_t)at->valuedouble;
+        if (account->captured_at > result->captured_at) result->captured_at = account->captured_at;
+    }
+}
+
 bool meter_usage_payload_parse(const char *json, usage_snapshot_t *result)
 {
     if (!json || !result) {
@@ -247,7 +296,13 @@ bool meter_usage_payload_parse(const char *json, usage_snapshot_t *result)
     if (!parse_accounts(root, top_level.plan, result)) {
         goto cleanup;
     }
-    if (!top_level_valid && result->account_count == 0) {
+    const unsigned codex_count = result->account_count;
+    parse_claude(cJSON_GetObjectItemCaseSensitive(root, "claude"), result);
+    result->no_providers = !top_level_valid && result->account_count == 0 &&
+        cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "noProviders"));
+    // Transport delivered the snapshot. Its selected provider owns the account state.
+    if (result->account_count > codex_count || result->no_providers) result->link_state = METER_LINK_LIVE;
+    if (!top_level_valid && result->account_count == 0 && !result->no_providers) {
         goto cleanup;
     }
 

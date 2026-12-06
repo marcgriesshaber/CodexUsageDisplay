@@ -1,7 +1,8 @@
 import { createInterface, emitKeypressEvents } from "node:readline";
 
 export function ask(question) {
-  const input = createInterface({ input: process.stdin, output: process.stderr });
+  // Numeric and text prompts use canonical lines, not platform-specific raw Enter events.
+  const input = createInterface({ input: process.stdin, output: process.stderr, terminal: false });
   let timer;
   return new Promise((resolve, reject) => {
     timer = setTimeout(() => reject(new Error("Timed out waiting for terminal input.")), 15 * 60_000);

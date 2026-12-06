@@ -1,7 +1,8 @@
 param(
     [switch]$Force,
     [string]$RuntimePath,
-    [switch]$CheckOnly
+    [switch]$CheckOnly,
+    [switch]$ProbeOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -74,11 +75,13 @@ if (-not $source -and $env:LOCALAPPDATA) {
     if (Test-OpenAIRuntime $candidate) { $source = $candidate }
 }
 if (-not $source) {
+    if ($ProbeOnly) { exit 3 }
     throw "Could not locate a trusted Codex runtime in the installed ChatGPT/Codex package or the standard per-user Codex folder."
 }
 if (-not (Test-OpenAIRuntime $source)) {
     throw "The selected runtime does not have a valid OpenAI Authenticode signature."
 }
+if ($ProbeOnly) { exit 0 }
 
 New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
 Copy-Item -LiteralPath $source -Destination $destination -Force

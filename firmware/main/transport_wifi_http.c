@@ -252,6 +252,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_
     }
 
     esp_err_t error = esp_http_client_set_header(client, "Accept", "application/json");
+    if (error == ESP_OK) error = esp_http_client_set_header(client, "X-Meter-Capacity", "4095");
     if (error == ESP_OK) {
         error = esp_http_client_set_header(client, "Authorization", authorization);
     }

@@ -4,23 +4,18 @@ function isoTime(value) {
   return value == null ? null : new Date(value).toISOString();
 }
 
-function safeErrorMessage(error) {
-  const message = error instanceof Error ? error.message : String(error);
-  return message
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[account]")
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .slice(0, 240);
-}
+
 
 function decorateSnapshot(snapshot, profile) {
   if (!snapshot) return null;
   const identity = snapshot.account;
-  const label = profile.displayLabel ?? identity?.label ?? profile.id;
+  const label = profile.displayLabel ?? profile.id;
   return {
     ...snapshot,
     account: identity
       ? {
           ...identity,
+          email: null,
           id: profile.id,
           label,
           planLabel: profile.planLabel,
@@ -70,6 +65,7 @@ export class MultiAccountMeter {
     pollIntervalMs,
     identityRefreshMs = null,
     now = Date.now,
+    invalidate = () => {},
   }) {
     if (typeof discoverProfiles !== "function") {
       throw new Error("Multi-account meter requires profile discovery");
@@ -94,6 +90,7 @@ export class MultiAccountMeter {
     // default CODEX_HOME/keyring account switch cannot retain the old label.
     this.identityRefreshMs = effectiveIdentityRefreshMs;
     this.now = now;
+    this.invalidate = invalidate;
     this.entries = new Map();
     this.profileOrder = [];
     this.roundRobinIndex = 0;
@@ -139,6 +136,7 @@ export class MultiAccountMeter {
         entry.profile.id;
       return {
         id: entry.profile.id,
+        connected: entry.connected === true,
         label,
         status: entry.status,
         usage: entry.snapshot,
@@ -214,7 +212,9 @@ export class MultiAccountMeter {
         existing.client = null;
         existing.profile = profile;
         existing.identity = null;
-        existing.status = existing.snapshot ? "stale" : "starting";
+        existing.connected = false;
+        existing.snapshot = null;
+        existing.status = "starting";
         existing.lastError = null;
         existing.nextEligibleAtMs = 0;
         existing.consecutiveFailures = 0;
@@ -258,6 +258,14 @@ export class MultiAccountMeter {
         startedAtMs - entry.lastIdentityAtMs >= this.identityRefreshMs;
       const snapshot = await this.readUsage(entry.client, {
         account: refreshIdentity ? null : entry.identity,
+        observeOwner: owner => {
+          entry.connected = Boolean(owner?.email && owner.type === 'chatgpt');
+          if (entry.snapshot && (!owner?.email || owner.email !== entry.identity?.email || owner.type !== entry.identity?.type)) {
+            entry.snapshot = null;
+            entry.status = 'starting';
+            this.invalidate();
+          }
+        },
       });
       entry.identity = snapshot.account;
       if (refreshIdentity) entry.lastIdentityAtMs = startedAtMs;
@@ -267,8 +275,9 @@ export class MultiAccountMeter {
       entry.consecutiveFailures = 0;
       entry.nextEligibleAtMs = startedAtMs + this.pollIntervalMs;
     } catch (error) {
-      entry.status = entry.snapshot ? "stale" : "error";
-      entry.lastError = safeErrorMessage(error);
+      entry.identity = entry.snapshot = null;
+      entry.status = "error";
+      entry.lastError = "Codex usage unavailable";
       entry.consecutiveFailures += 1;
       entry.nextEligibleAtMs =
         startedAtMs +

@@ -168,6 +168,7 @@ export function initializeDashboard() {
     elements.status.textContent = presentation.text;
     elements.status.className = presentation.className;
     clearUsage();
+    if (selected?.id === '@claude') elements.planTitle.textContent = 'Claude 额度';
 
     const usage = selected?.usage;
     if (!selected) {
@@ -188,7 +189,7 @@ export function initializeDashboard() {
     const plan = usage.account?.planType;
     elements.planTitle.textContent = plan
       ? `${String(plan).toUpperCase()} · Codex 额度`
-      : "Codex 额度";
+      : selected.id === '@claude' ? 'Claude 额度' : "Codex 额度";
     elements.captured.textContent = ageText(usage.capturedAt);
 
     if (primary) {

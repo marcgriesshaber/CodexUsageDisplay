@@ -341,11 +341,12 @@ test("keeps four maximum-size registered accounts inside the BLE JSON budget", (
     accounts[0].usage,
     { status: "ok", nextPollAt: null },
     nowMs,
-    { accounts },
+    { accounts, claude: {status:'ok', capturedAt:1785283200, windows:{five_hour:{used_percentage:1,resets_at:1800000000},seven_day:{used_percentage:33,resets_at:1800001000}}} },
   );
   const encodedBytes = Buffer.byteLength(JSON.stringify(payload), "utf8") + 1;
 
   assert.equal(payload.accounts.length, 4);
+  assert.equal(payload.claude[3][0], 67);
   assert.ok(encodedBytes <= MAX_DEVICE_PAYLOAD_BYTES);
   assert.equal(payload.accounts[0].preferred.secondary, undefined);
   assert.equal(payload.accounts[0].extras.length, 1);

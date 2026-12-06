@@ -13,12 +13,12 @@ test("firmware accepts optional v1 account lists with a fixed four-account bound
     read("firmware/main/usage_payload.c"),
   ]);
 
-  assert.match(model, /#define METER_MAX_ACCOUNTS 4/);
+  assert.match(model, /#define METER_MAX_CODEX_ACCOUNTS 4/);
   assert.match(model, /usage_account_t accounts\[METER_MAX_ACCOUNTS\]/);
   assert.match(parser, /version->valueint != 1/);
   assert.match(parser, /GetObjectItemCaseSensitive\(root, "accounts"\)/);
   assert.match(parser, /if \(!accounts\) \{\s*return true;/s);
-  assert.match(parser, /count > METER_MAX_ACCOUNTS/);
+  assert.match(parser, /count > METER_MAX_CODEX_ACCOUNTS/);
   assert.match(parser, /GetObjectItemCaseSensitive\(item, "label"\)/);
   assert.doesNotMatch(parser, /GetObjectItemCaseSensitive\(item, "email"\)/);
 });
