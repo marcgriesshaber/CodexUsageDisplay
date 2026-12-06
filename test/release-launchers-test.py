@@ -342,6 +342,9 @@ sys.exit(main())
                     else:
                         self.assert_prompt(cmd,env,exchange=(('USB skipped',None),('Nummer eingeben (Enter = 1):','1')),code=1)
                     self.assertEqual(server.requests,['/'+name,MAIN,*[f'/{tag}/{module[n]}' for n in ('MANIFEST','SIGNATURE','RUNTIME')]])
+                    self.assertFalse((root/'current.json').exists())
+                    self.assertFalse((root/'statusline.cjs').exists())
+                    self.assertFalse(list(root.glob('slot-*')))
                     print(f'{cmd[0]}: --skip-flash reached the verified setup LAN consent without USB.',flush=True)
 
     def test_guided_usb_console(self):
@@ -352,7 +355,7 @@ sys.exit(main())
             root = Path(folder)
             (root / 'scripts').mkdir()
             (root / 'src').mkdir()
-            for name in ('setup.mjs', 'terminal-choice.mjs', 'host-service.mjs'):
+            for name in ('setup.mjs', 'terminal-choice.mjs', 'host-service.mjs', 'activate-install.mjs'):
                 shutil.copyfile(ROOT / 'scripts' / name, root / 'scripts' / name)
             shutil.copytree(ROOT / 'src', root / 'src', dirs_exist_ok=True)
             flasher = (ROOT / 'scripts/install-display.py').read_text(encoding='utf-8')

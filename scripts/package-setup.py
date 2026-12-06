@@ -25,6 +25,7 @@ public/index.html
 public/styles.css
 scripts/host-service.mjs
 scripts/companion-entry.mjs
+scripts/activate-install.mjs
 scripts/install-autostart.ps1
 scripts/install-display.py
 scripts/pair-display.mjs

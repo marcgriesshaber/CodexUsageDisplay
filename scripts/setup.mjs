@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import os from "node:os";
 import path from "node:path";
 import { resolveCodexCommand } from "../src/resolve-codex.mjs";
+import { activateInstall } from './activate-install.mjs';
 import { resolveClaude as findClaude } from './host-service.mjs';
 import { ask, choose } from "./terminal-choice.mjs";
 
@@ -290,6 +291,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
       }
     }
     const flags = platform === "win32" ? ["-IntervalMs", "300000", "-Bind", "0.0.0.0", "-StartNow"] : [];
+    activateInstall();
     requireOk(service("install", flags), "Could not install/start the companion. See the diagnostic above; resume with --skip-flash.");
     requireOk(service("status"), "The user-service status check failed. Resume with --skip-flash once it is running.");
     log("Checking the actual installed daemon for fresh owner-account quota (no account data printed)...");

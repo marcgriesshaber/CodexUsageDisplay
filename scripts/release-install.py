@@ -588,9 +588,11 @@ def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, ma
                 shutil.rmtree(root)
             raise
     if managed and not state:
+        if not (root / 'scripts/activate-install.mjs').is_file():
+            shutil.rmtree(root)
+            raise ValueError('Signed package does not support consent-gated first installation')
         (root / '.managed').touch(exist_ok=False)
-        (home / 'statusline.cjs').write_text(f"import('./{root.name}/scripts/companion-entry.mjs');\n", encoding='ascii')
-        save_state(home, dict(tag=tag, slot=root.name, anchor=root.name, digest=runtime[0][1]))
+        (root / '.pending-install.json').write_text(json.dumps(dict(tag=tag, slot=root.name, anchor=root.name, digest=runtime[0][1])), encoding='ascii')
     if not args.dry_run:
         print(f'Verified companion runtime: {root}', flush=True)
     blocked = {'NODE_OPTIONS', 'NODE_PATH', 'METER_SETUP_ANCHOR'}
@@ -603,9 +605,22 @@ def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, ma
         env['METER_SETUP_ANCHOR'] = str(home / state['anchor'])
     if os.name == 'nt':
         env['PYTHON_MANAGER_AUTOMATIC_INSTALL'] = 'false'
-    result = subprocess.run([node, str(root / 'scripts' / 'setup.mjs'), *wizard_args], cwd=root, env=env, check=False)
+    try:
+        result = subprocess.run([node, str(root / 'scripts' / 'setup.mjs'), *wizard_args], cwd=root, env=env, check=False)
+    finally:
+        # Only this invocation's unactivated slot. Never uninstall or undo an existing service.
+        if managed and not state and (root / '.pending-install.json').is_file():
+            shutil.rmtree(root)
     if managed and result.returncode in (0, 2):
+        starting = root / '.starting-install.json'
+        if not state and not starting.is_file():
+            raise ValueError('First installation did not reach service registration')
         check_health(tag)
+        if not state:
+            with (home / 'statusline.cjs').open('x', encoding='ascii') as hook:
+                hook.write(f"import('./{root.name}/scripts/companion-entry.mjs');\n")
+            save_state(home, dict(tag=tag, slot=root.name, anchor=root.name, digest=runtime[0][1]))
+            starting.unlink()
     return result.returncode
 
 

@@ -6,7 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 let root = fileURLToPath(new URL('../', import.meta.url));
 if (existsSync(path.join(root, '.managed'))) {
   const home = path.dirname(path.resolve(root));
-  const state = JSON.parse(readFileSync(path.join(home, 'current.json'), 'utf8'));
+  const current = path.join(home, 'current.json');
+  const state = JSON.parse(readFileSync(existsSync(current) ? current : path.join(root, '.starting-install.json'), 'utf8'));
   const active = Date.now() < state.trial?.until * 1000 ? state.trial : state;
   if (!/^slot-[a-zA-Z0-9_~-]+$/.test(active.slot)) throw new Error('Invalid runtime slot');
   root = path.join(home, active.slot);

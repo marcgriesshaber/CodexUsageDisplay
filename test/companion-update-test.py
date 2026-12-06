@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+from threading import Event, Thread
 import time
 import subprocess
 import sys
@@ -31,7 +32,8 @@ server.listen(0,'127.0.0.1',()=>console.log(server.address().port));'''
 def bundle(tag, reported='process.env.METER_COMPANION_RELEASE'):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf,'w') as archive:
-        archive.writestr('scripts/setup.mjs', 'process.exitCode=0;')
+        archive.writestr('scripts/setup.mjs', "import {activateInstall} from './activate-install.mjs'; activateInstall();")
+        archive.write(ROOT / 'scripts/activate-install.mjs', 'scripts/activate-install.mjs')
         archive.write(ROOT / 'scripts/companion-entry.mjs', 'scripts/companion-entry.mjs')
         archive.writestr('scripts/claude-statusline.mjs', "import fs from 'node:fs';process.stdout.write('" + tag + ":'+fs.readFileSync(0,'utf8'));")
         archive.writestr('src/daemon.mjs', DAEMON.replace('RELEASE', reported))
@@ -52,12 +54,12 @@ class CompanionTest(unittest.TestCase):
         if os.name != 'nt':
             self.stack.enter_context(patch.object(os, 'getuid', return_value=1000))
         self.stack.enter_context(patch.object(i, 'restart', side_effect=self.restart))
-        health = i.check_health
+        self.real_health = health = i.check_health
         self.new_host = i.check_new_host
         self.stack.enter_context(patch.object(i, 'check_new_host', side_effect=lambda home: self.new_host(home, self.port) if self.port else None))
         def verify(tag, **_):
             if self.port is None:  # the fixture wizard installs no host service; start its daemon in this harness
-                self.restart(NODE,self.home/i.read_state(self.home)['anchor'])
+                self.restart(NODE,next(self.home.glob('slot-*/.starting-install.json')).parent)
             health(tag,.05,self.port)
         self.stack.enter_context(patch.object(i, 'check_health', side_effect=verify))
 
@@ -133,6 +135,72 @@ class CompanionTest(unittest.TestCase):
             self.assertEqual(i.read_state(self.home)['tag'],'2.0.1')
         self.assertIn('strictly newer',self.run_release('2.0.0',bundle('2.0.0'),*flags)[1])
         self.assertEqual((self.home/'pairing-fixture').read_bytes(),b'owner-state')
+
+    def retry_install(self, target, first):
+        # Real signed ZIP, wizard gates, entry point and daemon; only the manager and input are doubled.
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,'w') as archive:
+            if artifact := os.environ.get('METER_TEST_SETUP_ZIP'):
+                with zipfile.ZipFile(artifact) as package:
+                    for entry in package.namelist():
+                        archive.writestr('scripts/wizard.mjs' if entry=='scripts/setup.mjs' else entry,package.read(entry))
+            else:
+                for f in [*ROOT.glob('src/*.mjs'), *ROOT.glob('scripts/*.mjs')]:
+                    archive.write(f,'scripts/wizard.mjs' if f.name=='setup.mjs' else f.relative_to(ROOT).as_posix())
+            archive.writestr('scripts/setup.mjs', '''
+import {setup} from './wizard.mjs'; import fs from 'node:fs'; import path from 'node:path';
+const home=process.env.FIXTURE_HOME, mode=process.env.FIXTURE_MODE;
+process.exitCode=await setup(process.argv.slice(2),{platform:'linux',uid:1000,tty:true,
+  resolveCodex:async()=>null,resolveClaude:()=>'/fixture/claude',local:async()=>null,pause:async()=>{},
+  select:async(question)=>{if(!question.includes('TCP 8787')) throw Error('unexpected question');
+    fs.appendFileSync(path.join(home,'gates'),'LAN\\n'); return mode!=='decline';},
+  execute:(cmd,args)=>{if(!args[0].endsWith('host-service.mjs'))throw Error('unexpected command');
+    if(args[1]==='install'){if(mode==='manager-error')return {status:1};
+      fs.writeFileSync(path.join(home,'registration'),process.cwd(),{flag:'wx'});}
+    return {status:0};}
+});''')
+        data=buf.getvalue()
+        registration=self.home/'registration'
+        identity=self.home/'host.json'; original=json.dumps(dict(v=1,hostId='paired-fixture',pairingToken='fixture_'*6)).encode()
+        identity.write_bytes(original)
+        def install(tag,mode):
+            with patch.dict(os.environ,FIXTURE_HOME=str(self.home),FIXTURE_MODE=mode):
+                return self.run_release(tag,data,'--skip-flash','--skip-pairing','--version',tag)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
+        stop=Event()
+        def manager():
+            while not registration.exists():
+                if stop.wait(.01): return
+            anchor=Path(registration.read_text()); missing=str(self.home/'absent')
+            assert NODE is not None
+            self.proc=subprocess.Popen([NODE,anchor/'scripts/companion-entry.mjs',f'--port={port}','--bind=127.0.0.1','--owner-auth-only'],
+                env=dict(HOME=str(self.home),USERPROFILE=str(self.home),PATH=str(self.home),METER_STATE_DIR=str(self.home),
+                         SYSTEMROOT=os.environ.get('SYSTEMROOT',''),CLAUDE_EXECUTABLE=missing,CODEX_EXECUTABLE=missing),
+                cwd=self.home,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        worker=Thread(target=manager); worker.start()
+        self.addCleanup(worker.join); self.addCleanup(stop.set)
+        real_health=self.real_health
+        with patch.object(i,'check_health',side_effect=lambda tag,**_:real_health(tag,3,port)):
+            self.assertEqual(install('2.0.0',first)[0],1)
+            self.assertFalse(registration.exists()); self.assertIsNone(self.proc)
+            self.assertFalse((self.home/'current.json').exists()); self.assertFalse((self.home/'statusline.cjs').exists())
+            if first=='decline': self.assertFalse(list(self.home.glob('slot-*')))
+            self.assertEqual(identity.read_bytes(),original)
+            self.assertEqual(install(target,'accept'),(2,''))  # deliberately defer physical pairing
+            self.assertEqual((self.home/'gates').read_text().splitlines(),['LAN','LAN'])
+            state=i.read_state(self.home); self.assertEqual(state['tag'],target)
+            self.assertEqual(registration.read_text(),str(self.home/state['anchor']))
+            assert self.proc is not None
+            self.assertIsNone(self.proc.poll()); real_health(target,1,port)
+            before=(self.home/'current.json').read_bytes(); pid=self.proc.pid
+            self.assertEqual(install(target,'decline')[0],1)
+            self.assertEqual((self.home/'current.json').read_bytes(),before); self.assertEqual(self.proc.pid,pid)
+            self.assertEqual(identity.read_bytes(),original); real_health(target,1,port)
+
+    def test_decline_then_same_signed_install(self): self.retry_install('2.0.0','decline')
+    def test_decline_then_newer_signed_install(self): self.retry_install('2.1.0','decline')
+    def test_manager_error_then_newer_signed_install(self): self.retry_install('2.1.0','manager-error')
 
     def test_host_lock_and_pinned_key(self):
         with i.owner_lock(self.home), self.assertRaisesRegex(ValueError,'Another companion'):
