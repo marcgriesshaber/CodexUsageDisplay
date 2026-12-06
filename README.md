@@ -28,21 +28,33 @@ cache to the device over Wi-Fi or BLE.
 
 <a id="installation"></a>
 
-**Installation: Windows, macOS und Linux**
+**Installation: Linux und Windows**
 
-Öffne ein Terminal als **der Benutzer, der Codex oder Claude Code nutzt**. Kein `sudo`, keine Administratorrechte, kein Git-Klon. Voraussetzungen: Python 3.10+, Node.js 20+, auf Linux eine systemd-Benutzersitzung und auf macOS eine grafische Anmeldung. Beide Einzeiler starten denselben Installer.
+Beide Einzeiler laden denselben Installer von GitHub (`main`). Starte ihn als der Benutzer, der Codex oder Claude Code nutzt: ohne Git-Klon, ohne manuellen Python-Aufruf und ohne erhöhte Rechte. **Vor dem Merge:** Verwende die getesteten Einzeiler in der [PR-Vorschau](https://github.com/marcgriesshaber/CodexUsageDisplay/pull/24).
 
-Windows (PowerShell):
+**1. Linux / Ubuntu unter WSL (Bash)**
+
+Öffne Bash (unter WSL das Ubuntu-Terminal). Du brauchst `curl`, Python 3.10+, Node.js 20+ und für den Dienst eine systemd-Benutzersitzung (auch unter WSL). Auf macOS geht derselbe Befehl; der Dienst braucht dort eine grafische Anmeldung. Für USB unter WSL muss das Gerät dort als serieller Anschluss verfügbar sein; für den Dienst allein brauchst du kein USB.
+
+```bash
+curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash
+```
+
+![Startmenü des Installers im Linux-Terminal mit Bash: Dienst oder neues Display auswählen](docs/assets/installer/linux-bash.png)
+
+*Echte Aufnahme des Vorschau-Launchers in Bash unter Linux.*
+
+**2. Windows (PowerShell)**
+
+Öffne Windows PowerShell 5.1 oder PowerShell 7 (nicht als Administrator). Du brauchst Python 3.10+ und Node.js 20+.
 
 ```powershell
 irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
 ```
 
-Linux/macOS (Terminal mit `curl` und Bash):
+![Startmenü des Installers nach dem PowerShell-Einzeiler: Dienst oder neues Display auswählen](docs/assets/installer/powershell-linux.png)
 
-```sh
-curl -fsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash
-```
+*Echte Aufnahme mit PowerShell 7 unter Linux, kein Windows-Screenshot. Die Vorschau lädt nach dem verworfenen `main`-Bootstrap die zum Hash passende Ersatzquelle.*
 
 Wähle mit **↑/↓**, bestätige mit **Enter**, brich mit **Esc** ab:
 
@@ -51,7 +63,7 @@ Wähle mit **↑/↓**, bestätige mit **Enter**, brich mit **Esc** ab:
 
 Nach dem USB-Schritt führt Windows über **WIFI-Setup** am Display und die Einrichtung am Handy. Unter macOS/Linux folgst du den Anweisungen zur [geschützten lokalen Kopplung](docs/PAIR-DISPLAY.md). Erst wenn frische Kontingente am Display ankommen, ist das ganze Setup geprüft. Das Display kann dann an ein USB-Netzteil; der Computer mit dem Dienst bleibt im Heimnetz eingeschaltet.
 
-Der Installer wählt die höchste geeignete stabile Version mit den nötigen Release-Dateien und überprüft deren Signatur und Prüfsummen. Eine fehlende oder falsche Signatur wird nicht umgangen. **Öffentlicher Stand: 1.1.1 enthält kein signiertes Companion-Manifest und keinen Claude-Support.** Bis zu einem [entsprechend signierten Release](docs/COMPANION-RELEASE.md) kann dieser Installer keine öffentliche Neuinstallation durchführen. Für einen bewusst gewählten historischen Stand gelten Anleitung und Starter seines Tags.
+**Aktuelle Release-Grenze:** Die Vorschau zeigt das Startmenü. Die öffentliche Neuinstallation bleibt gesperrt, weil `1.1.1` kein signiertes Companion-Manifest enthält. Der Installer wartet nicht auf eine manuelle Freigabe der Dateien, sondern bricht ab, solange kein [passendes signiertes Release](docs/COMPANION-RELEASE.md) verfügbar ist.
 
 <a id="advanced"></a>
 
