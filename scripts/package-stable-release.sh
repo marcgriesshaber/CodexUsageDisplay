@@ -75,7 +75,7 @@ cp -- "$work/usb/codex_usage_meter.bin" "$work/assets/"
 "$python" "$work/src/scripts/ota-manifest.py" sign --directory "$work/assets" --version "${tag#v}" --key "$key"
 "$python" "$work/src/scripts/ota-manifest.py" verify --directory "$work/assets" --version "${tag#v}" \
     --key "$public_key"
-"$python" scripts/package-setup.py "$work/setup"
+GIT_DIR="$(git rev-parse --absolute-git-dir)" "$python" "$work/src/scripts/package-setup.py" "$work/setup" --commit "$sha"
 mv -- "$work/setup/"CodexMeter-Setup.zip{,.sha256} "$work/assets/"
 (cd -- "$work/assets"; sha256sum -- "$bundle" > "$bundle.sha256"; sha256sum --check "$bundle.sha256" CodexMeter-Setup.zip.sha256)
 "$python" -m zipfile -e "$work/assets/CodexMeter-Setup.zip" "$work/setup-check"

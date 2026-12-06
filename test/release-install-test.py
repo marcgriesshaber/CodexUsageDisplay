@@ -51,6 +51,29 @@ def zip_bytes(*entries):
 
 
 class ReleaseInstallTest(unittest.TestCase):
+    def test_setup_release_step_stays_on_firmware_snapshot(self):
+        # Execute the actual release step after moving HEAD in a disposable clone.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / 'repo'
+            subprocess.run(['git', 'clone', '-q', '--local', str(ROOT), str(repo)], check=True)
+            git = lambda *args: subprocess.check_output(['git', '-C', str(repo), *args])
+            work = repo / 'work'
+            (work / 'src/scripts').mkdir(parents=True)
+            packager = Path('scripts/package-setup.py')
+            shutil.copyfile(ROOT / packager, work / 'src' / packager)
+            sha = git('rev-parse', 'HEAD').decode().strip()
+            expected = git('show', sha + ':LICENSE')
+            (repo / 'LICENSE').write_text('different revision\n')
+            git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                'commit', '-qam', 'Move HEAD during firmware build')
+            (repo / packager).write_text('raise RuntimeError("wrong packager source")')
+            step, = [line for line in (ROOT / 'scripts/package-stable-release.sh').read_text().splitlines()
+                     if 'scripts/package-setup.py' in line]
+            subprocess.run(['bash', '-ec', step], cwd=repo, check=True, env={**os.environ,
+                'work': 'work', 'sha': sha, 'python': sys.executable.replace('\\', '/')})
+            with zipfile.ZipFile(work / 'setup/CodexMeter-Setup.zip') as archive:
+                self.assertEqual(expected, archive.read('LICENSE'))
+
     def test_interactive_menu_filters_and_sorts_across_pages(self):
         older = compatible('v0.1.0', prerelease=False, published_at='2026-11-30T12:00:00Z')
         latest = compatible('v0.2.0', prerelease=False)
