@@ -8,8 +8,10 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 repo=$1 tag=$2
 [[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] || die 'Expected GitHub OWNER/REPO'
 [[ $tag =~ ^v?(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]] || die 'Expected a stable version tag'
-key=$(realpath -e -- "$3")
-output=$(realpath -m -- "$4")
+[[ -f $3 ]] || die "Private key file not found: $3"
+key=$(realpath -- "$3")
+output_parent=$(cd -- "$(dirname -- "$4")" && pwd -P)
+output="$output_parent/$(basename -- "$4")"
 [[ -f $key && ! -e $output && ! -L $output ]] || die 'Expected an existing private key and a new output directory'
 cd -- "$(dirname -- "$0")/.."
 root=$(pwd -P)
