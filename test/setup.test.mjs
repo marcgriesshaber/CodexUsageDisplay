@@ -67,7 +67,7 @@ test("actual dry run does not touch a synthetic HOME or access USB", async (t) =
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Dry run: no USB access, service changes, sign-in, or pairing/);
-  assert.match(result.stdout, /USB skipped/);
+  assert.match(result.stdout, /USB setup skipped/);
   assert.deepEqual(await readdir(home), []);
 });
 
@@ -99,7 +99,7 @@ test("ZIP/board and LAN gates precede writes; flash-only reports the separate ho
 test("interactive installer defaults to Wi-Fi discovery without even probing USB", async () => {
   const { calls, questions, options } = harness({ answers: ["wifi", true] });
   assert.equal(await setup(["--bundle", "bundle.zip", "--sha256", digest], options), 0);
-  assert.deepEqual(questions[0][1][0], ["wifi", "Mit vorhandenem WLAN-Display fortfahren (ohne Flash)"]);
+  assert.deepEqual(questions[0][1][0], ["wifi", "Continue with a display that is already flashed"]);
   assert.deepEqual(calls, [["host-service.mjs", "install"], ["host-service.mjs", "status"], ["pair-display.mjs"]]);
 
   const usb = harness({ answers: ["usb", true, true, true] });
@@ -125,7 +125,7 @@ test("Windows uses the resolved Python for validation and USB; a failed flash ne
   assert.deepEqual(calls.map(([name]) => name), ["py", "install-display.py", "install-display.py"]);
   assert.deepEqual(calls.at(-1).slice(-4), ["--flash", "--stdio-prompts", "--structured-prompts", "--port=COM5"]);
   assert.equal(questions.length, 1);
-  assert.deepEqual(questions[0][1][0], [false, "Abbrechen"]);
+  assert.deepEqual(questions[0][1][0], [false, "Cancel"]);
 });
 
 test("guided new-display setup confirms that stored settings will be cleared", async () => {
@@ -136,7 +136,7 @@ test("guided new-display setup confirms that stored settings will be cleared", a
   };
   await assert.rejects(() => setup(["--new-display", "--bundle", "bundle.zip", "--sha256", digest], options),
     /USB flash did not complete/);
-  assert.match(questions[0][0], /WLAN, Kopplung und Geräteeinstellungen gelöscht/);
+  assert.match(questions[0][0], /clears saved Wi-Fi, pairing, and display settings/);
 });
 
 test("phone setup installs the host, sends identity by USB and waits for fresh Wi-Fi authentication", async () => {
@@ -211,7 +211,7 @@ test("owner login is private, and the service runs before pairing without flashi
   assert.equal(await setup(["--skip-flash"], options), 0);
   assert.deepEqual(calls, [["/owner/codex", "login", "status"], ["/owner/codex", "login", "--device-auth"],
     ["host-service.mjs", "install"], ["host-service.mjs", "status"], ["pair-display.mjs"]]);
-  assert.match(output.join("\n"), /Fresh owner-account quota verified.*\n[\s\S]*Setup verified/);
+  assert.match(output.join("\n"), /Fresh owner-account quota verified.*\n[\s\S]*Setup complete/);
 });
 
 test("Windows uses the owner task wrapper and reports pairing timeout, not success", async () => {
@@ -223,7 +223,7 @@ test("Windows uses the owner task wrapper and reports pairing timeout, not succe
   assert.equal(status[1], "-Status");
   assert.deepEqual(calls.at(-1), ["pair-display.mjs"]);
   assert.match(output.join("\n"), /Waiting for pairing/);
-  assert.doesNotMatch(output.join("\n"), /Setup verified/);
+  assert.doesNotMatch(output.join("\n"), /Setup complete/);
 });
 
 test("missing daemon quota or explicit pairing deferral are incomplete", async () => {

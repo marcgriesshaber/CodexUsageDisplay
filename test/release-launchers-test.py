@@ -20,7 +20,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 RAW = "https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay"
 MAIN = "/main/scripts/release-install.py"
-FALLBACK = "/ba9a11120bd0222d91a8be9dcc026cabfa6a5131/scripts/release-install.py"
+FALLBACK = "/e5893e355b519df1b8165fb7631d41aa5906266f/scripts/release-install.py"
 PREVIEW = ["--dry-run", "--preview", "--port", "port with spaces"]
 VERSION = ["--dry-run", "--version", "v1.2.3"]
 PREVIEW_VERSION = ["--dry-run", "--version", "v1.2.3-beta.1", "--preview"]
@@ -67,7 +67,7 @@ class Launchers(unittest.TestCase):
         for launcher in ('install.ps1', 'install.sh'):
             self.assertRegex((ROOT / launcher).read_text(), rf"(?m)^\s*\$?expected\s*=\s*'{digest}'$")
 
-    def assert_windows_prompt(self, command, env, exchange=(('terminal: True', 'answer'),), code=23):
+    def assert_windows_prompt(self, command, env, exchange=(('terminal: True', 'answer'),), code=23, hidden=()):
         if sys.platform != 'win32':
             self.fail('Need a native Windows console')
         import ctypes as c
@@ -120,12 +120,14 @@ class Launchers(unittest.TestCase):
                                                                        c.byref(count)), c.get_last_error())
                             self.assertEqual(count.value, size)
                     self.assertEqual(process.wait(timeout=10), code, buffer.value.rstrip())
+                    for message in hidden:
+                        self.assertNotIn(message, buffer.value)
             finally:
                 process.kill()
                 console.FreeConsole()
                 console.AttachConsole(DWORD(0xffffffff))  # Restore the invoking console, if it has one.
 
-    def assert_prompt(self, command, env, release=b'--preview', exchange=None, code=23):
+    def assert_prompt(self, command, env, release=b'--preview', exchange=None, code=23, hidden=()):
         import pty
         import select
 
@@ -163,6 +165,8 @@ class Launchers(unittest.TestCase):
                     try: output += os.read(tty, 4096)
                     except OSError: break
             self.assertEqual(process.poll() if time.monotonic() >= deadline else process.wait(timeout=2), code, output)
+            for message in hidden:
+                self.assertNotIn(message.encode(), output)
         finally:
             os.close(tty)
             process.kill()
@@ -356,13 +360,13 @@ sys.exit(main())
                     server.responses['/'+name]=re.sub(r"(?m)(expected\s*=\s*)'[a-f0-9]{64}'",rf"\g<1>'{hashlib.sha256(payload).hexdigest()}'",launcher).encode('utf-8')
                     assets = [f'/{tag}/{module[n]}' for n in ('MANIFEST','SIGNATURE','RUNTIME')]
                     mode = '> 1/3 Nur den Dienst'
-                    lan = '> 1/2 Abbrechen'
+                    lan = '> 1/2 Cancel'
                     for label, exchange, downloads in (
                         ('Esc exits before downloads', ((mode, esc),), []),
                         ('service declines LAN without USB', ((mode, enter), (lan, esc)), assets),
                         ('display validates USB ZIP and declines firmware overwrite',
                          ((mode, down_enter), (lan, down_enter), ('Trusted ZIP SHA-256', None),
-                          ('  Firmware auf dem Board überschreiben', esc)), [*assets, f'/{tag}/{firmware.name}']),
+                          ('  Overwrite the firmware', esc)), [*assets, f'/{tag}/{firmware.name}']),
                     ):
                         server.requests = []
                         terminal(cmd, env, exchange=exchange, code=1)
@@ -393,7 +397,7 @@ sys.exit(main())
             flasher = (ROOT / 'scripts/install-display.py').read_text(encoding='utf-8')
             entry = "if __name__ == '__main__':\n    main()"
             self.assertIn(entry, flasher)
-            # Keep validation, both prompt gates and port mapping real; replace only external effects.
+            # Keep validation, confirmation and port mapping real; replace only external effects.
             flasher = flasher.replace(entry, '''
 import time
 
@@ -415,7 +419,7 @@ def ports(cmd, **kwargs):
     if replug:
         return b'[]' if port_scans < 3 else b'[["COM9", "Replug fixture", "USB", 1, 1]]'
     return json.dumps([['COM5', 'USB JTAG', 'USB', 1, 1],
-                       ['COM9', 'USB UART' + (' nach Aktualisierung' if port_scans > 1 else ''), 'USB', 1, 1]]).encode()
+                       ['COM9', 'USB UART' + (' after refresh' if port_scans > 1 else ''), 'USB', 1, 1]]).encode()
 
 def write_with_progress(cmd, cwd):
     assert cmd[cmd.index('--port') + 1] == 'COM9', cmd
@@ -443,28 +447,27 @@ windows_usb_devices = set
                 return keys if os.name == 'nt' else b''.join({'Down': b'\x1b[B', 'Enter': b'\r', 'Esc': b'\x1b'}[key] for key in keys)
 
             confirm = choose('Down', 'Enter')
-            default = choose('Enter')
-            board = ('Firmware auf dem Board überschreiben', confirm)
-            install = ('USB-Werkzeug herunterladen', confirm)
+            board = ('Overwrite the firmware', confirm)
             port = 'USB UART; USB'
             cases = [
-                ('default board cancellation', ((board[0], default),), 1),
-                ('decline', (board, (install[0], default), ('USB tool installation declined', None)), 1),
-                ('no ports', (board, install, ('Keine auswählbaren USB-Anschlüsse', None),
-                    ('  Anschlüsse erneut suchen', choose('Esc')), ('port selection cancelled', None)), 1),
-                ('cancel port', (board, install, (port, choose('Esc')), ('port selection cancelled', None)), 1),
-                ('retry and select port', (board, install, ('Fixture provision:', None), (port, confirm),
-                    ('USB UART nach Aktualisierung', choose(*(('Down',) * 4), 'Enter')),
-                    ('Fixture flash boundary: COM9', None), ('Ja, das Display ist gestartet', confirm)), 0),
+                ('default board cancellation', ((board[0], choose('Enter')),), 1),
+                ('no ports', (board, ('No selectable USB ports', None),
+                    ('  Scan ports again', choose('Esc')), ('port selection cancelled', None)), 1),
+                ('cancel port', (board, (port, choose('Esc')), ('port selection cancelled', None)), 1),
+                ('retry and select port', (board, (port, confirm),
+                    ('USB UART after refresh', choose(*(('Down',) * 4), 'Enter')),
+                    ('Yes, the display started', confirm),
+                    ('Firmware installed successfully.', None)), 0),
             ]
             if os.name == 'nt':
-                cases.append(('replug from zero ports', (board, install,
-                    ('  Display durch Umstecken finden', ('Down', 'Down', 'Enter')),
-                    ('  Display ist abgezogen', ('Down', 'Enter')),
-                    ('Replug fixture; USB) – neu nach Einstecken', ('Esc',)), ('port selection cancelled', None)), 1))
+                cases.append(('replug from zero ports', (board,
+                    ('  Find the display by reconnecting it', ('Down', 'Down', 'Enter')),
+                    ('  Start detection', ('Down', 'Enter')),
+                    ('Connect the display with a USB data cable now', None),
+                    ('Replug fixture; USB) - newly detected', ('Esc',)), ('port selection cancelled', None)), 1))
             if os.name == 'posix':
-                cases.append(('EOF', (board, (install[0], '\x04'),
-                                      ('input closed before USB tool installation', None),
+                cases.append(('EOF', (board, (port, '\x04'),
+                                      ('input closed before port selection', None),
                                       ('Terminal input closed before an answer', None)), 1))
             for name, exchange, code in cases:
                 with self.subTest(case=name):
@@ -473,8 +476,9 @@ windows_usb_devices = set
                     write.unlink(missing_ok=True)
                     terminal(command, dict(env, FIXTURE_REPLUG=str(int(name == 'replug from zero ports')),
                                            FIXTURE_MISSING=str(int(name == 'no ports'))),
-                             exchange=exchange, code=code)
-                    self.assertEqual(provisioned.exists(), name not in ('default board cancellation', 'decline', 'EOF'))
+                             exchange=exchange, code=code,
+                             hidden=('Fixture provision:', 'Fixture flash boundary:') if code == 0 else ())
+                    self.assertEqual(provisioned.exists(), name != 'default board cancellation')
                     self.assertEqual(write.exists(), name == 'retry and select port')
                     print(f'{sys.platform} console USB flow: {name} passed (no hardware)', flush=True)
 

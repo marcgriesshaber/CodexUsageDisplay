@@ -2,13 +2,13 @@
 # Parse the whole launcher before doing anything when piped into bash.
 {
     set -eu
-expected='270c4ed11f02e8fcf4b99e6bbd436e5d4d30dc1fe6ee827ab5eadd647d85eeb3'
+    expected='1fc056ad602df1ce83c6c19052d4c4b4bfd739565d1577ecfa69c827680fb481'
     raw='https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
     fail() { printf '%s\n' "$1" >&2; exit 1; }
 
     [[ $expected =~ ^[0-9a-f]{64}$ ]] || fail 'Installer bootstrap SHA256 has not been pinned.'
     command -v curl >/dev/null || fail 'curl is required. Install it and run this launcher again.'
-    printf '%s\n' 'CodexMeter: Prüfe Python 3.10+ ...' >&2
+    printf '%s\n' 'CodexMeter: checking for Python 3.10+...' >&2
     python=''
     for candidate in python3 python; do
         if "$candidate" -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' </dev/null 2>/dev/null; then
@@ -25,8 +25,8 @@ expected='270c4ed11f02e8fcf4b99e6bbd436e5d4d30dc1fe6ee827ab5eadd647d85eeb3'
     bootstrap=$tmp/release-install.py
     verified=false
     # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
-    for ref in main ba9a11120bd0222d91a8be9dcc026cabfa6a5131; do
-        printf 'CodexMeter: Lade Installer (%s, maximal 30 Sekunden) ...\n' "$ref" >&2
+    for ref in main e5893e355b519df1b8165fb7631d41aa5906266f; do
+        printf 'CodexMeter: downloading the installer (%s, up to 30 seconds)...\n' "$ref" >&2
         if status=$(curl -q --fail --silent --show-error --max-time 30 \
             --output "$bootstrap" --write-out '%{http_code}' "$raw/$ref/scripts/release-install.py") &&
             [[ $status == 200 ]] &&
@@ -37,7 +37,7 @@ expected='270c4ed11f02e8fcf4b99e6bbd436e5d4d30dc1fe6ee827ab5eadd647d85eeb3'
         fi
     done
     "$verified" || fail 'Could not download an installer bootstrap matching the pinned SHA256. Run the same command again; do not bypass the check.'
-    printf '%s\n' 'CodexMeter: Installer geprüft, starte Assistent ...' >&2
+    printf '%s\n' 'CodexMeter: bootstrap verified; starting release setup...' >&2
 
     # In bash -s the launcher itself occupies stdin; prompts need the terminal instead.
     if [[ -z ${BASH_SOURCE[0]:-} && ! -t 0 ]]; then

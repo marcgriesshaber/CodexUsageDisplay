@@ -135,12 +135,13 @@ def read_answer(prompt, question, step):
 @contextmanager
 def flash_python(prompt):
     package = f'esptool=={ESPTOOL_VERSION}'
-    consent = read_answer(prompt, f'Download {package} and its dependencies from PyPI into a temporary Python environment? '
-                          'Type INSTALL to continue: ', 'USB tool installation approval')
-    if not consent:
-        raise ValueError('USB tool installation declined; no device accessed')
-    if consent != 'INSTALL':
-        raise ValueError('invalid USB tool installation response (expected INSTALL); no device accessed')
+    if prompt is not None:
+        consent = read_answer(prompt, f'Download {package} and its dependencies from PyPI into a temporary Python environment? '
+                              'Type INSTALL to continue: ', 'USB tool installation approval')
+        if not consent:
+            raise ValueError('USB tool installation declined; no device accessed')
+        if consent != 'INSTALL':
+            raise ValueError('invalid USB tool installation response (expected INSTALL); no device accessed')
     with tempfile.TemporaryDirectory(prefix='codex-meter-usb-') as folder:
         environment = Path(folder, 'venv')
         try:
@@ -167,8 +168,8 @@ def flash_python(prompt):
 
 
 WINDOWS_COM = re.compile(r'COM[1-9][0-9]{0,3}', re.ASCII | re.IGNORECASE)
-PORT_LABELS = {'usb': 'USB', 'unidentified': 'Nicht eindeutig erkannt',
-               'bluetooth': 'Bluetooth', 'virtual': 'Virtuell'}
+PORT_LABELS = {'usb': 'USB', 'unidentified': 'Unidentified',
+               'bluetooth': 'Bluetooth', 'virtual': 'Virtual'}
 
 
 def scan_ports(python, windows, timeout=5):
@@ -213,12 +214,12 @@ def windows_usb_devices():
         return None
 
 
-def detect_replug(scan):
-    print('Erfasse den Ausgangszustand. Display noch nicht anschliessen.', flush=True)
+def detect_replug(scan, report=print):
+    report('Checking which USB devices are connected. Keep the display unplugged.')
     before = scan()
     usb_before = windows_usb_devices()
-    print('Display jetzt direkt mit einem USB-Datenkabel verbinden. Suche bis zu 20 Sekunden; '
-          'bitte keine anderen USB-Geräte umstecken.', flush=True)
+    report('Connect the display with a USB data cable now. Checking for up to 20 seconds. '
+           'Leave other USB devices connected.')
     deadline = time.monotonic() + 20
     ports = None
     while (remaining := deadline - time.monotonic()) > 0:
@@ -226,35 +227,33 @@ def detect_replug(scan):
         if before is not None and ports is not None:
             added = {device for device in ports.keys() - before.keys() if ports[device]['selectable']}
             if added:
-                print('Nach dem Einstecken neu sichtbar. Nur auswählen, wenn es das Display ist; '
-                      'die Erkennung bestätigt kein Board.', flush=True)
+                report('A new port appeared. Select it only if it belongs to the display.')
                 return ports, added
         time.sleep(max(0, min(1, deadline - time.monotonic())))
     usb_after = windows_usb_devices()
     if usb_before is None or usb_after is None:
-        print('Windows-USB-Diagnose nicht verfügbar. Im Geräte-Manager Anschlüsse und Andere Geräte prüfen.')
+        report('Windows USB diagnostics are unavailable. Check Ports and Other devices in Device Manager.')
     elif usb_after - usb_before:
-        print('Windows meldet ein neues USB-Gerät, aber keinen neu auswählbaren seriellen Anschluss. '
-              'Im Geräte-Manager unter Andere Geräte bzw. USB-Controller den Gerätestatus und den Herstellertreiber prüfen.')
+        report('Windows found a new USB device without a selectable serial port. Check its driver in Device Manager.')
     else:
-        print('Windows meldet kein neues USB-Gerät. Anderes USB-Datenkabel und anderen USB-Anschluss ohne Hub probieren.')
+        report('Windows did not find a new USB device. Try another data cable or connect directly to another USB port.')
     return ports or {}, set()
 
 
-def select_port(python, prompt, structured_prompt=None):
+def select_port(python, prompt, structured_prompt=None, report=None):
     windows = os.name == 'nt'
 
     def scan(timeout=5):
         try:
             return scan_ports(python, windows, timeout)
         except (OSError, ValueError, subprocess.SubprocessError):
-            print('Serielle Anschlüsse konnten nicht gelesen werden; mit R erneut versuchen.', flush=True)
+            print('Could not read the serial ports. Press R to retry.', flush=True)
             return None
 
     ports, added = scan() or {}, set()
     while True:
-        print('Nur das Waveshare ESP32-S3-Touch-AMOLED-2.16 auswählen. Die Liste bestätigt kein Board. '
-              'Zum Behalten der vorhandenen Firmware mit Enter abbrechen.')
+        print('Select only the Waveshare ESP32-S3-Touch-AMOLED-2.16. Verify the USB port belongs to the board. '
+              'Press Enter to cancel.')
         choices = []
         answers = {}
         for device in sorted(ports, key=lambda port: (port not in added, int(port[3:]) if windows else port)):
@@ -269,17 +268,17 @@ def select_port(python, prompt, structured_prompt=None):
             if not structured_prompt:
                 label = '' if port['kind'] == 'usb' else f" — {PORT_LABELS[port['kind']]}"
                 print(f"  {answer or '-'}. {device} ({port['description']}){label}"
-                      + (' — neu nach Einstecken' if device in added else ''))
+                      + (' - newly detected' if device in added else ''))
         manual = windows and not answers
         if not answers:
-            print('Keine auswählbaren USB-Anschlüsse. USB-Datenkabel direkt am Computer testen. '
-                  'Falls nötig: Display abziehen, BOOT halten, USB wieder verbinden, dann BOOT loslassen. '
-                  'Nur mit gesichertem passendem Hersteller-Wiederherstellungsimage flashen.')
+            print('No selectable USB ports. Connect the data cable directly to your computer. '
+                  'If necessary, unplug the display, hold BOOT, reconnect USB, then release BOOT. '
+                  'Save the matching manufacturer recovery image before flashing.')
             if windows:
-                print('D = Display durch Umstecken finden, ohne seine COM-Nummer zu kennen.')
-        question = 'Port number (Enter to cancel): ' if answers and not structured_prompt else 'Enter = Abbrechen. '
-        question += 'R = Aktualisieren' + (', D = Display durch Umstecken finden' if windows else '')
-        question += (', M = bestätigten COM-Anschluss manuell eingeben' if manual else '') + ': '
+                print('D = Find the display by reconnecting it.')
+        question = 'Port number (Enter to cancel): ' if answers and not structured_prompt else 'Enter = Cancel. '
+        question += 'R = Refresh' + (', D = Find the display by reconnecting it' if windows else '')
+        question += (', M = Enter a confirmed COM port' if manual else '') + ': '
         choice = read_answer(
             (lambda text: structured_prompt('port-selection', text, choices=choices, refresh=True,
                                             manual=manual, detect=windows)) if structured_prompt else prompt,
@@ -290,20 +289,20 @@ def select_port(python, prompt, structured_prompt=None):
             ports, added = scan() or {}, set()
         elif choice == 'D' and windows:
             answer = read_answer((lambda text: structured_prompt('detect-port', text)) if structured_prompt else prompt,
-                                 'Display abziehen, dann Enter drücken. Z = zurück: ', 'unplug confirmation')
+                                 'Unplug the display, then press Enter. Z = Back: ', 'unplug confirmation')
             if not answer:
-                ports, added = detect_replug(scan)
+                ports, added = detect_replug(scan, report or (lambda text: print(text, flush=True)))
         elif choice == 'M' and manual:
             device = read_answer((lambda text: structured_prompt('manual-port', text)) if structured_prompt else prompt,
-                                 'Nur den im Geräte-Manager eindeutig am Display bestätigten COM-Anschluss eingeben '
-                                 '(z. B. COM5; Enter = abbrechen): ', 'manual port selection')
+                                 'Enter the COM port you verified for the display in Device Manager '
+                                 '(for example COM5; Enter = cancel): ', 'manual port selection')
             if not device:
                 raise ValueError('port selection cancelled; no device accessed')
             if WINDOWS_COM.fullmatch(device):
                 device = device.upper()
                 if device not in ports or ports[device]['selectable']:
                     return device
-            print('Ungültiger oder nicht auswählbarer COM-Anschluss; kein Gerät geöffnet.')
+            print('Invalid or unavailable COM port. No device was opened.')
         elif choice in answers:
             return answers[choice]
         else:
@@ -381,19 +380,22 @@ except (FatalError, OSError) as error:
 '''.replace('__ESPTOOL_VERSION__', repr(ESPTOOL_VERSION))
 
 
-def flash(layout, port, folder, prompt=None, structured_prompt=None, *, clear_settings=False):
+def flash(layout, port, folder, prompt=None, structured_prompt=None, *, clear_settings=False, notify=None):
     if port is not None:
         validate_port(port)
     if prompt is None:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             raise ValueError('use an interactive terminal to approve USB tool installation')
         prompt = input
-    install_prompt = (lambda text: structured_prompt('install', text)) if structured_prompt else prompt
-    with flash_python(install_prompt) as python:
-        port = select_port(python, prompt, structured_prompt) if port is None else port
+    # Guided setup includes the temporary download in its flash confirmation.
+    with flash_python(None if structured_prompt else prompt) as python:
+        report = (lambda text: notify('notice', text=text)) if notify else None
+        port = select_port(python, prompt, structured_prompt, report) if port is None else port
         cmd = flash_command(python, layout, port, clear_settings)
         if clear_settings:
             (Path(folder) / BLANK_SETTINGS).write_bytes(b'\xff' * SETTINGS_SIZE)
+        if notify:
+            notify('flash-start')
         print(f'Flashing on {port}. Keep USB connected through verification.', flush=True)
         write_with_progress(cmd, cwd=folder)
     print('Flash complete. Check that the display boots.', flush=True)
@@ -444,10 +446,14 @@ def main():
                     def structured_prompt(step, question, **options):
                         return prompt(json.dumps(dict(type='prompt', step=step, question=question, **options)))
 
+                    def notify(event, **details):
+                        print(json.dumps(dict(type=event, **details)), file=protocol, flush=True)
+
                     with redirect_stdout(sys.stderr):
                         flashed_port = flash(layout, args.port, folder, prompt,
                                              structured_prompt if args.structured_prompts else None,
-                                             clear_settings=args.clear_settings)
+                                             clear_settings=args.clear_settings,
+                                             notify=notify if args.structured_prompts else None)
                     if args.structured_prompts:
                         print(json.dumps(dict(type='flash-complete', port=flashed_port)), file=protocol, flush=True)
                 else:

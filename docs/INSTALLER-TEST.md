@@ -5,9 +5,9 @@ Vergleich mit `2d555028ec6f121206ee20c4b0cd2c7d9a17253b` (PR #23). Frischer Host
 | Standardweg | Windows vorher → nachher | macOS/Linux vorher → nachher |
 | --- | ---: | ---: |
 | Nur Dienst | 2 → **2** | 4 → **2** |
-| Neues Display, neuer Dienst auf demselben Rechner | 4 → **5** | 9 → **6** |
+| Neues Display, neuer Dienst auf demselben Rechner | 4 → **4** | 9 → **5** |
 
-Die neue Startauswahl ist auf Windows beim neuen Display **ein zusätzlicher Schritt**: Der alte Starter ging dort sofort in Richtung USB. Kein sicherheitsrelevantes Menü wurde dafür entfernt. Bei einem bereits laufenden verwalteten Dienst entfällt im Geräteweg die LAN-Zustimmung; im reinen Dienstweg reicht die Startauswahl. Wenn die Windows-Codex-Laufzeit noch vorbereitet werden muss, ist das eine zusätzliche Zustimmung, kein Standarddialog.
+Die Flash-Bestätigung schließt den temporären Download des USB-Werkzeugs ein. Bei der Vorbereitung und beim Schreiben erscheint jeweils eine Fortschrittsanzeige. Bei einem bereits laufenden verwalteten Dienst entfällt im Geräteweg die LAN-Zustimmung. Wenn die Windows-Codex-Laufzeit noch vorbereitet werden muss, fragt der Installer separat danach.
 
 ## Gekürzte Mitschnitte
 
@@ -23,8 +23,8 @@ Welches Display möchtest du verbinden oder überprüfen?
 **Nur Dienst, nachher:**
 
 ```text
-Was möchtest du einrichten? → Nur den Dienst auf diesem Computer installieren
-Dienst unter diesem Benutzer installieren und auf allen IPv4-Schnittstellen erreichbar machen (TCP 8787)?
+What would you like to set up? → Install the companion service only
+Install the service under this user and listen on all IPv4 interfaces (TCP 8787)?
 ```
 
 **Neues Display, vorher unter macOS/Linux** (unter Windows entfielen Kanal, Version, USB/WLAN-Auswahl, Startprüfung und Kopplungsmenü):
@@ -44,12 +44,11 @@ Welches Display möchtest du verbinden oder überprüfen?
 **Neues Display, nachher:**
 
 ```text
-Was möchtest du einrichten? → Ein neues Display einrichten
-Dienst unter diesem Benutzer installieren und auf allen IPv4-Schnittstellen erreichbar machen (TCP 8787)?
-Nur für ein ungeschütztes Board mit passendem Wiederherstellungsimage fortfahren.
-USB-Werkzeug herunterladen und temporär installieren
-USB-Anschluss für das Display auswählen
-Ist das Display nach dem Flashen gestartet? [macOS/Linux]
+What would you like to set up? → Set up a new display
+Install the service under this user and listen on all IPv4 interfaces (TCP 8787)?
+New display setup clears saved Wi-Fi, pairing, and display settings. → Overwrite the firmware
+Select the display's USB port
+Did the display start after flashing? [macOS/Linux]
 ```
 
 ## Grenzen und Wiederholung

@@ -394,12 +394,12 @@ class UsbPackageTest(unittest.TestCase):
         self.assertEqual([(x['device'], x['new'], x['answer']) for x in answer.call_args.kwargs['choices']], [
             ('COM12', True, '1'), ('COM1', False, '2'), ('COM3', False, None),
         ])
-        self.assertIn('Nach dem Einstecken neu sichtbar', output.getvalue())
+        self.assertIn('A new port appeared', output.getvalue())
 
     def test_windows_replug_timeout_distinguishes_usb_without_com(self):
         detect = runpy.run_path(str(ROOT / 'scripts/install-display.py'))['detect_replug']
-        for after, message in (({'USB\\ONE'}, 'neues USB-Gerät, aber keinen'),
-                               (set(), 'kein neues USB-Gerät'), (None, 'USB-Diagnose nicht verfügbar')):
+        for after, message in (({'USB\\ONE'}, 'without a selectable serial port'),
+                               (set(), 'did not find a new USB device'), (None, 'USB diagnostics are unavailable')):
             clock = SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 20, 20]), sleep=Mock())
             scan = Mock(return_value={})
             with (patch.dict(detect.__globals__, {'time': clock,
@@ -425,7 +425,10 @@ from unittest.mock import patch
 installer = runpy.run_path(sys.argv.pop(1))
 expect_write = sys.argv.pop(1) == 'write'
 def provision(prompt):
-    assert prompt('Type INSTALL to continue: ') == 'INSTALL'
+    if '--structured-prompts' in sys.argv:
+        assert prompt is None
+    else:
+        assert prompt('Type INSTALL to continue: ') == 'INSTALL'
     return nullcontext(['fixture'])
 def write(cmd, **kwargs):
     assert expect_write, 'cancelled port selection reached writer'
@@ -441,24 +444,25 @@ with patch.dict(installer['main'].__globals__, flash_python=provision, write_wit
 '''
             for mode in ([], ['--structured-prompts']):
                 result = subprocess.run([sys.executable, '-c', worker, ROOT / 'scripts/install-display.py', 'cancel', *args, *mode],
-                                        input='INSTALL\n\n', capture_output=True, text=True, timeout=15)
+                                        input='\n' if mode else 'INSTALL\n\n', capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertIn('port selection cancelled', result.stderr)
-                install, menu = result.stdout.splitlines()
                 if mode:
-                    self.assertEqual(json.loads(install)['step'], 'install')
+                    menu, = result.stdout.splitlines()
                     self.assertEqual(json.loads(menu)['choices'], [dict(device='COM5', description='Display', kind='usb',
                                                                         selectable=True, new=False, answer='1')])
                 else:
+                    install, menu = result.stdout.splitlines()
                     self.assertTrue(install.startswith('Type INSTALL'))
                     self.assertTrue(menu.startswith('Port number (Enter to cancel):'))
                     self.assertIn('1. COM5 (Display)', result.stderr)
 
             for settings in ([], ['--clear-settings']):
                 result = subprocess.run([sys.executable, '-c', worker, ROOT / 'scripts/install-display.py', 'write',
-                                         *args, '--structured-prompts', *settings], input='INSTALL\n1\n',
+                                         *args, '--structured-prompts', *settings], input='1\n',
                                         capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout.splitlines()[-2]), dict(type='flash-start'))
                 self.assertEqual(json.loads(result.stdout.splitlines()[-1]), dict(type='flash-complete', port='COM5'))
 
     def test_windows_usb_diagnostics_parse_present_devices_and_handle_unavailability(self):
