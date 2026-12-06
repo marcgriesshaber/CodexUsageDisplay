@@ -190,7 +190,7 @@ process.exitCode=await setup(process.argv.slice(2),{platform:'linux',uid:1000,tt
             self.assertEqual(install(target,'accept'),(2,''))  # deliberately defer physical pairing
             self.assertEqual((self.home/'gates').read_text().splitlines(),['LAN','LAN'])
             state=i.read_state(self.home); self.assertEqual(state['tag'],target)
-            self.assertEqual(registration.read_text(),str(self.home/state['anchor']))
+            self.assertTrue(Path(registration.read_text()).samefile(self.home/state['anchor']))
             assert self.proc is not None
             self.assertIsNone(self.proc.poll()); real_health(target,1,port)
             before=(self.home/'current.json').read_bytes(); pid=self.proc.pid

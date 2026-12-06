@@ -136,6 +136,7 @@ export class MultiAccountMeter {
         entry.profile.id;
       return {
         id: entry.profile.id,
+        connected: entry.connected === true,
         label,
         status: entry.status,
         usage: entry.snapshot,
@@ -211,6 +212,7 @@ export class MultiAccountMeter {
         existing.client = null;
         existing.profile = profile;
         existing.identity = null;
+        existing.connected = false;
         existing.snapshot = null;
         existing.status = "starting";
         existing.lastError = null;
@@ -257,6 +259,7 @@ export class MultiAccountMeter {
       const snapshot = await this.readUsage(entry.client, {
         account: refreshIdentity ? null : entry.identity,
         observeOwner: owner => {
+          entry.connected = Boolean(owner?.email && owner.type === 'chatgpt');
           if (entry.snapshot && (!owner?.email || owner.email !== entry.identity?.email || owner.type !== entry.identity?.type)) {
             entry.snapshot = null;
             entry.status = 'starting';

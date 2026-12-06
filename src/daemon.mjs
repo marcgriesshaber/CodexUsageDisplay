@@ -194,6 +194,9 @@ function serviceState() {
 }
 
 function devicePayload(byteLimit) {
+  const displayAccounts = state.accounts.filter(a => a.connected);
+  const liveClaude = currentClaude(claude);
+  const displayClaude = ['ok','stale','waiting'].includes(liveClaude.status) ? liveClaude : { status:'not-installed' };
   const compatibleAccount = state.accounts.find(
     (account) => account.usage === state.snapshot,
   );
@@ -202,8 +205,8 @@ function devicePayload(byteLimit) {
     status: compatibleAccount?.status ?? state.status,
   }, Date.now(), {
     planLabel: planLabelOverride,
-    accounts: state.accounts,
-    claude: currentClaude(claude),
+    accounts: displayAccounts,
+    claude: displayClaude,
     byteLimit,
   });
 }
