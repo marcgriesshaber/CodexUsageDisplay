@@ -35,13 +35,13 @@ cache to the device over Wi-Fi or BLE.
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
 ```
 
 Linux/macOS (Terminal mit `curl` und Bash):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash
+curl -fsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash
 ```
 
 Wähle mit **↑/↓**, bestätige mit **Enter**, brich mit **Esc** ab:
@@ -66,7 +66,7 @@ Für Optionen verwende unter Windows folgende Form (hier: prüfen, ganz ohne Ger
 Unter macOS/Linux hängst du Optionen hinter `bash -s --` an:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash -s -- --service-only --dry-run
+curl -fsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash -s -- --service-only --dry-run
 ```
 
 | Option | Wann verwenden? |

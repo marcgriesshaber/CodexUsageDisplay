@@ -253,15 +253,16 @@ api_json = lambda _: (releases, False)
 github_json = lambda _: ([], False)
 args = SimpleNamespace(version=None, preview=False, skip_flash=True)
 tag, *_ = select_release(args, True)
-assert tag == 'v1.0.0', tag
-print('Stable release selected automatically', flush=True)
+assert tag == 'v1.1.0-beta.2', tag
+print('Preview selected explicitly', flush=True)
 assert input() == 'answer'
 raise SystemExit(23)
 '''
                     bootstrap = bootstrap.encode('utf-8')
                     server.responses = {MAIN: bootstrap, '/install.ps1': source.replace(RAW, local)
                                         .replace('RELEASE_BOOTSTRAP_HASH', hashlib.sha256(bootstrap).hexdigest()).encode('ascii')}
-                    self.assert_windows_prompt(pipeline, env, exchange=(('Stable release selected automatically', 'answer'),))
+                    self.assert_windows_prompt(pipeline, env, exchange=(('> 1/3 Stable', ('Down', 'Enter')),
+                        ('> 1/3 v1.1.0-beta.2', ('Enter',)), ('Preview selected explicitly', 'answer')))
                     server.responses = {MAIN: BOOTSTRAP}
                 else:
                     self.assert_prompt(pipeline, env, release=b'interactive')
@@ -342,9 +343,9 @@ sys.exit(main())
             server.responses = {MAIN:payload, **{f'/{tag}/{n}':v for n,v in data.items()}}
             env = dict(os.environ, NO_PROXY='127.0.0.1', TMPDIR=folder, TEMP=folder, TMP=folder)
             env.pop('PSModulePath', None)
-            cases = [('install.sh',['bash','-c',f'curl -fsSL {local}/install.sh | bash'])] if os.name!='nt' else []
+            cases = [('install.sh',['bash','-c',f'curl -fsSL --max-time 30 {local}/install.sh | bash'])] if os.name!='nt' else []
             shells = ['powershell','pwsh'] if os.name=='nt' else ['pwsh']
-            cases += [('install.ps1',[shell,'-NoProfile','-Command',f'irm {local}/install.ps1 | iex; exit $LASTEXITCODE']) for shell in shells if shutil.which(shell)]
+            cases += [('install.ps1',[shell,'-NoProfile','-Command',f'irm {local}/install.ps1 -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex; exit $LASTEXITCODE']) for shell in shells if shutil.which(shell)]
             terminal = self.assert_windows_prompt if os.name == 'nt' else self.assert_prompt
             esc = ('Esc',) if os.name == 'nt' else b'\x1b'
             enter = ('Enter',) if os.name == 'nt' else b'\r'
@@ -404,10 +405,13 @@ def provision(cmd, **kwargs):
 
 port_scans = 0
 replug = os.environ.get('FIXTURE_REPLUG') == '1'
+missing = os.environ.get('FIXTURE_MISSING') == '1'
 
 def ports(cmd, **kwargs):
     global port_scans
     port_scans += 1
+    if missing:
+        return b'[]'
     if replug:
         return b'[]' if port_scans < 3 else b'[["COM9", "Replug fixture", "USB", 1, 1]]'
     return json.dumps([['COM5', 'USB JTAG', 'USB', 1, 1],
@@ -446,6 +450,8 @@ windows_usb_devices = set
             cases = [
                 ('default board cancellation', ((board[0], default),), 1),
                 ('decline', (board, (install[0], default), ('USB tool installation declined', None)), 1),
+                ('no ports', (board, install, ('Keine auswählbaren USB-Anschlüsse', None),
+                    ('  Anschlüsse erneut suchen', choose('Esc')), ('port selection cancelled', None)), 1),
                 ('cancel port', (board, install, (port, choose('Esc')), ('port selection cancelled', None)), 1),
                 ('retry and select port', (board, install, ('Fixture provision:', None), (port, confirm),
                     ('USB UART nach Aktualisierung', choose(*(('Down',) * 4), 'Enter')),
@@ -465,7 +471,8 @@ windows_usb_devices = set
                     provisioned, write = (root / 'scripts' / record for record in ('provisioned', 'write-boundary'))
                     provisioned.unlink(missing_ok=True)
                     write.unlink(missing_ok=True)
-                    terminal(command, dict(env, FIXTURE_REPLUG=str(int(name == 'replug from zero ports'))),
+                    terminal(command, dict(env, FIXTURE_REPLUG=str(int(name == 'replug from zero ports')),
+                                           FIXTURE_MISSING=str(int(name == 'no ports'))),
                              exchange=exchange, code=code)
                     self.assertEqual(provisioned.exists(), name not in ('default board cancellation', 'decline', 'EOF'))
                     self.assertEqual(write.exists(), name == 'retry and select port')

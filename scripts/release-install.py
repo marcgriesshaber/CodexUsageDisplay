@@ -609,6 +609,7 @@ def run(args):
     print(f'Selected release: {tag}' + (' (authenticated draft)' if args.draft else ''), flush=True)
     with tempfile.TemporaryDirectory(prefix='codex-meter-download-') as temp:
         temp = Path(temp)
+        approved = False
         print('Paket: Lade und prüfe Companion-Signatur und Prüfsumme ...', flush=True)
         runtime_zip = verify_runtime(node, tag, runtime, temp, token)
         wizard_args = [f'--{flag}' for flag in ('dry-run', 'skip-flash', 'flash-only', 'skip-pairing', 'phone-setup')
@@ -638,17 +639,23 @@ def run(args):
                 if not approved:
                     print('Installation abgebrochen. Nichts geändert.')
                     return 1
-                wizard_args.append('--lan-approved')
         if managed and not args.update_companion and not intent:
-            check_new_host(owner_directory(create=False))
+            owner = owner_directory(create=False)
+            if check_new_host(owner) and args.skip_flash:
+                installed = read_state(owner)
+                if not installed or installed['tag'] != tag or installed['digest'] != runtime[0][1]:
+                    raise ValueError('Der vorhandene Dienst bleibt unverändert. Zum Koppeln seinen Tag mit '
+                                     '--skip-flash --version TAG verwenden.')
+                wizard_args.append(f'--keep-service={tag}')
+                managed = False
         home = owner_directory() if managed else temp
         with owner_lock(home) if managed else nullcontext():
             if intent and managed and check_new_host(home):
                 raise ValueError('Der Dienst wurde inzwischen gestartet. Installer erneut ausführen; er bleibt unverändert.')
-            return install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, managed)
+            return install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, managed, approved)
 
 
-def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, managed):
+def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, managed, approved=False):
     state = read_state(home) if managed else None
     if state and not args.update_companion:
         if state['tag'] != tag or 'trial' in state:
@@ -680,7 +687,7 @@ def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, ma
         (root / '.pending-install.json').write_text(json.dumps(dict(tag=tag, slot=root.name, anchor=root.name, digest=runtime[0][1])), encoding='ascii')
     if not args.dry_run:
         print(f'Verified companion runtime: {root}', flush=True)
-    blocked = {'NODE_OPTIONS', 'NODE_PATH', 'METER_SETUP_ANCHOR'}
+    blocked = {'NODE_OPTIONS', 'NODE_PATH', 'METER_SETUP_ANCHOR', 'METER_SETUP_LAN_APPROVED'}
     if args.draft:
         blocked |= {'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'}
     if os.name == 'nt':
@@ -688,6 +695,8 @@ def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, ma
     env = {key: value for key, value in os.environ.items() if key.upper() not in blocked}
     if resume and state:
         env['METER_SETUP_ANCHOR'] = str(home / state['anchor'])
+    if approved:
+        env['METER_SETUP_LAN_APPROVED'] = '1'
     if os.name == 'nt':
         env['PYTHON_MANAGER_AUTOMATIC_INSTALL'] = 'false'
     try:

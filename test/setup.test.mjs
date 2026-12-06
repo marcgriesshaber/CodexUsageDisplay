@@ -236,6 +236,9 @@ test('service only never invokes USB, pairing or login; an existing display host
   assert.ok(device.calls.some(call => call.includes('--flash')));
   assert.ok(!device.calls.some(call => call.includes('host-service.mjs')));
   assert.deepEqual(device.calls.at(-1), ['pair-display.mjs', 'pair', '--transport', 'wifi', '--single-display']);
+  device.calls.length = 0;
+  assert.equal(await setup(['--skip-flash', '--keep-service=2.0.0'], device.options), 0);
+  assert.deepEqual(device.calls, [['pair-display.mjs']]);
 });
 
 test("fresh quota requires actual LAN owner-auth mode, ChatGPT identity, and a valid primary window", () => {

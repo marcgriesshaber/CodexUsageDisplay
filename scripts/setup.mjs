@@ -31,7 +31,6 @@ const options = {
   "service-only": { type: "boolean" },
   "new-display": { type: "boolean" },
   "keep-service": { type: "string" },
-  "lan-approved": { type: "boolean" },
   bundle: { type: "string" },
   sha256: { type: "string" },
   port: { type: "string" },
@@ -169,7 +168,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
   catch { throw new Error("Invalid arguments. See --help. Never pass credentials on the command line."); }
   const dry = opts["dry-run"], only = opts["flash-only"];
   const serviceOnly = opts["service-only"], newDisplay = opts["new-display"], guided = serviceOnly || newDisplay;
-  const keepService = opts["keep-service"], lanApproved = opts["lan-approved"];
+  const keepService = opts["keep-service"], lanApproved = guided && process.env.METER_SETUP_LAN_APPROVED === '1';
   let skip = opts["skip-flash"] || serviceOnly;
   if (opts.help) {
     log("Usage: node scripts/setup.mjs [--dry-run] [--service-only | --skip-flash | --flash-only] [--skip-pairing] [--bundle ZIP --sha256 TRUSTED_HASH] [--port USB_PORT]");
@@ -180,7 +179,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
   }
   const phone = opts["phone-setup"];
   if ((serviceOnly && (phone || newDisplay)) || (newDisplay && (skip || only || !opts.bundle))
-      || (keepService && (!newDisplay || lanApproved)) || (lanApproved && (!guided || dry))) {
+      || (keepService && (!(newDisplay || skip) || lanApproved)) || (lanApproved && dry)) {
     throw new Error("Unvereinbare Installationsoptionen. Der Einzeiler und --help zeigen die unterstützten Wege.");
   }
   let phonePort = phone ? opts.port : undefined;
@@ -255,7 +254,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
       }
     }
     if (only) {
-      if (!dry) log("On the companion host, run node scripts/setup.mjs --skip-flash. The flashing computer can be turned off.");
+      if (!dry) log("On the companion host, run the README installer with --skip-flash (or node scripts/setup.mjs --skip-flash from an unpacked setup ZIP). The flashing computer can be turned off after pairing.");
       return 0;
     }
   } else log("USB skipped; kein Display wird benötigt oder beschrieben.");

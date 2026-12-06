@@ -363,6 +363,7 @@ class ReleaseInstallTest(unittest.TestCase):
                 expected += ['--bundle', str(bundle), '--sha256', hashlib.sha256(firmware).hexdigest()]
             self.assertEqual(command[2:], expected)
             self.assertNotIn('NODE_OPTIONS', env)
+            self.assertNotIn('METER_SETUP_LAN_APPROVED', env)
             self.assertFalse(check)
             return SimpleNamespace(returncode=2)
 
@@ -378,7 +379,7 @@ class ReleaseInstallTest(unittest.TestCase):
               patch.object(sys.stdin, 'isatty', return_value=True), contextlib.redirect_stdout(io.StringIO()) as output,
               patch.object(sys.stderr, 'isatty', return_value=True),
               patch.object(output, 'isatty', return_value=pinned or persistent), patch('builtins.input', side_effect=['preview', '']) as prompt,
-              patch.dict(os.environ, {'NODE_OPTIONS': 'untrusted'})):
+              patch.dict(os.environ, {'NODE_OPTIONS': 'untrusted', 'METER_SETUP_LAN_APPROVED': '1'})):
             self.assertEqual(installer.main(args), 2)
             api.assert_called_once_with(f'/tags/{TAG}' if pinned else '?per_page=100&page=1')
             prompt.assert_not_called()
