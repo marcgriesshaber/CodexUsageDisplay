@@ -69,7 +69,9 @@ class ReleaseInstallTest(unittest.TestCase):
             (repo / packager).write_text('raise RuntimeError("wrong packager source")')
             step, = [line for line in (ROOT / 'scripts/package-stable-release.sh').read_text().splitlines()
                      if 'scripts/package-setup.py' in line]
-            subprocess.run(['bash', '-ec', step], cwd=repo, check=True, env={**os.environ,
+            # Windows' system bash.exe starts WSL; the release tool uses Git Bash.
+            bash = Path(shutil.which('git')).resolve().parents[1] / 'bin/bash.exe' if os.name == 'nt' else 'bash'
+            subprocess.run([bash, '-ec', step], cwd=repo, check=True, env={**os.environ,
                 'work': 'work', 'sha': sha, 'python': sys.executable.replace('\\', '/')})
             with zipfile.ZipFile(work / 'setup/CodexMeter-Setup.zip') as archive:
                 self.assertEqual(expected, archive.read('LICENSE'))
