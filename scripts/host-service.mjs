@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
@@ -15,7 +16,7 @@ const label = "io.codex-meter.host";
 const marker = "Managed by CodexMeter host-service.mjs";
 const port = 8787;
 const healthURL = `http://127.0.0.1:${port}/healthz`;
-const usage = "Usage: node scripts/host-service.mjs install|status|uninstall [--dry-run]";
+const usage = "Usage: node scripts/host-service.mjs install|status|restart|uninstall [--dry-run]";
 
 function checked(value) {
   if (/[\x00-\x1f\x7f\ufffe\uffff]/u.test(value)) throw new Error("Service paths may not contain control characters.");
@@ -25,11 +26,23 @@ function checked(value) {
 const unitWord = (value) => JSON.stringify(checked(value).replaceAll("%", "%%"));
 const xmlString = (value) => `<string>${checked(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</string>`;
 
-export function serviceDefinition({ linux, home, node, codex, environment, project = root }) {
-  const args = [node, path.join(project, "src", "daemon.mjs"), "--transport=wifi",
+export function resolveClaude({ platform = process.platform, env = process.env, home = os.userInfo().homedir } = {}) {
+  const name = platform === 'win32' ? 'claude.exe' : 'claude';
+  const dirs = [...(env.PATH || '').split(path.delimiter), path.join(home, '.local', 'bin')];
+  const paths = env.CLAUDE_EXECUTABLE ? [env.CLAUDE_EXECUTABLE] : dirs.filter(d => path.isAbsolute(d)).map(d => path.join(d, name));
+  for (const candidate of paths) {
+    if (!path.isAbsolute(candidate) || /[\x00-\x1f"]/.test(candidate)) continue;
+    try { accessSync(candidate, constants.X_OK); if (statSync(candidate).isFile()) return candidate; } catch { /* try next */ }
+  }
+  if (env.CLAUDE_EXECUTABLE) throw new Error('CLAUDE_EXECUTABLE must identify an executable absolute path.');
+  return null;
+}
+
+export function serviceDefinition({ linux, home, node, codex, claude, environment, project = root }) {
+  const args = [node, path.join(project, "scripts", "companion-entry.mjs"), "--transport=wifi",
     "--interval-ms=300000", "--bind=0.0.0.0", `--port=${port}`, "--owner-auth-only"];
-  const env = { ...environment, CODEX_EXECUTABLE: codex,
-    PATH: [...new Set([path.dirname(node), path.dirname(codex), "/usr/bin", "/bin"])].join(":"),
+  const env = { ...environment, ...(codex && { CODEX_EXECUTABLE: codex }), ...(claude && { CLAUDE_EXECUTABLE: claude }),
+    PATH: [...new Set([node, codex, claude].filter(Boolean).map(p => path.dirname(p)).concat('/usr/bin', '/bin'))].join(":"),
   };
   const entries = Object.entries(env);
   if (linux) {
@@ -127,7 +140,7 @@ export async function hostService(argv, {
   fetchHealth = fetch,
 } = {}) {
   const [action, flag, ...extra] = argv;
-  if (!["install", "status", "uninstall"].includes(action) || (flag && flag !== "--dry-run") || extra.length) {
+  if (!["install", "status", "uninstall", "restart"].includes(action) || (flag && flag !== "--dry-run") || extra.length) {
     throw new Error(usage);
   }
   const linux = platform === "linux";
@@ -140,9 +153,13 @@ export async function hostService(argv, {
     ? "systemd user service: starts with the user manager (normally at login; boot only if lingering is already enabled)."
     : "macOS LaunchAgent: starts at the owner's graphical login, not at system boot.";
   const definition = async () => {
-    const codex = await resolveCodexCommand({ platform, env });
+    const claude = resolveClaude({ platform, env, home });
+    const codex = await resolveCodexCommand({ platform, env }).catch(error => {
+      if (!claude || env.CODEX_EXECUTABLE) throw error;
+      return null;
+    });
     const stateDirectory = path.resolve(defaultStateDirectory(env));
-    return serviceDefinition({ linux, home, node, codex, environment: {
+    return serviceDefinition({ linux, home, node, codex, claude, environment: {
       HOME: home,
       CODEX_HOME: defaultCodexHome(env),
       METER_STATE_DIR: stateDirectory,
@@ -192,6 +209,18 @@ export async function hostService(argv, {
     return;
   }
   const before = await inspect();
+  if (action === 'install' && current && !current.includes('companion-entry.mjs')) {
+    throw new Error('Legacy service definition left unchanged. Back it up and follow the README legacy migration before installing.');
+  }
+  if (action === 'restart') {
+    const entry = path.join(root, 'scripts', 'companion-entry.mjs');
+    if (!current?.includes(linux ? unitWord(entry) : xmlString(entry)) || !before.loaded || !before.enabled) {
+      throw new Error('Cannot restart: the managed service is not installed from this signed anchor.');
+    }
+    if (linux) await must('restart', unit);
+    else await must('kickstart', '-k', target);
+    return;
+  }
   if (action === "status") {
     log(`CodexMeter: ${current ? "installed" : "not installed"}; ${before.running ? "running" : before.loaded ? "loaded, not running" : "not loaded"}${current ? (before.enabled ? "; enabled" : "; not enabled") : ""}.`);
     log(scope);

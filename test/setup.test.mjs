@@ -17,7 +17,7 @@ function harness({ answers = [], usage = fresh, platform = "linux", pairStatus =
   const calls = [], output = [], questions = [];
   const options = {
     platform, uid: 1000, tty: true, local: async () => usage(), pause: async () => {},
-    resolveCodex: async () => "/owner/codex", log: (line) => output.push(line),
+    resolveCodex: async () => "/owner/codex", resolveClaude: () => null, log: (line) => output.push(line),
     select: async (question, choices) => {
       questions.push([question, choices]);
       return answers.length ? answers.shift() : choices[0][0];
@@ -37,6 +37,25 @@ function harness({ answers = [], usage = fresh, platform = "linux", pairStatus =
   options.flash = options.execute;
   return { calls, output, questions, options };
 }
+
+test('Claude-only owner: all host adapters install without preparing or logging into Codex', async () => {
+  const usage = fresh();
+  const account = usage.accounts[0];
+  account.id = '@claude'; account.usage.account.type = 'claude.ai';
+  for (const platform of ['linux','darwin','win32']) {
+    const {calls, options} = harness({ platform, answers:[true], usage:()=>usage,
+      onExec: (name,args) => name === 'prepare-windows.ps1' && args[0] === '-ProbeOnly' ? {status:3} : undefined });
+    options.resolveCodex = async () => { throw Error('no Codex'); };
+    options.resolveClaude = () => '/fixture/claude';
+    assert.equal(await setup(['--skip-flash'],options),0);
+    assert.equal(calls.filter(c=>!c.includes('-ProbeOnly'))[0][0],platform === 'win32' ? 'install-autostart.ps1' : 'host-service.mjs');
+    assert.ok(!calls.flat().includes('login'));
+  }
+  assert.equal(hasFreshOwnerUsage(usage),true); // exactly 0% remaining
+  account.status = 'stale'; assert.equal(hasFreshOwnerUsage(usage),false);
+  account.status = 'ok'; account.usage.capturedAt = '2000-01-01T00:00:00Z'; assert.equal(hasFreshOwnerUsage(usage),false);
+  account.usage = null; assert.equal(hasFreshOwnerUsage(usage),false);
+});
 
 test("actual dry run does not touch a synthetic HOME or access USB", async (t) => {
   const home = await mkdtemp(path.join(os.tmpdir(), "meter-setup-test-"));

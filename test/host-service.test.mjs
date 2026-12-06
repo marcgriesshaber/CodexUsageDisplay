@@ -62,6 +62,7 @@ for (const platform of ["linux", "darwin"]) {
           case "enable": assert.deepEqual(args, ["--now", "codex-meter-host.service"]); enabled = running = true; return result();
           case "disable": assert.deepEqual(args, ["--now", "codex-meter-host.service"]); enabled = running = false; return result();
           case "restart": assert.deepEqual(args, ["codex-meter-host.service"]); running = true; return result();
+          case "kickstart": assert.deepEqual(args, ['-k', 'gui/501/io.codex-meter.host']); running = true; return result();
           case "bootstrap": assert.deepEqual(args, ["gui/501", file]); loaded = running = true; return result();
           case "bootout": assert.deepEqual(args, ["gui/501/io.codex-meter.host"]); loaded = running = false; return result();
           default: assert.fail(`Unexpected action ${action}`);
@@ -89,6 +90,14 @@ for (const platform of ["linux", "darwin"]) {
     await hostService(["install"], { ...opts, env: { ...opts.env, CODEX_EXECUTABLE: codex2 } });
     assert.match(await readFile(file, "utf8"), /codex second/);
     assert.equal(calls.includes(linux ? "restart" : "bootout"), true);
+    await hostService(['restart'], opts);
+    assert.equal(calls.at(-1), linux ? 'restart' : 'kickstart');
+    await rm(codex);
+    await writeFile(path.join(home,'claude'), 'fixture', {mode:0o700});
+    await hostService(['install'], opts);
+    const claudeOnly = await readFile(file, 'utf8');
+    assert.match(claudeOnly, /CLAUDE_EXECUTABLE/);
+    assert.doesNotMatch(claudeOnly, /CODEX_EXECUTABLE/);
     await hostService(["uninstall"], opts);
     await hostService(["uninstall"], opts);
     await assert.rejects(stat(file), { code: "ENOENT" });

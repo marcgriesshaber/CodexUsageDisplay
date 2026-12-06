@@ -2,6 +2,8 @@
 """Run the companion setup wizard from a verified GitHub release."""
 
 import argparse
+from contextlib import contextmanager, nullcontext
+import time
 import hashlib
 import http.client
 import json
@@ -126,7 +128,10 @@ def release_assets(release, args, *, menu=False, draft=False):
         raise ValueError(f'Release {tag} is a prerelease; explicitly rerun with --preview to allow it.')
     firmware = None if args.skip_flash else release_asset(
         release, *(f'CodexUsageDisplay-{tag}-USB-{layout}.zip' for layout in ('ota', 'baseline', 'preview')), draft=draft)
-    return tag, release_asset(release, RUNTIME, draft=draft), firmware
+    assets = tuple(release_asset(release, name, draft=draft) for name in (RUNTIME, MANIFEST, SIGNATURE))
+    if not semver(tag):
+        raise ValueError('Companion requires a semantic release version')
+    return tag, assets, firmware
 
 
 def gh_token():
@@ -344,14 +349,17 @@ def extract_runtime(archive, destination):
         raise ValueError(f'{RUNTIME} is missing scripts/setup.mjs')
 
 
-def owner_directory():
+def owner_directory(create=True):
     if os.name == 'nt':
         home = Path.home()
     else:
         from pwd import getpwuid
         home = Path(getpwuid(os.getuid()).pw_dir)
     folder = home / '.codex-meter-releases'
-    folder.mkdir(mode=0o700, exist_ok=True)
+    if create:
+        folder.mkdir(mode=0o700, exist_ok=True)
+    elif not folder.exists() and not folder.is_symlink():
+        return folder
     info = folder.lstat()
     if (not stat.S_ISDIR(info.st_mode)
             or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
@@ -360,24 +368,186 @@ def owner_directory():
     return folder
 
 
+MANIFEST = 'companion-manifest.json'
+SIGNATURE = 'companion-manifest.sig'
+PUBLIC_KEY = '''-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpR4+AaK5bgRGx3Z3ljxDmY8Qg1Kb
+KI0vYp6DDjizQNAzuM31/bfn76TGw34DERHlkmVPq9b6mIHtYZyGCV30GA==
+-----END PUBLIC KEY-----'''
+
+
+def verify_runtime(node, tag, assets, temp, token):
+    runtime, manifest, signature = assets
+    if manifest[2] > 4096 or signature[2] > 80:
+        raise ValueError('Companion signature metadata exceeds limits')
+    doc = download(tag, manifest, temp, token).read_bytes()
+    sig = download(tag, signature, temp, token).read_bytes()
+    verify = "const c=require('node:crypto'),fs=require('node:fs');const [key,sig]=process.argv.slice(1);process.exit(c.verify('sha256',fs.readFileSync(0),key,Buffer.from(sig,'hex'))?0:1)"
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ('NODE_OPTIONS', 'NODE_PATH', 'NODE_V8_COVERAGE')}
+    if subprocess.run([node, '-e', verify, '--', PUBLIC_KEY, sig.hex()], cwd=temp, env=env, input=doc, timeout=10).returncode:
+        raise ValueError('Invalid companion release signature')
+    # Compare canonical bytes, not a parsed object with possibly ambiguous duplicate keys/types.
+    expected = manifest_bytes(tag, runtime[1], runtime[2])
+    if doc != expected:
+        raise ValueError('Signed manifest does not match the repository, tag, asset, size and digest')
+    return download(tag, runtime, temp, token)
+
+
+def manifest_bytes(tag, digest, size):
+    return (json.dumps(dict(schema=1, repo=REPO, tag=tag, asset=RUNTIME, size=size, sha256=digest),
+                       sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
+
+
+@contextmanager
+def owner_lock(home):
+    with (home / 'installer.lock').open('a+b') as handle:
+        try:
+            if WINDOWS:
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]  # Windows stdlib
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise ValueError('Another companion install or update is active') from None
+        yield
+
+
+def save_state(home, state):
+    target = home / 'current.json'
+    with tempfile.NamedTemporaryFile(mode='w', dir=home, delete=False, encoding='ascii') as handle:
+        json.dump(state, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(handle.name, target)
+
+
+def read_state(home):
+    target = home / 'current.json'
+    if not target.exists():
+        return None
+    state = json.loads(target.read_bytes())
+    for key in ('anchor', 'slot'):
+        if not re.fullmatch(r'slot-[a-zA-Z0-9_~-]+', state[key]) or not (home / state[key]).is_dir():
+            raise ValueError('Invalid installed companion slot')
+    if not semver(state['tag']):
+        raise ValueError('Invalid installed companion version')
+    return state
+
+
+def check_health(tag, seconds=15, port=8787):
+    deadline = time.monotonic() + seconds
+    reason = 'not listening'
+    while True:
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=1)
+        try:
+            connection.request('GET', '/healthz')
+            response = connection.getresponse()
+            if response.status in (200, 503):
+                health = json.loads(response.read(4097))
+                actual = health.get('release')
+                reason = 'legacy daemon without release identity' if not actual else 'wrong release or transport'
+                if actual == tag and health.get('v') == 1 and health.get('transport') == dict(mode='wifi', wifi='listening', ble='disabled'):
+                    return
+        except (OSError, ValueError, AttributeError, http.client.HTTPException):
+            pass
+        finally:
+            connection.close()
+        if time.monotonic() >= deadline:
+            raise ValueError(f'Companion {tag} health check failed: {reason}')
+        time.sleep(.25)
+
+
+def check_new_host(home, port=8787):
+    state = read_state(home)
+    # A running legacy host may already be paired. Never let the wizard adopt or replace it.
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=1)
+    try:
+        connection.connect()
+    except ConnectionRefusedError:
+        return
+    finally:
+        connection.close()
+    if state:
+        check_health(state['tag'], seconds=0, port=port)
+        return
+    raise ValueError('Port 8787 is already in use and no signed installation is registered. '
+                     'The existing service and pairing are untouched. For a legacy installation, save its native '
+                     'service definition first; follow the README legacy migration before retrying --skip-flash.')
+
+
+def restart(node, anchor):
+    if WINDOWS:
+        shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+        cmd = [shell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', anchor / 'scripts/install-autostart.ps1', '-OwnerAuthOnly', '-Restart']
+    else:
+        cmd = [node, anchor / 'scripts/host-service.mjs', 'restart']
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ('NODE_OPTIONS', 'NODE_PATH')}
+    if subprocess.run(cmd, env=env, timeout=45).returncode:
+        raise ValueError('Owner service restart failed')
+
+
+def update(home, state, candidate, node, tag, digest):
+    if not state:
+        raise ValueError('No signed managed installation. Install once with --skip-flash first.')
+    anchor = home / state['anchor']
+    if 'trial' in state:
+        # An interrupted transaction can never commit itself.
+        state.pop('trial')
+        save_state(home, state)
+        restart(node, anchor)
+    check_health(state['tag'])
+    if tag == state['tag'] and digest == state['digest']:
+        shutil.rmtree(candidate)
+        print(f'Companion is already current: {tag}')
+        return 0
+    if semver(tag) <= semver(state['tag']):
+        raise ValueError('Update requires a strictly newer release')
+    try:
+        save_state(home, dict(state, trial=dict(slot=candidate.name, tag=tag, until=time.time()+90)))
+        restart(node, anchor)
+        check_health(tag)
+        save_state(home, dict(state, slot=candidate.name, tag=tag, digest=digest))
+    except BaseException:
+        save_state(home, state)
+        restart(node, anchor)
+        check_health(state['tag'])
+        print(f"Rollback verified: {state['tag']}", file=sys.stderr)
+        raise
+    print(f'Companion updated and verified: {tag}')
+    if state['slot'] != state['anchor']:
+        shutil.rmtree(home / state['slot'], ignore_errors=True)
+    return 0
+
+
 def run(args):
     interactive = sys.stdin.isatty() and sys.stdout.isatty()
     token = gh_token() if args.draft else None
-    tag, runtime, firmware = select_draft(args, token) if args.draft else select_release(args, interactive)
+    if sys.platform not in ('win32', 'linux', 'darwin'):
+        raise ValueError('Supported platforms: Windows, macOS and Linux')
+    if args.update_companion and not args.version:
+        metadata, _ = api_json('/latest')
+        tag, runtime, firmware = release_assets(metadata, args)
+    else:
+        tag, runtime, firmware = select_draft(args, token) if args.draft else select_release(args, interactive)
+    version = semver(tag)
+    if args.update_companion and (not version or not version[3]):
+        raise ValueError('Companion updates require a stable semantic version')
     executable = 'node.exe' if os.name == 'nt' else 'node'
     node = next((found for entry in os.get_exec_path() if Path(entry).is_absolute()
                  if (found := shutil.which(str(Path(entry) / executable)))), None)
     if not node:
         raise ValueError('Install Node.js 20+ and put it on PATH')
     if not args.dry_run:
-        if not interactive:
+        if not interactive and not args.update_companion:
             raise ValueError('Run setup in an interactive terminal or use --dry-run')
         if not args.flash_only and os.name != 'nt' and os.getuid() == 0:
             raise ValueError('Run setup as the signed-in Codex owner, not root or sudo')
     print(f'Selected release: {tag}' + (' (authenticated draft)' if args.draft else ''), flush=True)
     with tempfile.TemporaryDirectory(prefix='codex-meter-download-') as temp:
         temp = Path(temp)
-        runtime_zip = download(tag, runtime, temp, token)
+        runtime_zip = verify_runtime(node, tag, runtime, temp, token)
         wizard_args = [f'--{flag}' for flag in ('dry-run', 'skip-flash', 'flash-only', 'skip-pairing', 'phone-setup')
                        if getattr(args, flag.replace('-', '_'))]
         if args.port is not None:
@@ -385,24 +555,58 @@ def run(args):
         if firmware is not None:
             bundle = download(tag, firmware, temp, token)
             wizard_args.extend(['--bundle', str(bundle), '--sha256', firmware[1]])
-        root = Path(tempfile.mkdtemp(prefix=f'{tag}-', dir=temp if args.dry_run else owner_directory()))
+        managed = not args.dry_run and not args.flash_only
+        if managed and not args.update_companion:
+            check_new_host(owner_directory(create=False))
+        home = owner_directory() if managed else temp
+        with owner_lock(home) if managed else nullcontext():
+            return install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, managed)
+
+
+def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, managed):
+    state = read_state(home) if managed else None
+    if state and not args.update_companion:
+        if state['tag'] != tag or 'trial' in state:
+            raise ValueError('Existing signed installation: use --update-companion to change versions')
+        if state['digest'] != runtime[0][1]:
+            raise ValueError('Existing release tag has a different runtime digest')
+    resume = state and not args.update_companion
+    root = Path(tempfile.mkdtemp(prefix='slot-', dir=runtime_zip.parent if resume else home))
+    try:
+        extract_runtime(runtime_zip, root)
+    except BaseException:
+        shutil.rmtree(root)
+        raise
+    if args.update_companion:
+        if args.dry_run:
+            print(f'Signed companion {tag} verified; no service or state changes.')
+            return 0
         try:
-            extract_runtime(runtime_zip, root)
+            return update(home, state, root, node, tag, runtime[0][1])
         except BaseException:
-            shutil.rmtree(root)
+            if (read_state(home) or {}).get('slot') != root.name:
+                shutil.rmtree(root)
             raise
-        if not args.dry_run:
-            print(f'Verified companion runtime: {root}', flush=True)
-        blocked = {'NODE_OPTIONS', 'NODE_PATH'}
-        if args.draft:
-            blocked |= {'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'}
-        if os.name == 'nt':
-            blocked |= {'PYLAUNCHER_ALLOW_INSTALL', 'PYLAUNCHER_ALWAYS_INSTALL', 'PYTHON_MANAGER_AUTOMATIC_INSTALL'}
-        env = {key: value for key, value in os.environ.items() if key.upper() not in blocked}
-        if os.name == 'nt':
-            env['PYTHON_MANAGER_AUTOMATIC_INSTALL'] = 'false'
-        return subprocess.run([node, str(root / 'scripts' / 'setup.mjs'), *wizard_args],
-                              cwd=root, env=env, check=False).returncode
+    if managed and not state:
+        (root / '.managed').touch(exist_ok=False)
+        (home / 'statusline.cjs').write_text(f"import('./{root.name}/scripts/companion-entry.mjs');\n", encoding='ascii')
+        save_state(home, dict(tag=tag, slot=root.name, anchor=root.name, digest=runtime[0][1]))
+    if not args.dry_run:
+        print(f'Verified companion runtime: {root}', flush=True)
+    blocked = {'NODE_OPTIONS', 'NODE_PATH', 'METER_SETUP_ANCHOR'}
+    if args.draft:
+        blocked |= {'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'}
+    if os.name == 'nt':
+        blocked |= {'PYLAUNCHER_ALLOW_INSTALL', 'PYLAUNCHER_ALWAYS_INSTALL', 'PYTHON_MANAGER_AUTOMATIC_INSTALL'}
+    env = {key: value for key, value in os.environ.items() if key.upper() not in blocked}
+    if resume and state:
+        env['METER_SETUP_ANCHOR'] = str(home / state['anchor'])
+    if os.name == 'nt':
+        env['PYTHON_MANAGER_AUTOMATIC_INSTALL'] = 'false'
+    result = subprocess.run([node, str(root / 'scripts' / 'setup.mjs'), *wizard_args], cwd=root, env=env, check=False)
+    if managed and result.returncode in (0, 2):
+        check_health(tag)
+    return result.returncode
 
 
 def main(argv=None):
@@ -411,6 +615,7 @@ def main(argv=None):
     parser.add_argument('--version', metavar='TAG', help='use this exact GitHub release tag without prompting')
     parser.add_argument('--draft', action='store_true', help='use an unpublished release with --version and GitHub CLI credentials')
     parser.add_argument('--dry-run', action='store_true', help='verify the selected release and run setup without installing')
+    parser.add_argument('--update-companion', action='store_true', help='verify and activate a newer signed companion; no USB or pairing')
     flash = parser.add_mutually_exclusive_group()
     flash.add_argument('--skip-flash', action='store_true')
     flash.add_argument('--flash-only', action='store_true')
@@ -418,6 +623,10 @@ def main(argv=None):
     parser.add_argument('--phone-setup', action='store_true', help='pair over USB and enter Wi-Fi details on a phone (Windows)')
     parser.add_argument('--port', metavar='USB_PORT')
     args = parser.parse_args(argv)
+    if args.update_companion:
+        if args.preview or args.draft or args.flash_only or args.phone_setup or args.port or args.skip_pairing:
+            parser.error('--update-companion accepts only stable releases and no setup options')
+        args.skip_flash = True
     if args.draft and args.version is None:
         parser.error('--draft requires an exact --version TAG')
     if args.version is not None and not RELEASE_TAG.fullmatch(args.version):

@@ -33,6 +33,9 @@ def asset(name, data):
 
 
 def release(tag=TAG, assets=(), **options):
+    assets = list(assets)
+    if any(item['name'] == installer.RUNTIME for item in assets):
+        assets.extend(dict(asset(name, b'fixture'), id=index) for index, name in enumerate((installer.MANIFEST, installer.SIGNATURE), 201))
     return dict(dict(tag_name=tag, assets=assets, published_at='2026-11-28T12:00:00Z',
                      draft=False, prerelease=True), **options)
 
@@ -242,7 +245,7 @@ class ReleaseInstallTest(unittest.TestCase):
         with (tempfile.TemporaryDirectory() as folder,
               patch.object(installer, 'urlopen', return_value=io.BytesIO(b'evil')) as fetch,
               self.assertRaisesRegex(ValueError, 'SHA-256')):
-            installer.download(TAG, runtime, Path(folder), token)
+            installer.download(TAG, runtime[0], Path(folder), token)
         request = fetch.call_args.args[0]
         self.assertEqual(request.full_url, f'{installer.API}/assets/123')
         self.assertEqual(request.get_header('Authorization'), f'Bearer {token}')
@@ -366,6 +369,7 @@ class ReleaseInstallTest(unittest.TestCase):
               patch.object(installer, 'api_json', return_value=(metadata if pinned else [metadata], False)) as api,
               patch.object(installer, 'github_json', return_value=([], False)),
               patch.object(installer, 'urlopen', side_effect=open_asset),
+              patch.object(installer, 'verify_runtime', side_effect=lambda n,t,a,p,k: installer.download(t,a[0],p,k)),
               patch.object(installer.shutil, 'which', side_effect=lambda path: path),
               patch.object(installer.subprocess, 'run', side_effect=wizard),
               patch.object(installer, 'WINDOWS', False),
@@ -378,9 +382,9 @@ class ReleaseInstallTest(unittest.TestCase):
             self.assertEqual(downloads, [installer.RUNTIME] + ([] if '--skip-flash' in args else [FIRMWARE]))
             self.assertEqual(len(roots), 1)
             if persistent:
-                owner_directory.assert_called_once_with()
-                self.assertEqual(roots[0].parent, Path(owner))
-                self.assertTrue((roots[0] / 'scripts' / 'setup.mjs').is_file())
+                # Flash-only never persists a companion on the USB machine.
+                owner_directory.assert_not_called()
+                self.assertFalse(roots[0].exists())
             else:
                 owner_directory.assert_not_called()
                 self.assertFalse(roots[0].exists())
@@ -400,6 +404,7 @@ class ReleaseInstallTest(unittest.TestCase):
                              (runtime / f'{installer.RUNTIME}.sha256').read_text().split()[0])
             metadata = release(assets=[asset(name, data) for name, data in assets.items()])
             with (patch.object(installer, 'api_json', return_value=([metadata], False)),
+                  patch.object(installer, 'verify_runtime', side_effect=lambda n,t,a,p,k: installer.download(t,a[0],p,k)),
                   patch.object(installer, 'urlopen', side_effect=lambda url, **_: io.BytesIO(assets[url.rsplit('/', 1)[1]])),
                   patch.object(installer, 'owner_directory') as owner, patch.object(sys.stdin, 'isatty', return_value=False)):
                 self.assertEqual(installer.main(['--preview', '--dry-run', '--flash-only']), 0)

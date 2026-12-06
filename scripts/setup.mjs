@@ -8,10 +8,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import os from "node:os";
 import path from "node:path";
 import { resolveCodexCommand } from "../src/resolve-codex.mjs";
+import { resolveClaude as findClaude } from './host-service.mjs';
 import { ask, choose } from "./terminal-choice.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const script = (name) => path.join(root, "scripts", name);
+const anchor = process.env.METER_SETUP_ANCHOR || root;
+const serviceScript = (name) => path.join(anchor, 'scripts', name);
 const windows = process.platform === "win32";
 const powershell = windows && path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 const node = process.execPath;
@@ -110,7 +113,7 @@ function ownerEnvironment() {
   const env = { ...process.env, HOME: os.userInfo().homedir };
   if (windows) env.USERPROFILE = env.HOME;
   for (const key of Object.keys(env)) {
-    if ((/^(OPENAI_|CODEX_|METER_)/i.test(key) && key.toUpperCase() !== "CODEX_EXECUTABLE")
+    if ((/^(OPENAI_|CODEX_|METER_|ANTHROPIC_|CLAUDE_)/i.test(key) && !['CLAUDE_EXECUTABLE','CODEX_EXECUTABLE'].includes(key.toUpperCase()))
         || /^NODE_OPTIONS$/i.test(key)) delete env[key];
   }
   return env;
@@ -141,7 +144,8 @@ export function hasFreshOwnerUsage(result, now = Date.now()) {
   return accounts.some((account) => {
     const primary = account?.usage?.preferred?.primary;
     const age = now - Date.parse(account?.usage?.capturedAt);
-    return account?.status === "ok" && account?.usage?.account?.type === "chatgpt"
+    const type = account?.usage?.account?.type;
+    return account?.status === "ok" && (type === "chatgpt" || (type === 'claude.ai' && account.id === '@claude'))
       && (Number.isFinite(primary?.usedPercent) || Number.isFinite(primary?.remainingPercent))
       && age >= 0 && age <= 2 * service.pollIntervalMs;
   });
@@ -152,7 +156,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
   usbPair = (port, identity, env) => spawnSync(powershell, [
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script("pair-usb.ps1"), "-Port", port,
   ], { env, input: JSON.stringify(identity), stdio: ["pipe", "inherit", "inherit"], timeout: 130_000, windowsHide: true }),
-  resolveCodex = resolveCodexCommand, tty = process.stdin.isTTY && process.stderr.isTTY,
+  resolveCodex = resolveCodexCommand, resolveClaude = findClaude, tty = process.stdin.isTTY && process.stderr.isTTY,
   pause = delay, platform = process.platform, uid = process.getuid?.() } = {}) {
   let opts;
   try { ({ values: opts } = parseArgs({ args: argv, options })); }
@@ -183,10 +187,10 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     if (result.status !== 0) throw new Error(message);
   };
   const env = ownerEnvironment();
-  const ps = (name, args = [], quiet = false) => execute(powershell || "powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script(name), ...args], { env, quiet });
+  const ps = (name, args = [], quiet = false) => execute(powershell || "powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", serviceScript(name), ...args], { env, quiet });
   const service = (action, flags = [], quiet = false) => platform === "win32"
     ? ps("install-autostart.ps1", [...(action === "status" ? ["-Status"] : []), "-OwnerAuthOnly", "-NodePath", node, ...flags], quiet)
-    : execute(node, [script("host-service.mjs"), action, ...flags], { env, quiet });
+    : execute(node, [serviceScript("host-service.mjs"), action, ...flags], { env, quiet });
   if (dry) log("Dry run: no USB access, service changes, sign-in, or pairing.");
 
   if (!dry && !skip && !only && opts.port === undefined && !(platform === "win32" && opts.bundle)) {
@@ -259,16 +263,21 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     if (!await confirm("Begleitdienst installieren und lokalen Zugriff auf allen IPv4-Schnittstellen erlauben (TCP 8787)?", "Begleitdienst mit LAN-Zugriff installieren")) return 1;
 
     let codex;
-    try { codex = await resolveCodex({ env }); } catch (error) {
-      if (platform !== "win32" || env.CODEX_EXECUTABLE) throw error;
-      if (!await confirm("Lokal installierte, von OpenAI signierte Windows-Codex-Laufzeit vorbereiten?", "Laufzeit vorbereiten")) return 1;
-      requireOk(ps("prepare-windows.ps1"), "Could not prepare the signed Windows Codex runtime. See the diagnostic above.");
-      codex = await resolveCodex({ env });
+    const claude = resolveClaude({ env, platform });
+    if (claude) env.CLAUDE_EXECUTABLE = claude;
+    try { codex = await resolveCodex({ env, packageRoot: anchor }); } catch (error) {
+      if (env.CODEX_EXECUTABLE || (!claude && platform !== 'win32')) throw error;
+      if (platform === 'win32' && (!claude || ps('prepare-windows.ps1', ['-ProbeOnly'], true).status === 0)) {
+        if (await confirm("Lokal installierte, von OpenAI signierte Windows-Codex-Laufzeit vorbereiten?", "Laufzeit vorbereiten")) {
+          requireOk(ps("prepare-windows.ps1"), "Could not prepare the signed Windows Codex runtime. See the diagnostic above.");
+          codex = await resolveCodex({ env, packageRoot: anchor });
+        } else if (!claude) return 1;
+      }
     }
-    if (platform === "win32" && !env.CODEX_EXECUTABLE) {
+    if (codex && platform === "win32" && !env.CODEX_EXECUTABLE) {
       requireOk(ps("prepare-windows.ps1", ["-CheckOnly"]), "The cached Windows Codex runtime could not be verified.");
     }
-    if (!hasFreshOwnerUsage(await local("/api/usage"))) {
+    if (codex && !claude && !hasFreshOwnerUsage(await local("/api/usage"))) {
       const status = execute(codex, ["login", "status"], { capture: true, env });
       if (status.status !== 0 || !/\bLogged in using ChatGPT\b/i.test(`${status.stdout}\n${status.stderr}`)) {
         log("Sign in as the owner, not with an API key or an agent account. Setup never accepts tokens or copies auth files.");

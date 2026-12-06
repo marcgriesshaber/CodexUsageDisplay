@@ -1,0 +1,194 @@
+"""Signed public-release fixtures, real Node crypto/processes and ephemeral loopback only."""
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import time
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('installer', ROOT / 'scripts/release-install.py')
+assert spec is not None and spec.loader is not None
+i = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(i)
+NODE = shutil.which('node')
+assert NODE is not None
+DAEMON = '''import http from 'node:http';
+const server=http.createServer((req,res)=>{res.statusCode=503;res.end(JSON.stringify({v:1,status:'error',release:RELEASE,transport:{mode:'wifi',wifi:'listening',ble:'disabled'}}))});
+server.listen(0,'127.0.0.1',()=>console.log(server.address().port));'''
+
+
+def bundle(tag, reported='process.env.METER_COMPANION_RELEASE'):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf,'w') as archive:
+        archive.writestr('scripts/setup.mjs', 'process.exitCode=0;')
+        archive.write(ROOT / 'scripts/companion-entry.mjs', 'scripts/companion-entry.mjs')
+        archive.writestr('scripts/claude-statusline.mjs', "import fs from 'node:fs';process.stdout.write('" + tag + ":'+fs.readFileSync(0,'utf8'));")
+        archive.writestr('src/daemon.mjs', DAEMON.replace('RELEASE', reported))
+    return buf.getvalue()
+
+
+class CompanionTest(unittest.TestCase):
+    def setUp(self):
+        self.stack = contextlib.ExitStack()
+        self.addCleanup(self.stack.close)
+        self.home = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
+        self.port = None
+        self.proc = None
+        self.addCleanup(self.stop)
+        self.stack.enter_context(patch.object(i, 'owner_directory', return_value=self.home))
+        self.stack.enter_context(patch.object(sys.stdin, 'isatty', return_value=True))
+        self.stack.enter_context(patch.object(sys.stdout, 'isatty', return_value=True))
+        if os.name != 'nt':
+            self.stack.enter_context(patch.object(os, 'getuid', return_value=1000))
+        self.stack.enter_context(patch.object(i, 'restart', side_effect=self.restart))
+        health = i.check_health
+        self.new_host = i.check_new_host
+        self.stack.enter_context(patch.object(i, 'check_new_host', side_effect=lambda home: self.new_host(home, self.port) if self.port else None))
+        def verify(tag, **_):
+            if self.port is None:  # the fixture wizard installs no host service; start its daemon in this harness
+                self.restart(NODE,self.home/i.read_state(self.home)['anchor'])
+            health(tag,.05,self.port)
+        self.stack.enter_context(patch.object(i, 'check_health', side_effect=verify))
+
+    def stop(self):
+        if self.proc:
+            self.proc.terminate()
+            self.proc.wait(timeout=5)
+            assert self.proc.stdout is not None
+            self.proc.stdout.close()
+            self.proc = None
+
+    def restart(self, node, anchor):
+        self.stop()
+        self.proc = subprocess.Popen([NODE, anchor/'scripts/companion-entry.mjs'], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, text=True, cwd=self.home)
+        assert self.proc.stdout is not None
+        self.port = int(self.proc.stdout.readline())
+
+    def run_release(self, tag, data, *args, bad=None):
+        archive = self.home / 'build' / i.RUNTIME
+        archive.parent.mkdir(exist_ok=True)
+        archive.write_bytes(data)
+        doc = archive.parent/i.MANIFEST
+        doc.unlink(missing_ok=True)
+        subprocess.run([sys.executable, ROOT/'scripts/companion-manifest.py', '0.1.0' if bad=='tag' else tag, archive, doc], check=True)
+        manifest = doc.read_bytes()
+        sign = "const c=require('node:crypto'),k=c.generateKeyPairSync('ec',{namedCurve:'prime256v1'});console.log(JSON.stringify([k.publicKey.export({format:'pem',type:'spki'}),c.sign('sha256',require('node:fs').readFileSync(0),k.privateKey).toString('hex')]))"
+        key, signature = json.loads(subprocess.check_output([NODE,'-e',sign], input=manifest))
+        payloads = {i.RUNTIME:data, i.MANIFEST:manifest, i.SIGNATURE:bytes.fromhex(signature)}
+        if bad=='missing': del payloads[i.MANIFEST]
+        if bad=='signature': payloads[i.SIGNATURE] = bytes(70)
+        if bad=='substitute': payloads[i.RUNTIME] += b'changed signed content'
+        metadata = dict(tag_name=tag, prerelease=False, draft=False, published_at='fixture', assets=[dict(name=n,state='uploaded',size=len(v),digest='sha256:'+hashlib.sha256(v).hexdigest()) for n,v in payloads.items()])
+        if bad=='bytes': payloads[i.RUNTIME] += b'changed in transit'
+        def fetch(url, **kwargs):
+            prefix=f'{i.DOWNLOAD}/{tag}/'
+            self.assertTrue(url.startswith(prefix))
+            return io.BytesIO(payloads[url[len(prefix):]])
+        with (patch.object(i,'api_json',return_value=(metadata,False)) as api, patch.object(i,'urlopen',side_effect=fetch),
+              patch.object(i,'PUBLIC_KEY',key), contextlib.redirect_stderr(io.StringIO()) as err):
+            code = i.main(list(args))
+            api.assert_called_once_with('/latest' if '--update-companion' in args else f'/tags/{tag}')
+            return code,err.getvalue()
+
+    def test_supply_chain_failures_never_install(self):
+        data=bundle('1.1.1')
+        for bad, hint in [('missing','missing companion-manifest'),('tag','does not match'),('signature','Invalid companion release signature'),('substitute','does not match'),('bytes','exceeds GitHub asset size')]:
+            with self.subTest(bad=bad):
+                code,msg=self.run_release('1.1.1',data,'--update-companion','--dry-run',bad=bad)
+                self.assertEqual(code,1)
+                self.assertIn(hint,msg)
+                self.assertFalse((self.home/'current.json').exists())
+        self.assertEqual(self.run_release('2.0.0',bundle('2.0.0'),'--dry-run','--update-companion')[0],0)
+        self.assertFalse((self.home/'installer.lock').exists())
+
+    def test_switch_rollback_and_stable_hook(self):
+        flags=('--update-companion',)
+        tag='2.0.0'
+        self.assertEqual(self.run_release(tag,bundle(tag),'--version',tag,'--skip-flash'),(0,''))
+        anchor=self.home/i.read_state(self.home)['anchor']
+        self.restart(NODE,anchor)
+        hook=[NODE,str(self.home/'statusline.cjs')]
+        self.assertEqual(subprocess.check_output(hook,input=b'event'),b'2.0.0:event')
+        (self.home/'pairing-fixture').write_bytes(b'owner-state')
+        self.assertEqual(self.run_release('2.0.1',bundle('2.0.1'),*flags),(0,''))
+        self.assertEqual(subprocess.check_output(hook,input=b'event'),b'2.0.1:event')
+        for reported, hint in [('null','legacy daemon without release identity'),("'9.9.9'",'wrong release')]:
+            code,msg=self.run_release('2.1.0',bundle('2.1.0',reported),*flags)
+            self.assertEqual(code,1)
+            self.assertIn(hint,msg)
+            self.assertIn('Rollback verified: 2.0.1',msg)
+            self.assertEqual(subprocess.check_output(hook,input=b'event'),b'2.0.1:event')
+            self.assertEqual(i.read_state(self.home)['tag'],'2.0.1')
+        self.assertIn('strictly newer',self.run_release('2.0.0',bundle('2.0.0'),*flags)[1])
+        self.assertEqual((self.home/'pairing-fixture').read_bytes(),b'owner-state')
+
+    def test_host_lock_and_pinned_key(self):
+        with i.owner_lock(self.home), self.assertRaisesRegex(ValueError,'Another companion'):
+            with i.owner_lock(self.home): self.fail('unexpected concurrent ownership')
+        self.assertEqual(i.PUBLIC_KEY.strip(), (ROOT/'firmware/ota-release-public.pem').read_text().strip())
+
+    def test_running_legacy_is_not_adopted_or_restarted(self):
+        anchor = self.home/'legacy-1.1.1'
+        (anchor/'scripts').mkdir(parents=True)
+        shutil.copyfile(ROOT/'scripts/companion-entry.mjs',anchor/'scripts/companion-entry.mjs')
+        (anchor/'src').mkdir()
+        (anchor/'src/daemon.mjs').write_text(DAEMON.replace('RELEASE','null'))
+        (anchor/'paired-owner').write_text('fixture')
+        self.restart(NODE,anchor)
+        assert self.proc is not None
+        pid=self.proc.pid
+        for bad,hint in [(None,'existing service and pairing are untouched'),('signature','Invalid companion release signature')]:
+            code,msg=self.run_release('2.0.0',bundle('2.0.0'),'--skip-flash','--version','2.0.0',bad=bad)
+            self.assertEqual(code,1)
+            self.assertIn(hint,msg)
+            self.assertFalse((self.home/'current.json').exists())
+            self.assertFalse((self.home/'installer.lock').exists())
+            self.assertEqual(self.proc.pid,pid)
+            self.assertIsNone(self.proc.poll())
+            self.assertEqual((anchor/'paired-owner').read_text(),'fixture')
+            with self.assertRaisesRegex(ValueError,'legacy daemon'):
+                i.check_health('1.1.1')
+
+    @unittest.skipIf(os.name=='nt','Old Windows daemon claims an owner-wide named pipe; never probe a real owner session')
+    def test_exact_legacy_daemon_with_existing_pairing_identity(self):
+        revision='5c2fa40f3b933e29a8d1ad27a866cb5d5c97378f'  # 1.1.1
+        if subprocess.run(['git','-C',ROOT,'cat-file','-e',revision],stderr=subprocess.DEVNULL).returncode:
+            self.skipTest('Fetch tag 1.1.1 for the historical runtime check')
+        archive=subprocess.check_output(['git','-C',ROOT,'archive','--format=zip',revision,'src'])
+        with zipfile.ZipFile(io.BytesIO(archive)) as package:
+            package.extractall(self.home/'legacy')
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0)); self.port=sock.getsockname()[1]
+        identity=self.home/'state/host.json'; identity.parent.mkdir()
+        original=json.dumps(dict(v=1,hostId='paired-fixture',pairingToken='fixture_'*6)).encode()
+        identity.write_bytes(original)
+        assert NODE is not None
+        self.proc=subprocess.Popen([NODE,self.home/'legacy/src/daemon.mjs','--transport=wifi','--bind=127.0.0.1',f'--port={self.port}','--owner-auth-only'],
+            env=dict(HOME=str(self.home),PATH='/usr/bin:/bin',CODEX_EXECUTABLE='/bin/false',CODEX_HOME=str(self.home/'codex'),METER_STATE_DIR=str(identity.parent)),
+            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        deadline=time.monotonic()+5
+        while True:
+            try: self.new_host(self.home,self.port)
+            except ValueError: break
+            self.assertIsNone(self.proc.poll()); self.assertLess(time.monotonic(),deadline); time.sleep(.025)
+        for bad in [None,'signature']:
+            self.assertEqual(self.run_release('2.0.0',bundle('2.0.0'),'--skip-flash','--version','2.0.0',bad=bad)[0],1)
+            self.assertEqual(identity.read_bytes(),original)
+            self.assertFalse((self.home/'current.json').exists())
+            with self.assertRaisesRegex(ValueError,'legacy daemon'):
+                i.check_health('1.1.1')
+
+if __name__ == '__main__':
+    unittest.main()
