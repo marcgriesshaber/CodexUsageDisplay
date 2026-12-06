@@ -141,7 +141,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   const { method, id, params } = JSON.parse(line);
   if (id === undefined) return;
   if (method === 'account/read' && params?.refreshToken !== false) process.exit(44);
-  const result = method === 'account/read' ? { account: { type: 'chatgpt', planType: 'pro' } }
+  const result = method === 'account/read' ? { account: { type: 'chatgpt', planType: 'pro', email: 'fixture@example.invalid' } }
     : method === 'account/rateLimits/read' ? { rateLimits: { limitId: 'codex', planType: 'pro', primary: { usedPercent: 1, windowDurationMins: 300, resetsAt: 1800000000 } } }
     : {};
   console.log(JSON.stringify({ id, result }));

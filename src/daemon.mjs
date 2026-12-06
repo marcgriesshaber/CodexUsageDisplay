@@ -21,7 +21,7 @@ import {
   startMdnsAdvertiser,
 } from "./mdns-advertiser.mjs";
 import { MultiAccountMeter } from "./multi-account-meter.mjs";
-import { claudeAccount, claudeAuth, claudeState, currentClaude } from './claude-usage.mjs';
+import { claudeAccount, pollClaude, currentClaude } from './claude-usage.mjs';
 import { readUsage } from "./read-usage.mjs";
 import { normalizePlanLabelOverride } from "./plan-label.mjs";
 import {
@@ -141,6 +141,7 @@ const daemonLock = process.platform === "win32"
 const identity = await loadOrCreateHostIdentity({ stateDirectory });
 let codexCommand;
 let claude = { status: 'not-installed' };
+let lastClaudeOwner;
 const accountsDirectory = defaultAccountsDirectory({ stateDirectory });
 const accountMeter = new MultiAccountMeter({
   discoverProfiles: async () => {
@@ -155,7 +156,20 @@ const accountMeter = new MultiAccountMeter({
       ? []
       : ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"],
   }),
-  readUsage,
+  readUsage: async (client, {observeOwner}) => {
+    // A long-lived CLI can retain the previous login. Start each observation in a fresh client.
+    try {
+      if (!client.process) await client.start();
+      const sample = await readUsage(client, { verifyOwner: true, observeOwner });
+      await client.stop();
+      await client.start();
+      const current = (await client.request('account/read', {refreshToken:false})).account;
+      if (current?.email !== sample.account.email || current.type !== sample.account.type) throw new Error('Codex owner changed');
+      return sample;
+    }
+    finally { await client.stop(); }
+  },
+  invalidate: () => { const live = accountMeter.getState(); state.accounts = live.accounts; state.snapshot = live.snapshot; },
   pollIntervalMs,
 });
 
@@ -200,7 +214,10 @@ async function poll() {
   pollPromise = (async () => {
     state.status = state.snapshot ? "refreshing" : "starting";
     state.lastPollAt = new Date().toISOString();
-    const checkClaude = claudeAuth().then(auth => claudeState(auth, stateDirectory))
+    const checkClaude = pollClaude(undefined, undefined, owner => {
+      if (lastClaudeOwner !== owner) claude = {status:'waiting'};
+      lastClaudeOwner = owner;
+    })
       .then(result => { claude = result; }, () => { claude = { status: 'unavailable' }; });
     try {
       const meterState = await accountMeter.poll();
@@ -218,8 +235,10 @@ async function poll() {
         ? state.consecutiveFailures + 1
         : 0;
     } catch (error) {
-      state.status = state.snapshot ? "stale" : "error";
-      state.lastError = error.message;
+      state.snapshot = null;
+      state.accounts = [];
+      state.status = "error";
+      state.lastError = 'Codex discovery unavailable';
       state.consecutiveFailures += 1;
     } finally {
       await checkClaude;

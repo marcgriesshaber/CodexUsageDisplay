@@ -1,29 +1,11 @@
 # Claude Code verbinden
 
-1. Melde dich auf demselben Rechner und unter demselben Betriebssystembenutzer in Claude Code an wie der Begleitdienst. Die Erkennung verwendet ausschließlich `claude auth status`, nicht den Schlüsselbund oder Anmeldedateien. Installiert sein allein genügt nicht. Bei API-Key, Drittanbieter oder Gateway werden keine Abo-Kontingente angenommen. Bei Fehler oder Zeitüberschreitung gilt „unavailable“, nicht „ausgeloggt“.
-2. Der installierte Einstiegspunkt lautet `node "<absoluter Home-Pfad>/.codex-meter-releases/statusline.cjs"`. Nutze ihn in deiner **Benutzer**-Statusline, nicht in der Konfiguration eines fremden Projekts. Der Einstieg bleibt bei Versionswechseln gleich. Ohne eigene Statusline ergänze *nur* diesen Schlüssel in deiner `~/.claude/settings.json`, ohne andere Einstellungen zu entfernen (Beispiel mit macOS-Pfad, auf Windows etwa `C:/Users/Marc`, Pfad anpassen):
+Melde dich als derselbe Betriebssystembenutzer wie der Companion in deiner lokalen Claude-Code-CLI an. Eine Statusline, ein zweiter Login oder ein API-Key sind nicht nötig. Unterstützt wird die CLI-Reihe **2.1 ab 2.1.337** mit `claude.ai`-Anmeldung und dem Nur-Lese-Controlaufruf `get_usage`. Ältere oder nicht erkannte Versionen liefern keine Quote. Der Companion aktualisiert Claude selbst nicht.
 
-   ```json
-   { "statusLine": { "type": "command", "command": "node \"/Users/Marc/.codex-meter-releases/statusline.cjs\"" } }
-   ```
+Der Companion startet einen frischen CLI-Prozess ohne Modellprompt, Sitzungsspeicherung, Tools oder konfigurierte MCP-Server. Er sendet ausschließlich `initialize` und `get_usage` (`skip_behaviors: true`, keine Transkriptanalyse). Er vergleicht das antwortende Konto mit `claude auth status` vor und nach der Messung. Kontodaten dienen nur dem flüchtigen Vergleich, nicht der API, dem Display oder dem Log. Bei fehlender Übereinstimmung, fehlenden Fenstern oder einem Fehler erscheint keine Quote. Die Erkennung erfolgt bei der nächsten Abfrage, nicht in Echtzeit beim Login. Bei einer gültigen neuen Messung erscheinen die Werte wieder.
 
-   **Schon eine Statusline eingerichtet?** Lass ihren Befehl und ihre Ausgabe unverändert. Gib aus deinem eigenen Skript eine Kopie der schon eingelesenen JSON-Eingabe lokal an den Einstieg weiter. Beispielsweise nach `input=$(cat)` in einer Bash-Statusline:
+`rate_limits.five_hour` und `seven_day` enthalten den **verbrauchten** Anteil (`utilization`, 0–100) und den optionalen ISO-Reset. Das Display zeigt den verbleibenden Anteil und die Zeit bis zum Reset. Ein fehlendes Fenster ist nicht 0 %. Alte Statusline-Aufrufe bleiben als stumme Kompatibilitätseinstiege bestehen und beeinflussen keine Werte. Es werden weder alte Hook-Dateien noch Quoten aus vorigen Dienstsitzungen übernommen. Eigene Statuslines bleiben unangetastet.
 
-   ```sh
-   printf '%s' "$input" | node "$HOME/.codex-meter-releases/statusline.cjs" || :
-   ```
+Quelle: [Anthropics CLI-Referenz](https://code.claude.com/docs/en/cli-reference) und die experimentelle `SDKControlGetUsageRequest`/`SDKControlGetUsageResponse`-Schnittstelle im [offiziellen Agent SDK 0.3.337](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.337). Ein inkompatibles Antwortformat wird nicht geschätzt. Protokolltest mit echter CLI ohne Konto und Netzwerk; die Quoten- und Wechseltests verwenden synthetische Konten.
 
-   Oder nach `$inputJson = [Console]::In.ReadToEnd()` in einem PowerShell-Skript:
-
-   ```powershell
-   $inputJson | node "$HOME/.codex-meter-releases/statusline.cjs"
-   ```
-
-   Die Eingabe nicht nochmals von stdin lesen und nicht protokollieren. Der Helfer benötigt keine Netzwerkverbindung und schreibt standardmäßig keine Statuszeile. Zum Trennen entferne nur den hinzugefügten Aufruf.
-3. Nutze eine interaktive Claude-Code-Sitzung. Nach einer Anbieterantwort kann die Statusline `rate_limits.five_hour` und/oder `seven_day` enthalten. Jeder `used_percentage` ist **verbrauchter** Anteil; das Display zeigt **verbleibende** Prozent und die Zeit bis `resets_at` (Unix-Sekunden), soweit verfügbar. Sind beide Anbieter aktiv, wähle am Display das Konto; Details zeigt das zweite Fenster. Ausschließlich ein Wochenfenster ist ebenfalls gültig.
-
-Der Dienst liest **keine Token-Logs, Projektverläufe, Kosten oder Anmeldegeheimnisse**. Nur die beiden Kontingentfenster und ihr Beobachtungszeitpunkt werden lokal gespeichert. Das ist keine Hintergrund-Usage-API: ohne Statusline-Sample gibt es keine Zahlen. Identische Statusline-Neuzeichnungen verlängern die Frische nicht. Nach zehn Minuten ohne geänderte Beobachtung erscheint der Cache als veraltet, nach einem Reset entfällt das betreffende Fenster. Nach beobachteter Abmeldung verwirft der Dienst den Cache. Die Statusline benennt das Konto nicht: bei einem direkten Kontowechsel beende alte Sitzungen und warte auf einen neuen Messwert. Gateway-Spend-Limits sind Geldbeträge, keine Abo-Fenster.
-
-Quellen: [Claude Code: Statusline](https://code.claude.com/docs/en/statusline), [CLI-Referenz](https://code.claude.com/docs/en/cli-reference).
-
-**Simulatorbeispiele (synthetische Daten, kein Live-Konto):** [Claude – Übersicht](assets/companion/claude.png), [Claude – beide Zeitfenster und Resets](assets/companion/claude-details.png), [Codex – dasselbe Display](assets/companion/codex.png). Die Bilder stammen aus der produktiven LVGL-Oberfläche mit der HTTP-Antwort eines lokal gestarteten Test-Begleitdienstes.
+**Simulatorbeispiele (synthetische Daten):** [Claude](assets/companion/claude.png), [beide Fenster und Resets](assets/companion/claude-details.png), [Codex](assets/companion/codex.png).

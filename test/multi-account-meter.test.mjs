@@ -78,8 +78,8 @@ test("warms profiles serially then polls one due account per global tick", async
   assert.equal(state.status, "ok");
   assert.equal(state.accounts.length, 2);
   assert.equal(state.snapshot.account.id, "alpha");
-  assert.equal(state.accounts[0].label, "alpha@example.com");
-  assert.equal(state.accounts[0].usage.account.email, "alpha@example.com");
+  assert.equal(state.accounts[0].label, "alpha");
+  assert.equal(state.accounts[0].usage.account.email, null);
 
   nowMs = 60_000;
   await meter.poll();
@@ -132,7 +132,8 @@ test("backs off a failed account independently while other accounts continue", a
   nowMs = 60_000;
   let state = await meter.poll();
   const alpha = state.accounts.find((account) => account.id === "alpha");
-  assert.equal(alpha.status, "stale");
+  assert.equal(alpha.status, "error");
+  assert.equal(alpha.usage, null);
   assert.equal(alpha.nextPollAt, "1970-01-01T00:03:00.000Z");
   assert.equal(state.snapshot.account.id, "beta");
 
@@ -171,7 +172,7 @@ test("chooses the first renderable account for the v1 compatibility mirror", asy
   assert.equal(state.snapshot.account.id, "beta");
 });
 
-test("keeps the full email while an explicit alias wins as the display label", async () => {
+test("keeps private emails out of the API while retaining the configured alias", async () => {
   const aliasedProfile = {
     ...profile("work"),
     displayLabel: "WORK",
@@ -196,5 +197,5 @@ test("keeps the full email while an explicit alias wins as the display label", a
 
   assert.equal(state.accounts[0].label, "WORK");
   assert.equal(state.accounts[0].usage.account.label, "WORK");
-  assert.equal(state.accounts[0].usage.account.email, "work@example.com");
+  assert.equal(state.accounts[0].usage.account.email, null);
 });

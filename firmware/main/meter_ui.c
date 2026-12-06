@@ -1509,7 +1509,7 @@ void meter_ui_render(
             set_label_text(s_ui.window, "CLAUDE LIMIT");
             set_label_text(s_ui.detail_window, "CLAUDE LIMIT");
             set_label_text(s_ui.sync, "No Claude quota available");
-            set_label_text(s_ui.host_sync, snapshot->plan[0] ? snapshot->plan : "Waiting for status line");
+            set_label_text(s_ui.host_sync, snapshot->plan[0] ? snapshot->plan : "Waiting for verified usage");
         } else if (snapshot->link_state == METER_LINK_SETUP && snapshot->setup_ssid[0] != '\0') {
             set_label_text(s_ui.transport, "Wi-Fi setup");
             set_label_text_fmt(s_ui.sync, "Join %s  /  SETUP", snapshot->setup_ssid);
