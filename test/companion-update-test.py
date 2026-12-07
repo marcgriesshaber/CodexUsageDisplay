@@ -78,7 +78,7 @@ class CompanionTest(unittest.TestCase):
         assert self.proc.stdout is not None
         self.port = int(self.proc.stdout.readline())
 
-    def run_release(self, tag, data, *args, bad=None):
+    def run_release(self, tag, data, *args, bad=None, latest=False):
         archive = self.home / 'build' / i.RUNTIME
         archive.parent.mkdir(exist_ok=True)
         archive.write_bytes(data)
@@ -102,7 +102,7 @@ class CompanionTest(unittest.TestCase):
               patch.object(i,'PUBLIC_KEY',key), contextlib.redirect_stderr(io.StringIO()) as err,
               patch.object(err, 'isatty', return_value=True)):
             code = i.main(list(args))
-            api.assert_called_once_with('/latest' if '--update-companion' in args else f'/tags/{tag}')
+            api.assert_called_once_with('/latest' if latest or '--update-companion' in args else f'/tags/{tag}')
             return code,err.getvalue()
 
     def test_supply_chain_failures_never_install(self):
@@ -136,6 +136,68 @@ class CompanionTest(unittest.TestCase):
             self.assertEqual(i.read_state(self.home)['tag'],'2.0.1')
         self.assertIn('strictly newer',self.run_release('2.0.0',bundle('2.0.0'),*flags)[1])
         self.assertEqual((self.home/'pairing-fixture').read_bytes(),b'owner-state')
+
+    def test_service_only_starts_stopped_signed_installation_without_selecting_a_release(self):
+        tag = '2.0.0'
+        self.assertEqual(self.run_release(tag,bundle(tag),'--version',tag,'--skip-flash'),(0,''))
+        self.stop()
+        state = self.home/'current.json'
+        before = state.read_bytes()
+        hook = (self.home/'statusline.cjs').read_bytes()
+        identity = self.home/'pairing-fixture'
+        identity.write_bytes(b'owner-state')
+        slots = set(self.home.glob('slot-*'))
+        def choose(question, options):
+            self.assertIn(f'Companion {tag} is installed but not listening', question)
+            self.assertIn('existing local network settings', question)
+            self.assertEqual(options, [(None, 'Cancel'), ('start', 'Start the installed service'),
+                                       ('update', 'Check for and install an update')])
+            return action
+        def still_installed():
+            self.assertEqual(state.read_bytes(), before)
+            self.assertEqual(identity.read_bytes(), b'owner-state')
+            self.assertEqual((self.home/'statusline.cjs').read_bytes(), hook)
+            self.assertEqual(set(self.home.glob('slot-*')), slots)
+        with (patch.object(i,'api_json') as api, patch.object(i,'terminal_choice',side_effect=choose),
+              contextlib.redirect_stderr(io.StringIO()) as err, patch.object(err,'isatty',return_value=True)):
+            action = None
+            self.assertEqual(i.main(['--service-only']),1)
+            self.assertIsNone(self.proc)
+            still_installed()
+            action = 'start'
+            with patch.object(i,'restart',side_effect=ValueError('Owner service restart failed')):
+                self.assertEqual(i.main(['--service-only']),1)
+                self.assertIn(f'--service-only --version {tag}',err.getvalue())
+                still_installed()
+            # A different process can claim the port while the consent prompt is open.
+            with (patch.object(i,'check_new_host',side_effect=[False,ValueError('Port already in use')]),
+                  patch.object(i,'restart') as restart):
+                self.assertEqual(i.main(['--service-only']),1)
+                restart.assert_not_called()
+                still_installed()
+            self.assertEqual(i.main(['--service-only']),0)
+            api.assert_not_called()
+        self.real_health(tag,1,self.port)
+        still_installed()
+
+    def test_service_menu_updates_stopped_installation_and_preserves_pairing(self):
+        old, new = '2.0.0', '2.0.1'
+        self.assertEqual(self.run_release(old,bundle(old),'--version',old,'--skip-flash'),(0,''))
+        self.stop()
+        old_state = i.read_state(self.home)
+        hook = (self.home/'statusline.cjs').read_bytes()
+        identity = self.home/'pairing-fixture'
+        identity.write_bytes(b'owner-state')
+        with patch.object(i,'terminal_choice',side_effect=['service','update']) as menu:
+            self.assertEqual(self.run_release(new,bundle(new),latest=True),(0,''))
+            self.assertIn(('update','Check for and install an update'),menu.call_args.args[1])
+            self.assertEqual(menu.call_count,2)
+        state = i.read_state(self.home)
+        self.assertEqual(state['anchor'],old_state['anchor'])
+        self.assertEqual(state['tag'],new)
+        self.assertEqual((self.home/'statusline.cjs').read_bytes(),hook)
+        self.assertEqual(identity.read_bytes(),b'owner-state')
+        self.real_health(new,1,self.port)
 
     def retry_install(self, target, first):
         # Real signed ZIP, wizard gates, entry point and daemon; only the manager and input are doubled.
@@ -204,9 +266,9 @@ process.exitCode=await setup(process.argv.slice(2),{platform:'linux',uid:1000,tt
             self.assertIsNone(self.proc.poll()); real_health(target,1,port)
             before=(self.home/'current.json').read_bytes(); pid=self.proc.pid
             self.port = port
-            with patch.object(i,'api_json') as api, patch.object(i,'terminal_choice') as prompt, patch.object(sys.stderr,'isatty',return_value=True):
+            with patch.object(i,'api_json') as api, patch.object(i,'terminal_choice',return_value='keep') as prompt, patch.object(sys.stderr,'isatty',return_value=True):
                 self.assertEqual(i.main(['--service-only']),0)
-                api.assert_not_called(); prompt.assert_not_called()
+                api.assert_not_called(); prompt.assert_called_once()
             self.assertEqual(install(target,'decline'),(0,''))  # exact tag also works, after signature verification
             self.assertEqual(gates,['LAN','LAN'])
             self.assertEqual((self.home/'current.json').read_bytes(),before); self.assertEqual(self.proc.pid,pid)

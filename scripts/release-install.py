@@ -539,6 +539,31 @@ def restart(node, anchor):
         raise ValueError('Owner service restart failed')
 
 
+def find_node():
+    executable = 'node.exe' if os.name == 'nt' else 'node'
+    for entry in os.get_exec_path():
+        if Path(entry).is_absolute() and (found := shutil.which(str(Path(entry) / executable))):
+            return found
+    raise ValueError('Install Node.js 20+ and put it on PATH')
+
+
+def start_installed_service(home, state):
+    tag = state['tag']
+    with owner_lock(home):
+        if read_state(home) != state:
+            raise ValueError('The installed companion changed during setup. Run the installer again.')
+        if not check_new_host(home):
+            try:
+                restart(find_node() if not WINDOWS else None, home / state['anchor'])
+                check_health(tag)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                raise ValueError(f'Could not start the installed companion ({tag}): {exc}. '
+                                 f'If its task or service definition is missing, retry with --service-only --version {tag}. '
+                                 'Keep your pairing and installation files.') from exc
+    print(f'The companion service is running ({tag}). No version change, USB access or pairing.')
+    return 0
+
+
 def update(home, state, candidate, node, tag, digest):
     if not state:
         raise ValueError('No signed managed installation. Install once with --skip-flash first.')
@@ -548,13 +573,19 @@ def update(home, state, candidate, node, tag, digest):
         state.pop('trial')
         save_state(home, state)
         restart(node, anchor)
-    check_health(state['tag'])
-    if tag == state['tag'] and digest == state['digest']:
+        check_health(state['tag'])
+    current = tag == state['tag'] and digest == state['digest']
+    if not current and semver(tag) <= semver(state['tag']):
+        raise ValueError('Update requires a strictly newer release')
+    if not check_new_host(home):
+        print(f"Starting the installed companion ({state['tag']}) before updating ...", flush=True)
+        restart(node, anchor)
+        check_health(state['tag'])
+    if current:
         shutil.rmtree(candidate)
         print(f'Companion is already current: {tag}')
         return 0
-    if semver(tag) <= semver(state['tag']):
-        raise ValueError('Update requires a strictly newer release')
+
     try:
         save_state(home, dict(state, trial=dict(slot=candidate.name, tag=tag, until=time.time()+90)))
         restart(node, anchor)
@@ -601,11 +632,33 @@ def run(args):
     if intent and managed:
         print('Checking for a companion service on port 8787 ...', flush=True)
         owner = owner_directory(create=False)
-        running = check_new_host(owner)
-        installed = read_state(owner) if running else None
-        if installed and intent == 'service' and not (args.version or args.preview or args.advanced):
-            print(f"The companion service is already running ({installed['tag']}). To update it, use --update-companion.")
-            return 0
+        state = read_state(owner)
+        default_service = intent == 'service' and not (args.version or args.preview or args.advanced)
+        # An interrupted activation can only be handled by the signed update path.
+        pending = state and 'trial' in state
+        running = False if default_service and pending else check_new_host(owner)
+        installed = state if running else None
+        if state and default_service:
+            tag = state['tag']
+            if running:
+                action = terminal_choice(f'The companion service is already running ({tag}).',
+                                         [('keep', 'Keep it running'), ('update', 'Check for and install an update')])
+            else:
+                status = 'has an interrupted update' if pending else 'is installed but not listening'
+                options: list[tuple[str | None, str]] = [(None, 'Cancel')]
+                if not pending:
+                    options.append(('start', 'Start the installed service'))
+                options.append(('update', 'Check for and install an update'))
+                action = terminal_choice(f'Companion {tag} {status}. Starting or updating uses the existing local network settings.', options)
+            if action is None:
+                print('Installation cancelled. No changes were made.')
+                return 1
+            if action == 'keep':
+                return 0
+            if action == 'start':
+                return start_installed_service(owner, state)
+            args.update_companion = True
+            intent = None  # The update path must not run the setup wizard or touch USB.
     token = gh_token() if args.draft else None
     print('Checking GitHub for a compatible release ...', flush=True)
     if args.update_companion and not args.version:
@@ -616,11 +669,7 @@ def run(args):
     version = semver(tag)
     if args.update_companion and (not version or not version[3]):
         raise ValueError('Companion updates require a stable semantic version')
-    executable = 'node.exe' if os.name == 'nt' else 'node'
-    node = next((found for entry in os.get_exec_path() if Path(entry).is_absolute()
-                 if (found := shutil.which(str(Path(entry) / executable)))), None)
-    if not node:
-        raise ValueError('Install Node.js 20+ and put it on PATH')
+    node = find_node()
     print(f'Selected release: {tag}' + (' (authenticated draft)' if args.draft else ''), flush=True)
     with tempfile.TemporaryDirectory(prefix='codex-meter-download-') as temp:
         temp = Path(temp)
