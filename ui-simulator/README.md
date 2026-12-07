@@ -115,8 +115,9 @@ SDL_VIDEODRIVER=dummy ui-simulator/build/codex_meter_ui_simulator \
 ```
 
 Convert the BMPs to PNG without resizing. The fixture's `codex.bmp` shows both
-providers; `codex-only.bmp`, `claude-only.bmp`, and `claude-details.bmp` show the
-other gallery states. The Wi-Fi screenshot encodes only the demo network.
+providers. `codex-only.bmp` and `codex-only-details.bmp` are the Codex-only overview
+and details; `claude-only.bmp` and `claude-details.bmp` show the Claude views.
+The Wi-Fi screenshot encodes only the demo network.
 
 **Standalone Wi-Fi and OTA fixture**
 

@@ -8,7 +8,13 @@ These 480×480 captures come from the [SDL simulator](../ui-simulator/README.md)
 
 <img src="assets/companion/parallel.png" width="280" alt="Codex and Claude remaining allowances shown together on one screen"> <img src="assets/companion/claude-details.png" width="280" alt="Claude Code details showing five-hour and seven-day allowances and reset times">
 
-[Codex only](assets/companion/codex.png) · [Claude Code only](assets/companion/claude.png) · [Display controls](DISPLAY-UI.md)
+[Claude Code only](assets/companion/claude.png) · [Display controls](DISPLAY-UI.md)
+
+## Codex without Claude Code
+
+<img src="assets/companion/codex.png" width="280" alt="Codex-only overview with a quota ring and reset countdown"> <img src="assets/companion/codex-details.png" width="280" alt="Codex-only details with the five-hour limit and an example Codex Spark quota">
+
+The overview shows the main Codex quota. The details show how much was used and when it resets, plus the model-specific quota when available.
 
 ## Wi-Fi setup
 

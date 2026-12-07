@@ -35,7 +35,20 @@ for (const [codex,claude] of [[false,false],[false,true],[true,false],[true,true
     await writeFile(path.join(home,'claude-quota.json'),JSON.stringify({at:Date.now(),windows:{five_hour:{used_percentage:99}}}));
     const config=()=>writeFile(path.join(home,'fixture.json'), JSON.stringify({c,x,fault,empty,tick})); await config();
     await writeFile(path.join(home,'claude.cjs'),`const {c,empty}=JSON.parse(require('fs').readFileSync('fixture.json')); const email=c+'-private-fixture@example.invalid'; if(process.argv[2]==='auth')console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',email})); else if(process.argv[2]==='--version') console.log('2.1.337'); else require('readline').createInterface({input:process.stdin}).on('line',line=>{const {request_id,request}=JSON.parse(line);if(request.subtype==='get_usage' && require('fs').existsSync('switch-during-rpc')){require('fs').unlinkSync('switch-during-rpc');const f=JSON.parse(require('fs').readFileSync('fixture.json'));f.c='B';require('fs').writeFileSync('fixture.json',JSON.stringify(f));}const response=request.subtype==='initialize'?{account:{email,apiProvider:'firstParty'}}:{rate_limits_available:!empty,rate_limits:{five_hour:{utilization:c==='A'?26:63,resets_at:new Date(Date.now()+3600000)},seven_day:{utilization:91,resets_at:new Date(Date.now()+86400000)}}}; console.log(JSON.stringify({type:'control_response',response:{request_id,subtype:'success',response}}));});`);
-    await writeFile(path.join(home,'app-server'),`const {x,fault}=JSON.parse(require('fs').readFileSync('fixture.json')); require('node:readline').createInterface({input:process.stdin}).on('line',line=>{ const {id,method}=JSON.parse(line); if(id==null)return; const result=method==='account/read'?{account:{type:'chatgpt',email:x+'-private-fixture@example.invalid',planType:'pro'}}:method==='account/rateLimits/read'?{rateLimits:{limitId:'codex',primary:{usedPercent:x==='A'?7:69,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+3600}}}:{}; console.log(JSON.stringify(fault&&method==='account/rateLimits/read'?{id,error:{message:'private-fixture'}}:{id,result})); });`);
+    await writeFile(path.join(home,'app-server'),`
+      const {x,fault}=JSON.parse(require('fs').readFileSync('fixture.json'));
+      const window=usedPercent=>({usedPercent,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+3600});
+      require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+        const {id,method}=JSON.parse(line);
+        if(id==null)return;
+        let result={};
+        if(method==='account/read')result={account:{type:'chatgpt',email:x+'-private-fixture@example.invalid',planType:'pro'}};
+        if(method==='account/rateLimits/read')result={
+          rateLimits:{limitId:'codex',primary:window(x==='A'?7:69)},
+          rateLimitsByLimitId:{codex_spark:{limitId:'codex_spark',limitName:'Codex Spark',primary:window(36)}},
+        };
+        console.log(JSON.stringify(fault&&method==='account/rateLimits/read'?{id,error:{message:'private-fixture'}}:{id,result}));
+      });`);
     // Let the test advance only the service's minute scheduler; real HTTP/CLI calls are unchanged.
     const clock=path.join(home,'clock.cjs'); await writeFile(clock,`const read=()=>{try{return JSON.parse(require('fs').readFileSync('fixture.json')).tick}catch{return 0}}; const now=Date.now.bind(Date); Date.now=()=>now()+read()*180000; const timer=setTimeout; global.setTimeout=(fn,ms,...a)=>{if(ms<60000||ms>65000)return timer(fn,ms,...a);const old=read();const h=setInterval(()=>{if(read()>old){clearInterval(h);fn(...a)}},10);return h;};`);
     if (claude) {
@@ -55,15 +68,19 @@ for (const [codex,claude] of [[false,false],[false,true],[true,false],[true,true
     assert.ok(usage?.service.nextPollAt,logs); assert.equal(usage.accounts.length, Number(codex)+Number(claude));
     const reply=await fetch(url+'/api/device'); const packet=await reply.json();
     assert.equal(reply.status,200); assert.equal(Boolean(packet.noProviders),!codex && !claude); assert.equal(packet.preferred?.primary.remaining ?? null,codex?93:null);
+    assert.equal(packet.extras?.[0]?.primary.remaining ?? null,codex?64:null);
     assert.equal(packet.claude?.[2]?.[0] ?? null,claude?74:null);
     if(claude){ const account=usage.accounts.find(a=>a.id==='@claude'); assert.equal(account.status,'ok'); assert.equal(account.usage.account.type,'claude.ai'); assert.equal(packet.claude[3][0],9); }
     assert.doesNotMatch(JSON.stringify(usage)+logs,/private-fixture/);
     assert.equal((await (await fetch(url+'/healthz')).json()).release,process.env.METER_TEST_PACKAGE?'0.0.1':null);
     if(process.env.METER_TEST_SIMULATOR){
-      const views = codex && claude ? [['default','codex'],['@claude','claude'],['@claude','claude-details']] : [[claude?'@claude':codex?'default':'',claude?'claude-only':codex?'codex-only':'no-providers']];
-      for(const [id,basename] of views){
+      const views = codex && claude
+        ? [['default','codex'],['@claude','claude'],['@claude','claude-details','details']]
+        : codex ? [['default','codex-only'],['default','codex-only-details','details']]
+        : claude ? [['@claude','claude-only']] : [['','no-providers']];
+      for(const [id,basename,page='overview'] of views){
         const out=path.join(process.env.METER_TEST_FRAMES??home,`${basename}.bmp`);
-        const sim=spawnSync(process.env.METER_TEST_SIMULATOR,['--device-stdin','--account',id,'--page',basename==='claude-details'?'details':'overview','--screenshot',out],{env:{...process.env,SDL_VIDEODRIVER:'dummy'},input:JSON.stringify(packet)});
+        const sim=spawnSync(process.env.METER_TEST_SIMULATOR,['--device-stdin','--account',id,'--page',page,'--screenshot',out],{env:{...process.env,SDL_VIDEODRIVER:'dummy'},input:JSON.stringify(packet)});
         assert.equal(sim.status,0,sim.stderr.toString());
       }
     }
