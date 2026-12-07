@@ -549,14 +549,6 @@ def find_node():
 
 def start_installed_service(home, state):
     tag = state['tag']
-    if 'trial' in state:
-        raise ValueError(f'An update from {tag} was interrupted. Run --update-companion to recover it.')
-    approved = terminal_choice(
-        f'Companion {tag} is installed but not listening. Start it with its existing local network settings?',
-        [(False, 'Cancel'), (True, 'Start the installed service')])
-    if not approved:
-        print('Installation cancelled. No changes were made.')
-        return 1
     with owner_lock(home):
         if read_state(home) != state:
             raise ValueError('The installed companion changed during setup. Run the installer again.')
@@ -581,13 +573,19 @@ def update(home, state, candidate, node, tag, digest):
         state.pop('trial')
         save_state(home, state)
         restart(node, anchor)
-    check_health(state['tag'])
-    if tag == state['tag'] and digest == state['digest']:
+        check_health(state['tag'])
+    current = tag == state['tag'] and digest == state['digest']
+    if not current and semver(tag) <= semver(state['tag']):
+        raise ValueError('Update requires a strictly newer release')
+    if not check_new_host(home):
+        print(f"Starting the installed companion ({state['tag']}) before updating ...", flush=True)
+        restart(node, anchor)
+        check_health(state['tag'])
+    if current:
         shutil.rmtree(candidate)
         print(f'Companion is already current: {tag}')
         return 0
-    if semver(tag) <= semver(state['tag']):
-        raise ValueError('Update requires a strictly newer release')
+
     try:
         save_state(home, dict(state, trial=dict(slot=candidate.name, tag=tag, until=time.time()+90)))
         restart(node, anchor)
@@ -634,14 +632,33 @@ def run(args):
     if intent and managed:
         print('Checking for a companion service on port 8787 ...', flush=True)
         owner = owner_directory(create=False)
-        running = check_new_host(owner)
         state = read_state(owner)
+        default_service = intent == 'service' and not (args.version or args.preview or args.advanced)
+        # An interrupted activation can only be handled by the signed update path.
+        pending = state and 'trial' in state
+        running = False if default_service and pending else check_new_host(owner)
         installed = state if running else None
-        if state and intent == 'service' and not (args.version or args.preview or args.advanced):
+        if state and default_service:
+            tag = state['tag']
             if running:
-                print(f"The companion service is already running ({state['tag']}). To update it, use --update-companion.")
+                action = terminal_choice(f'The companion service is already running ({tag}).',
+                                         [('keep', 'Keep it running'), ('update', 'Check for and install an update')])
+            else:
+                status = 'has an interrupted update' if pending else 'is installed but not listening'
+                options: list[tuple[str | None, str]] = [(None, 'Cancel')]
+                if not pending:
+                    options.append(('start', 'Start the installed service'))
+                options.append(('update', 'Check for and install an update'))
+                action = terminal_choice(f'Companion {tag} {status}. Starting or updating uses the existing local network settings.', options)
+            if action is None:
+                print('Installation cancelled. No changes were made.')
+                return 1
+            if action == 'keep':
                 return 0
-            return start_installed_service(owner, state)
+            if action == 'start':
+                return start_installed_service(owner, state)
+            args.update_companion = True
+            intent = None  # The update path must not run the setup wizard or touch USB.
     token = gh_token() if args.draft else None
     print('Checking GitHub for a compatible release ...', flush=True)
     if args.update_companion and not args.version:
