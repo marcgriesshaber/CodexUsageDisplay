@@ -12,7 +12,14 @@ const documentPairs = [
   ["docs/troubleshooting.md", "docs/troubleshooting.zh-CN.md"],
   ["ui-simulator/README.md", "ui-simulator/README.zh-CN.md"],
 ];
-const requiredDocuments = documentPairs.flat();
+const bilingualDocuments = documentPairs.flat();
+const requiredDocuments = [
+  ...bilingualDocuments,
+  "docs/README.md",
+  "docs/GETTING-STARTED.md",
+  "docs/SCREENSHOTS.md",
+  "docs/BEGLEITDIENST.md",
+];
 const errors = [];
 const anchorCache = new Map();
 
@@ -101,16 +108,17 @@ async function anchorsInMarkdown(absolute) {
 }
 
 for (const file of requiredDocuments) {
+  const bilingual = bilingualDocuments.includes(file);
   const absolute = path.join(projectRoot, file);
   if (!(await exists(absolute))) {
-    report(file, "required bilingual document is missing");
+    report(file, "required document is missing");
     continue;
   }
 
   const markdown = await readFile(absolute, "utf8");
   const prose = outsideCodeFences(markdown);
   const firstLines = markdown.split(/\r?\n/u).slice(0, 12).join("\n");
-  if (!firstLines.includes("English") || !firstLines.includes("简体中文")) {
+  if (bilingual && (!firstLines.includes("English") || !firstLines.includes("简体中文"))) {
     report(file, "language switch must appear within the first 12 lines");
   }
 
@@ -118,7 +126,7 @@ for (const file of requiredDocuments) {
     headings(prose, level).map((heading) => ({ heading, level })),
   );
   for (const { heading, level } of checkedHeadings) {
-    if (!hasEmoji(heading)) report(file, `H${level} heading has no icon: ${heading}`);
+    if (bilingual && !hasEmoji(heading)) report(file, `H${level} heading has no icon: ${heading}`);
   }
 
   const duplicateHeadings = checkedHeadings
@@ -188,7 +196,7 @@ for (const file of requiredDocuments) {
   }
 
   const cjkCount = (markdown.match(/[\u3400-\u9fff]/gu) ?? []).length;
-  if (!file.includes(".zh-CN.") && cjkCount > 20) {
+  if (bilingual && !file.includes(".zh-CN.") && cjkCount > 20) {
     report(file, `default English document contains ${cjkCount} CJK characters`);
   }
   if (file.includes(".zh-CN.") && cjkCount < 100) {
@@ -251,5 +259,5 @@ if (errors.length > 0) {
   for (const error of errors) console.error(`- ${error}`);
   process.exitCode = 1;
 } else {
-  console.log(`Documentation checks passed for ${requiredDocuments.length} bilingual files.`);
+  console.log(`Documentation checks passed for ${requiredDocuments.length} files.`);
 }

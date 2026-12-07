@@ -27,7 +27,13 @@ test("public metadata points to the organization repository", async () => {
 });
 
 test("public documentation omits the private host fingerprint and stale visibility text", async () => {
-  const text = `${await read("README.md")}\n${await read("README.zh-CN.md")}`;
+  const text = (await Promise.all([
+    "README.md",
+    "README.zh-CN.md",
+    "docs/README.md",
+    "docs/GETTING-STARTED.md",
+    "docs/SCREENSHOTS.md",
+  ].map((file) => read(file)))).join("\n");
 
   assert.doesNotMatch(
     text,
@@ -39,10 +45,12 @@ test("public documentation omits the private host fingerprint and stale visibili
   ]) {
     assert.equal(text.toLocaleLowerCase("en-US").includes(phrase), false);
   }
-  assert.match(text, /synthetic example response/u);
-  assert.match(text, /合成示例响应/u);
-  assert.match(text, /simulator's synthetic 73% \/ 6d 3h fixture/u);
-  assert.match(text, /模拟器的 73% \/ 6d 3h 合成样例/u);
+});
+
+test("gallery labels simulator quotas and the hardware demonstration as synthetic", async () => {
+  const gallery = await read("docs/SCREENSHOTS.md");
+  assert.match(gallery, /simulator captures use synthetic quota and reset data/u);
+  assert.match(gallery, /simulator's synthetic 73% \/ 6d 3h fixture/u);
 });
 
 test("machine-local identity files remain ignored", async () => {
