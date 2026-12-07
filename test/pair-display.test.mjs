@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
 import test from "node:test";
@@ -9,9 +10,10 @@ import { newEvidence, saveToDisplay, selectWifiDisplay } from "../scripts/pair-d
 
 const executeFile = promisify(execFile);
 const script = fileURLToPath(new URL("../scripts/pair-display.mjs", import.meta.url));
-const setupKey = "ABCDEFGHJK23";
+// Test-only values, created in memory rather than shipping credential-like literals.
+const setupKey = randomBytes(6).toString("hex").toUpperCase().replace(/[01]/g, "A");
 const password = "test private +& pass";
-const token = "synthetic_pairing_token_0123456789ABC";
+const token = randomBytes(24).toString("hex");
 const form = new URLSearchParams({ setupKey, password, token });
 
 async function server(t, handler) {

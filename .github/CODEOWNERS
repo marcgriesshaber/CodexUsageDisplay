@@ -1,9 +1,2 @@
-# Default reviewer for repository-wide changes.
-* @Y1hsiaochunnn @waveshareteam/esp32
-
-# Protocol and security-sensitive paths.
-/ble/ @Y1hsiaochunnn @waveshareteam/esp32
-/firmware/main/transport* @Y1hsiaochunnn @waveshareteam/esp32
-/src/host-identity.mjs @Y1hsiaochunnn @waveshareteam/esp32
-/src/device-response.mjs @Y1hsiaochunnn @waveshareteam/esp32
-/SECURITY.md @Y1hsiaochunnn @waveshareteam/esp32
+# The repository maintainer owns all paths, including this file and release workflows.
+* @marcgriesshaber

@@ -6,12 +6,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/waveshareteam/codex-meter.git"
+    "url": "git+https://github.com/marcgriesshaber/CodexUsageDisplay.git"
   },
   "bugs": {
-    "url": "https://github.com/waveshareteam/codex-meter/issues"
+    "url": "https://github.com/marcgriesshaber/CodexUsageDisplay/issues"
   },
-  "homepage": "https://github.com/waveshareteam/codex-meter#readme",
+  "homepage": "https://github.com/marcgriesshaber/CodexUsageDisplay#readme",
   "engines": {
     "node": ">=20"
   },

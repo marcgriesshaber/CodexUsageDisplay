@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping improve the project. Do not disclose vulnerabilities here; use the repository's private [Report a vulnerability](https://github.com/waveshareteam/codex-meter/security/advisories/new) workflow.
+        Thanks for helping improve the project. Do not disclose vulnerabilities here; use [Report a vulnerability](https://github.com/marcgriesshaber/CodexUsageDisplay/security/advisories/new) on this repository.
 
   - type: textarea
     id: summary
@@ -43,7 +43,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Include the Windows major version, hardware target, ESP-IDF version, commit, or tag when relevant. Do not include usernames, hostnames, serial numbers, or device IDs.
+      description: Include your operating system and version, app or firmware release, and board revision when relevant. Do not include usernames, hostnames, serial numbers, or device IDs.
       placeholder: Windows 11 / Waveshare ESP32-S3-Touch-AMOLED-2.16 / ESP-IDF 5.5 / commit
     validations:
       required: true

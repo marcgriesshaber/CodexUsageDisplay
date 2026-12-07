@@ -6,6 +6,12 @@
 - Keep Wi-Fi details, `auth.json`, API and GitHub tokens, unredacted serial logs, and private OTA keys out of Git. Build from a clean checkout without local SDK configuration. The public verification key can be committed; the private signing key cannot.
 - Review third-party attribution, binary licensing, images, names, and trademarks before publication. The owner approves visibility and release. Recheck branch protection and secret scanning after changing visibility.
 
+## Release review checklist
+
+- Confirm CI passed for the exact release commit. Keep GitHub Actions pinned to full commit SHAs and review automated dependency updates as normal pull requests.
+- Check GitHub [security settings](https://github.com/marcgriesshaber/CodexUsageDisplay/settings/security_analysis) for private vulnerability reporting, secret scanning with push protection, and Dependabot alerts. Use the private channel in [SECURITY.md](../SECURITY.md) for sensitive findings.
+- Inspect the binary's exact locked components. Include the applicable license and copyright notices with distributed binaries, not just repository links. Use the [third-party notices](../THIRD_PARTY_NOTICES.md) as a starting point and keep the original MIT attribution.
+
 ## Companion setup asset
 
 The setup ZIP is a **separate** release asset, not USB firmware or an OTA package. Build from a clean checkout of the reviewed tag after CI passes on that commit. Packaging requires Git and Python 3.10+; verification also needs `shasum`, Gitleaks, Node.js 20+, and the [host prerequisites](COMPANION-SETUP.md).
