@@ -1,6 +1,5 @@
 # 🧰 Troubleshooting
 
-**English** | [简体中文](troubleshooting.zh-CN.md)
 
 Use this guide from the repository root on Windows. Diagnose the system in order:
 host snapshot, selected transport, then device rendering. This prevents a display or

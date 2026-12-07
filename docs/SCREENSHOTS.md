@@ -1,6 +1,6 @@
 # CodexMeter screenshots
 
-[Project overview](../README.md) · [Installation (Deutsch)](GETTING-STARTED.md) · [Documentation](README.md)
+[Project overview](../README.md) · [Installation](GETTING-STARTED.md) · [Documentation](README.md)
 
 ## Companion display
 
@@ -15,7 +15,3 @@ These SDL simulator captures use synthetic quota and reset data, not live accoun
 <img src="assets/hardware-reference-natural.png" width="360" alt="Physical Waveshare ESP32-S3-Touch-AMOLED-2.16 showing the earlier Codex quota ring">
 
 Physical Waveshare reference board running the earlier BLE baseline. The display uses the simulator's synthetic 73% / 6d 3h fixture. The background is retouched; this is not the current firmware UI. For the earlier simulator UI, see [overview](assets/ui-overview.png) and [details](assets/ui-details.png).
-
-## Installer reference captures
-
-The archived [Bash capture](assets/installer/linux-bash.png) and [PowerShell-on-Linux capture](assets/installer/powershell-linux.png) show the earlier German installer menu. The current menu is in English. These are not native Windows screenshots or evidence of a completed installation.

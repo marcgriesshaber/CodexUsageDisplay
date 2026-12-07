@@ -1,9 +1,9 @@
-# Architektur: Ist und Ziel
+# Standalone architecture: baseline and target
 
-**Ist:** Die importierte Baseline erhält Snapshots vom Windows-Host (WLAN/HTTP oder BLE), dekodiert sie in `firmware/main/usage_payload.c` und rendert mit `meter_ui.c`. Der SDL-Simulator linkt denselben UI-Code gegen Mock-Daten. Baseline und Simulator sind nicht für produktive OpenAI-Zugangsdaten vorgesehen.
+**Baseline:** The imported firmware receives snapshots from the Windows host over Wi-Fi/HTTP or BLE, decodes them in `firmware/main/usage_payload.c`, and renders them with `meter_ui.c`. The SDL simulator links the same UI code against mock data. Neither the baseline nor the simulator is intended for real OpenAI credentials.
 
-**Ziel nach Gate 0:** WLAN-Reconnect und SNTP vor dem ersten HTTPS-Request; ein dedizierter FreeRTOS-Worker besitzt Transport, Auth, Refresh, Polling und Backoff. LVGL erhält nur Snapshots über eine Queue und verarbeitet Touch weiter, während Netzwerkoperationen laufen. Der Worker ist der einzige Writer der Zugangsdaten. Der bestehende BSP und der gemeinsame UI-Code bleiben Ausgangspunkt.
+**Target after Gate 0:** Reconnect Wi-Fi and synchronize time with SNTP before the first HTTPS request. One dedicated FreeRTOS worker owns transport, authentication, refresh, polling, backoff, and all credential writes. LVGL receives snapshots through a queue and continues handling touch during network operations. Retain the BSP and shared UI code.
 
-Ein Codex-Snapshot enthält Provider, optionalen Plan, tatsächliche Limitfenster, Zeit des letzten Erfolgs und Status. Die Dauer und Reset-Zeit kommen aus der Antwort; der Countdown liest die synchronisierte Uhr. Unbekannt ist nicht 0 %. Veraltete Daten werden markiert; nach Ablauf eines Fensters zeigt das Gerät dafür keinen fortgeschriebenen Wert. Account-Identitäten und Token gelangen nicht in den UI-Snapshot. Keine Host-Verbindung als Fallback; keine Verlaufsdaten oder zusätzlichen Anbieter in v1.
+A Codex snapshot contains the provider, optional plan, actual quota windows, time of the last successful read, and status. Window duration and reset time come from the response. The countdown uses the synchronized clock. Unknown is not 0%. Mark stale data and stop showing an expired window's old value. Account identities and tokens do not enter the UI snapshot. The standalone v1 target has no host fallback, history, or additional providers. The [released companion workflow](GETTING-STARTED.md) is a separate architecture.
 
-Offene Entscheidungen und Quellennachweis: [Gate 0](GATE-0.md). Sicherheitsgrenzen: [Security](SECURITY.md).
+See [Gate 0](GATE-0.md) for source evidence and decisions and [security](SECURITY.md) for development constraints.

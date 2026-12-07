@@ -1,17 +1,17 @@
-# CodexMeter installieren
+# Install CodexMeter
 
-[Projektübersicht](../README.md) · [Screenshots](SCREENSHOTS.md) · [Dokumentation](README.md)
+[Project overview](../README.md) · [Screenshots](SCREENSHOTS.md) · [Documentation](README.md)
 
-## Voraussetzungen
+## Requirements
 
-- **Display:** Waveshare ESP32-S3-Touch-AMOLED-2.16, USB-Datenkabel und ein 2,4-GHz-Heim-WLAN. Sichere vor der Neueinrichtung das passende [Hersteller-Recovery-Image](INSTALLATION.md).
-- **Rechner:** Python 3.10+ und Node.js 20+. Starte den Installer als normaler Benutzer unter dem Konto, das Codex oder [Claude Code](CLAUDE-COMPANION.md) nutzt. Der Rechner mit dem Begleitdienst muss für neue Werte eingeschaltet und wach sein.
+- **Display:** Waveshare ESP32-S3-Touch-AMOLED-2.16, a USB data cable, and a 2.4 GHz home Wi-Fi network. Before flashing, save the [manufacturer's recovery image](INSTALLATION.md) for your exact board revision.
+- **Computer:** Python 3.10+ and Node.js 20+. Run setup in an interactive terminal as the same user who runs Codex or [Claude Code](CLAUDE-COMPANION.md), not as an administrator. The computer running the companion must stay awake to refresh quotas.
 
-Der Starter prüft das signierte Begleitdienstpaket aus einem [GitHub-Release](https://github.com/marcgriesshaber/CodexUsageDisplay/releases). Du brauchst keinen Git-Checkout, aber für die Einrichtung ein interaktives Terminal. Wenn du das Skript zuerst prüfen willst, lade [`install.sh`](../install.sh) oder [`install.ps1`](../install.ps1) herunter und führe es erst danach lokal aus.
+The launcher verifies the signed companion package from a [GitHub release](https://github.com/marcgriesshaber/CodexUsageDisplay/releases). You do not need to clone the repository. To review the script first, download and inspect [`install.sh`](../install.sh) or [`install.ps1`](../install.ps1), then run it locally.
 
-## Linux, Ubuntu unter WSL und macOS (Bash)
+## Linux, Ubuntu on WSL, and macOS (Bash)
 
-Du brauchst `curl`. Unter Linux und WSL muss für die Dienstinstallation ein systemd-Benutzermanager laufen, unter macOS startet der Dienst bei der grafischen Anmeldung. Für einen USB-Flash aus WSL muss das Gerät dort als serieller Anschluss verfügbar sein; alternativ flashe aus Windows.
+Install `curl` if needed. Linux and WSL need a running systemd user manager to install the service. macOS starts the service at graphical login. To flash from WSL, the display must be available as a serial device inside WSL; otherwise flash from Windows.
 
 ```bash
 curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash
@@ -19,27 +19,26 @@ curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Code
 
 ## Windows (PowerShell)
 
-Öffne Windows PowerShell 5.1 oder PowerShell 7 als normaler Benutzer. Der Dienst startet über eine geplante Aufgabe bei deiner Anmeldung.
+Open Windows PowerShell 5.1 or PowerShell 7 as your normal user. A scheduled task starts the companion when you sign in.
 
 ```powershell
 irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
 ```
 
-## Einrichten und koppeln
+## Set up and pair the display
 
-Wähle mit **↑/↓**, bestätige mit **Enter** oder brich mit **Esc** ab:
+Use **↑/↓** to select, **Enter** to confirm, or **Esc** to cancel:
 
-- **Install the companion service only:** Richtet nur den Dienst auf diesem Rechner ein, ohne USB oder Kopplung. Der Zugriff aus dem Heimnetz erfordert deine Zustimmung.
-- **Set up a new display:** Schreibt die Begleitfirmware per USB und führt durch die weitere Einrichtung. **Gespeichertes WLAN, Kopplung und Geräteeinstellungen werden dabei gelöscht.** Bestätige den Flash nur für das richtige Board und wähle den USB-Anschluss deines Displays. Wird er nicht angezeigt, wähle **Scan ports again**. Falls das Board im Download-Modus bleibt, drücke kurz **RESET**, ohne **BOOT** zu halten. Für einen neuen Dienst fragt der Assistent separat nach LAN-Zugriff.
+- **Install the companion service only:** Installs the service without USB or pairing. The installer asks for permission before allowing access from your local network.
+- **Set up a new display:** Flashes companion firmware over USB, then guides you through pairing. **This clears saved Wi-Fi, pairing, and display settings.** Confirm the board model and select the display's USB port. If you cannot see it, select **Scan ports again**. If the board stays in download mode after flashing, briefly press **RESET** without holding **BOOT**. A new companion installation asks separately for LAN permission.
 
-- **Windows:** Lass das Display per USB verbunden, damit der Assistent die Kopplungsdaten übertragen kann. Scanne den QR-Code auf Seite **1/3** mit der Handykamera, tritt dem temporären Display-WLAN bei und wähle auf der Einrichtungsseite dein 2,4-GHz-Heim-WLAN.
-- **Linux und macOS:** Folge den Hinweisen im Assistenten zur [geschützten lokalen Kopplung](PAIR-DISPLAY.md).
+On **Windows**, leave USB connected so the assistant can transfer pairing details. Scan the QR code on step **1/3** with your phone, join the display's temporary Wi-Fi network, and select your 2.4 GHz home network on the setup page. On **Linux and macOS**, follow the assistant's instructions for [local pairing](PAIR-DISPLAY.md).
 
-Sobald die Quoten auf dem Display erscheinen, kannst du es an einem USB-Netzteil betreiben. Der Begleitdienst bleibt im Heimnetz erreichbar.
+Once live quotas appear on the display, you can power it from a USB adapter. Keep the companion computer awake on your home network.
 
-## Erweitert: Vorab prüfen, Version wählen und getrennte Rechner
+## Advanced options
 
-Release und Dienstpaket prüfen, ohne zu installieren oder auf ein USB-Gerät zuzugreifen:
+Verify the release and companion package without installing anything or accessing USB:
 
 ```bash
 curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash -s -- --service-only --dry-run
@@ -49,21 +48,21 @@ curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Code
 & ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop))) --service-only --dry-run
 ```
 
-| Option | Wann verwenden? |
+| Option | Use it to… |
 | --- | --- |
-| `--service-only` | Direkt zur Dienstinstallation, ohne Gerätefragen. |
-| `--advanced` | Releasereihe und Version im Terminal auswählen. |
-| `--version TAG` | Genau diesen veröffentlichten Tag verwenden. Für einen Vorab-Tag zusätzlich `--preview`; ohne Tag erlaubt `--preview` auch die automatische Auswahl von Vorabversionen. |
-| `--dry-run` | Pakete prüfen, nichts installieren. Mit `--flash-only` das USB-Paket prüfen. |
-| `--flash-only` / `--skip-flash` | Am USB-Rechner nur flashen; am Dauerrechner den Dienst einrichten und koppeln, ohne erneut zu schreiben. Der USB-Rechner darf nach dem Koppeln aus sein. |
-| `--skip-pairing` | Kopplung auf später verschieben. Die Verbindung gilt dann nicht als geprüft. |
-| `--update-companion` | Einen verwalteten Dienst bewusst aktualisieren. Ohne Tag prüft der Updater GitHub **Latest**. Kein USB, keine erneute Kopplung. |
+| `--service-only` | Install the companion without device prompts. |
+| `--advanced` | Choose a release channel and version in the terminal. |
+| `--version TAG` | Use that exact published tag. Add `--preview` for a prerelease tag; without a tag, `--preview` also allows automatic prerelease selection. |
+| `--dry-run` | Verify packages without installing. Combine with `--flash-only` to check the USB package. |
+| `--flash-only` / `--skip-flash` | Flash on the computer with USB, then install and pair on the always-on host without flashing again. After pairing, you can turn off the USB computer. |
+| `--skip-pairing` | Defer pairing. The installer will not report the connection as verified. |
+| `--update-companion` | Update a managed service explicitly, without USB or new pairing. With no tag, the updater checks GitHub **Latest**. |
 
-**Bereits geflasht?** Bei einem Abbruch nach erfolgreichem Flash mit `--skip-flash` fortsetzen. Wenn du vorher einen Tag angegeben hast, verwende denselben `--version TAG`. Wenn der Download hängt, brich mit **Strg+C** ab und beginne mit dem Trockenlauf.
+**Already flashed?** If setup stopped after a successful flash, resume with `--skip-flash`. If you originally supplied `--version TAG`, use the same tag. If a download stalls, cancel with **Ctrl+C** and try the dry run first.
 
-## Updates, Migration und Hilfe
+## Updates and troubleshooting
 
-- **Firmware:** Von 1.0.0 auf 1.1.0 einmal die [USB-OTA-Migration](INSTALLATION.md) verwenden; sie behält WLAN und Kopplung. Signierte Folgeupdates findest du am Display unter **Settings → Software update**. Das Gerät installiert erst nach deiner Bestätigung.
-- **WLAN erneut einrichten:** Halte den Touchscreen fünf Sekunden gedrückt. Das öffnet den Einrichtungsmodus, ohne erneut zu flashen.
-- **Bestehender Dienst (1.1.1):** Die [Migrationsanleitung](COMPANION-MIGRATION.md) zeigt, wie du den alten Dienst sicherst und bei Bedarf wiederherstellst. Einen unbekannten Prozess auf Port 8787 nicht beenden; vorhandene Kopplungsdateien nicht löschen.
-- **Fehlersuche:** [Begleitdienst einrichten und prüfen](BEGLEITDIENST.md) · [Kopplung wiederholen](PAIR-DISPLAY.md) · [USB-Installation und Wiederherstellung](INSTALLATION.md).
+- **Firmware:** Moving from 1.0.0 to 1.1.0 requires the one-time [USB OTA migration](INSTALLATION.md), which preserves Wi-Fi and pairing. You can then check for signed updates under **Settings → Software update**. The device installs only after you confirm.
+- **Change Wi-Fi:** Hold the touchscreen for five seconds to reopen setup without flashing again.
+- **Existing 1.1.1 companion:** Follow the [migration guide](COMPANION-MIGRATION.md) to back up the old service and keep a way to restore it. Do not stop an unknown process on port 8787 or delete pairing files.
+- **Get help:** [Configure and verify the companion](COMPANION-SETUP.md) · [Retry pairing](PAIR-DISPLAY.md) · [USB firmware and recovery](INSTALLATION.md).

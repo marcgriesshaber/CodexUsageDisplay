@@ -15,7 +15,7 @@ THIRD_PARTY_NOTICES.md
 ble/bridge.py
 ble/protocol.py
 ble/requirements-windows.txt
-docs/BEGLEITDIENST.md
+docs/COMPANION-SETUP.md
 docs/CLAUDE-COMPANION.md
 docs/INSTALLATION.md
 docs/PAIR-DISPLAY.md

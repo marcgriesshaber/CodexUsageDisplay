@@ -1,6 +1,5 @@
 # 🖼️ UI Simulator
 
-**English** | [简体中文](README.zh-CN.md)
 
 The UI simulator renders the device's production LVGL interface in a fixed
 `480 × 480` SDL2 window. It compiles the same

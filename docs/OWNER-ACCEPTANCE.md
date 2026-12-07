@@ -1,17 +1,17 @@
-# Abnahme am eigenen Waveshare (noch nicht durchgeführt)
+# Standalone acceptance on the owner's Waveshare (not yet run)
 
-Nur für das ESP32-S3-Touch-AMOLED-2.16. Notiere Boardrevision, Build/Commit, Paketprofil und Ergebnis jedes Tests. Keine Zugangsdaten, Bildschirmfotos der Tastatureingabe, Rohantworten oder Speicherabbilder anhängen.
+For the ESP32-S3-Touch-AMOLED-2.16 only. Record the board revision, build/commit, package profile, and result for each test. Do not attach credentials, screenshots of keyboard input, raw responses, or memory dumps.
 
-**Vor dem Anschließen:** Erst das Paket am PC ohne `--flash` prüfen. Die USB-Beta ist ein Host-Build; sie belegt weder Standalone-WLAN noch OTA. Das geschützte Paket setzt ein getrennt freigegebenes, passend provisioniertes Board und einen erprobten USB-Recovery-Weg voraus ([Provisionierung](PROVISIONING.md)). Weder einen anderen Installer noch einen erzwungenen Flash verwenden, wenn das Paket abgelehnt wird.
+**Before connecting:** Validate the package on the PC without `--flash`. The USB beta uses a host; it does not prove standalone Wi-Fi or OTA. The protected package requires a separately approved and correctly provisioned board and a proven USB recovery path ([provisioning](PROVISIONING.md)). Do not bypass a package rejection with a different installer or a forced flash.
 
-| Ablauf | Bestanden, wenn … |
-|---|---|
-| Erststart, Touch | Nach Trennen des Datenkabels startet das Gerät am USB-Netzteil. Alle Menüs sowie Zurück/Schließen sind auf dem echten Panel sichtbar und mit dem Finger zuverlässig bedienbar. |
-| WLAN wechseln | Ein dediziertes 2,4-GHz-Testnetz verbinden; dann einen Wechsel mit absichtlich falschem Passwort versuchen. Das Gerät gibt verständliche Rückmeldung und behält das zuvor funktionierende Netz. Nach Neustart und nach Aus-/Einschalten des Access Points verbindet es sich erneut. |
-| Anzeige | Helligkeit und Nachtmodus ändern, Gerät neu starten, gespeicherte Werte prüfen. Im Leerlauf Dimmung/Einbrennschutz beobachten; beim Aufwecken darf kein unbeabsichtigter Tastendruck eine Einstellung auslösen. |
-| Werksreset | Zuerst abbrechen: Einstellungen und WLAN bleiben. Erneut öffnen, physisch bestätigen, Neustart abwarten: Einstellungen sind zurückgesetzt; das frühere Netz wird nicht automatisch verbunden. Es wird kein vollständiges Flash-Löschen verlangt. |
-| Später: OTA mit Testschlüssel | Nur auf einem dafür vorbereiteten Testgerät und mit zwei zugehörigen Testversionen. Erst nach ausdrücklicher Installation darf ein Slotwechsel erfolgen. Verbindungsabbruch muss die alte Version startfähig lassen. Falsche Signatur, falsches Board und alte Version dürfen das Bootziel nicht ändern. |
-| Später: Rollback/Recovery | Nur mit vorbereitetem Testimage, das beim Selbsttest kontrolliert scheitert, und gesichertem Recovery-Weg. Bootversion vor/nach dem Versuch dokumentieren; danach Wiederherstellung über den für das geschützte Board freigegebenen Weg prüfen. |
-| **Gesperrt:** Live-Kontingent | Erst mit belegtem autorisierten Gerätezugang: Anzeige mit der zeitgleichen Kontoreferenz vergleichen, beide Fenster einzeln über den Reset verfolgen, Token-Erneuerung und erneute Anmeldung prüfen. Bis dahin keine Tokens importieren und den 24-h-Test nicht als bestanden markieren. |
+| Test | Pass criteria |
+| --- | --- |
+| First boot and touch | After removing the data cable, the board boots from a USB power adapter. All menus plus Back and Close are visible and reliable with a finger on the real panel. |
+| Switch Wi-Fi | Connect to a dedicated 2.4 GHz test network. Attempt a change with a wrong password. The device explains the failure and keeps the previous network. It reconnects after both device restart and access point power cycling. |
+| Display | Change brightness and night mode, restart, and check saved values. Observe idle dimming and burn-in mitigation. Waking the display must not activate a control. |
+| Factory reset | Cancel first: settings and Wi-Fi remain. Reopen, confirm physically, and wait for restart: settings reset and the old network is not joined automatically. No full flash erase is required. |
+| Later: OTA with test key | Use only an approved test device and two matching test builds. The slot may change only after explicit install approval. An interrupted connection leaves the previous version bootable. Wrong signature, wrong board, and older version do not change the boot target. |
+| Later: rollback and recovery | Use a prepared test image with a controlled self-test failure and a verified recovery route. Record the boot version before and after the attempt, then exercise the approved recovery method for the protected board. |
+| **Blocked:** live quota | Once authorized device access is proven, compare the screen with the same account at the same time, track each window through reset, and test refresh and sign-in again. Until then, do not import tokens or mark the 24-hour test as passed. |
 
-Ein 24-h-Test zählt nur mit abgeschaltetem Begleit-PC, ohne Relay und mit tatsächlich aktualisierten Kontodaten. Ein über 24 Stunden sichtbares Simulatorbild oder ein zwischengespeicherter Wert reicht nicht aus.
+A 24-hour test counts only with the companion PC off, no relay, and account data demonstrably refreshed. A simulator image or cached value visible for 24 hours does not count.

@@ -1,6 +1,5 @@
 # 🌱 Code of Conduct
 
-**English** | [简体中文](CODE_OF_CONDUCT.zh-CN.md)
 
 CodexMeter is built around careful technical collaboration. Everyone
 participating in the repository is expected to help keep that collaboration
