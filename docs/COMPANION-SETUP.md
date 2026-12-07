@@ -1,0 +1,67 @@
+# Set up and verify the companion
+
+Use USB only for initial setup. After pairing, power the display from a USB-C adapter. The companion computer needs internet access and must stay awake for fresh quota data. The phone and the computer used to flash the display can be off if another computer runs the companion.
+
+## Choose the host
+
+The simplest setup uses one computer. An always-on Linux computer with systemd or a Mac mini can also host the companion over Ethernet. The display needs **2.4 GHz Wi-Fi** and must be able to reach the host. Ethernet and Wi-Fi on the same router normally work. Avoid isolated guest networks and never expose the LAN endpoint to the internet or forward its port.
+
+## Use the release launcher
+
+Start with the [installation guide on GitHub](https://github.com/marcgriesshaber/CodexUsageDisplay/blob/main/docs/GETTING-STARTED.md). No GitHub login is needed for public releases. The launcher checks the signed companion manifest and release checksums; it does not install a ZIP from a source branch.
+
+If you prefer to inspect the official launcher before running it, download `install.sh` or `install.ps1` and start with a dry run. On a remote Linux host, open an interactive terminal as the user who runs the companion, for example `ssh -t owner@companion`; replace the username and host and do not use `sudo`.
+
+```bash
+bash ./install.sh --service-only --dry-run
+```
+
+```powershell
+.\install.ps1 --service-only --dry-run
+```
+
+Remove `--dry-run` to install the service. Replace `--service-only` with `--skip-flash` to pair a display that already has compatible firmware. On a separate computer used only to flash the display, pass `--flash-only`; on the always-on host use `--skip-flash`. If the host cannot join the temporary Wi-Fi network, follow [pairing from a Wi-Fi-capable computer](PAIR-DISPLAY.md).
+
+Use `--advanced` to choose a release interactively, including betas. `--version TAG` uses the exact GitHub release tag and stops if required files are missing. Add `--preview` for prerelease tags. These flags belong to the launcher, not to `scripts/setup.mjs`. Later steps can still require interactive confirmation.
+
+## Run setup from an extracted package
+
+Use the release launcher if possible. For manual setup, get `CodexMeter-Setup.zip` and `CodexMeter-Setup.zip.sha256` from the same trusted [release](https://github.com/marcgriesshaber/CodexUsageDisplay/releases), not the source-code ZIP. Verify the SHA-256 with `shasum -a 256 -c CodexMeter-Setup.zip.sha256` or compare `(Get-FileHash .\CodexMeter-Setup.zip -Algorithm SHA256).Hash` with the sidecar in PowerShell. A checksum detects damaged downloads but is not independent proof of authenticity. Extract into a permanent directory; the service uses files from that directory. The setup ZIP contains no firmware.
+
+Open a terminal there as the user who will run the companion. Node.js 20+ is required. Leave the display unplugged for the dry run:
+
+```sh
+node --version
+node scripts/setup.mjs --dry-run
+```
+
+To start interactive setup:
+
+```sh
+node scripts/setup.mjs
+```
+
+The manual assistant defaults to Wi-Fi discovery, not USB flashing. To flash, use a trusted [companion firmware package and recovery image](INSTALLATION.md) for the exact Waveshare board, not the protected standalone provisioning package. Connect a USB data cable. Flashing needs Python 3.10+ with `venv` and `ensurepip` (possibly `python3-venv` on Debian/Ubuntu) and access to PyPI. The assistant asks separately before writing firmware and before downloading the pinned `esptool` into a temporary Python environment. Both menus default to cancel. No global installation is needed. Dry runs, Wi-Fi discovery, and `--skip-flash` do not access USB or install USB tools.
+
+Identify the port yourself; it does not prove which board is attached. If several identical displays are connected, disconnect the others. Scan again or use the Windows unplug-and-reconnect option if the port is missing. Leave USB connected until the assistant confirms the write and the board restarts. On Windows phone setup, leave it connected until pairing information has been transferred.
+
+## Sign in, start the service, and pair
+
+For Codex, make the official CLI available to the companion user. On Windows the assistant can prepare the runtime from the installed ChatGPT desktop app. If you need to sign in, run `codex login` as the companion user. On a headless server, use `codex login --device-auth` and approve it on your phone. A Claude-only host does not need Codex: see [Connect Claude Code](CLAUDE-COMPANION.md).
+
+LAN access requires separate consent. The configured host polls every five minutes and does not change firewall or router rules. The Linux systemd user service normally starts at login (boot without login requires existing lingering); the macOS LaunchAgent and Windows scheduled task start at user login.
+
+- **Existing Wi-Fi display:** The assistant lists displays that authenticated to this host in the last two minutes. Match the IP to the intended display, then select it even if it is the only result. The assistant waits for a new authenticated request from that IP. An IP is not a hardware identifier. Wake the display and choose **Search for displays again** if needed.
+- **New display:** Choose **Pair a new display**. The assistant does not scan the network, so unpaired devices, devices paired to a different host, and standalone builds do not appear in the list. Join the password-protected `Codex-Meter-…` network shown on the intended device, then return to your home network after saving. Exit code `2` means pairing is not verified. Retry [pairing or verification](PAIR-DISPLAY.md), not flashing.
+- **Separate host without Wi-Fi:** Use `node scripts/setup.mjs --flash-only` on the USB computer and `node scripts/setup.mjs --skip-flash --skip-pairing` on the host. Then [pair over SSH from the Wi-Fi-capable computer](PAIR-DISPLAY.md). Once paired, that computer can be turned off.
+
+Account login stays on the host. Do not enter OpenAI credentials in the display's Wi-Fi portal or share the pairing key. The pairing key and host ID are not account device codes.
+
+## Verify setup
+
+1. Check that the service runs under the right user. A running process does not prove account access.
+2. Check for fresh quota. `0 %` is valid and different from an unknown value.
+3. Confirm an authenticated request and read current values on the physical display. Then verify that a USB power adapter works in place of the cable to the computer.
+4. Check that the service starts at login. Test host sleep and wake: old readings should not look fresh, and fresh readings should return without pairing again.
+
+If the service runs but pairing fails, check guest network isolation and the local firewall. If discovery is blocked, use the host's LAN address instead. Do not expose a port to the internet. If only quota is missing, verify the CLI login under the companion user before trying anything with USB.

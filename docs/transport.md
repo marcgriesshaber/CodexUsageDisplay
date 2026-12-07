@@ -1,6 +1,5 @@
 # 📡 Transport Architecture and Protocols
 
-**English** | [简体中文](transport.zh-CN.md)
 
 The host reads quota data only from local Codex app-server processes and stores
 a minimized account-list snapshot in a local cache. Up to four isolated account

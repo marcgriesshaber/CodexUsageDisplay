@@ -14,7 +14,6 @@ test("public metadata points to the organization repository", async () => {
   const files = await Promise.all(
     [
       "README.md",
-      "README.zh-CN.md",
       "package.json",
       ".github/ISSUE_TEMPLATE/bug_report.yml",
       ".github/ISSUE_TEMPLATE/config.yml",
@@ -27,22 +26,26 @@ test("public metadata points to the organization repository", async () => {
 });
 
 test("public documentation omits the private host fingerprint and stale visibility text", async () => {
-  const text = `${await read("README.md")}\n${await read("README.zh-CN.md")}`;
+  const text = (await Promise.all([
+    "README.md",
+    "docs/README.md",
+    "docs/GETTING-STARTED.md",
+    "docs/SCREENSHOTS.md",
+    "docs/COMPANION-SETUP.md",
+  ].map((file) => read(file)))).join("\n");
 
   assert.doesNotMatch(
     text,
-    /Intel Core [A-Za-z0-9 -]+|Windows 11 (?:Pro|专业版)\s+\d+\.\d+\.\d+|\d+ logical processors|\d+ 个逻辑处理器|\d+ GB RAM|\d+ GB 内存|BLE-only (?:service )?was sampled on 20\d{2}-\d{2}-\d{2}|BLE-only 服务在 20\d{2}-\d{2}-\d{2}/iu,
+    /Intel Core [A-Za-z0-9 -]+|Windows 11 Pro\s+\d+\.\d+\.\d+|\d+ logical processors|\d+ GB RAM|BLE-only (?:service )?was sampled on 20\d{2}-\d{2}-\d{2}/iu,
   );
-  for (const phrase of [
-    ["repository is currently", "private"].join(" "),
-    ["仓库目前是", "私人仓库"].join(""),
-  ]) {
-    assert.equal(text.toLocaleLowerCase("en-US").includes(phrase), false);
-  }
-  assert.match(text, /synthetic example response/u);
-  assert.match(text, /合成示例响应/u);
-  assert.match(text, /simulator's synthetic 73% \/ 6d 3h fixture/u);
-  assert.match(text, /模拟器的 73% \/ 6d 3h 合成样例/u);
+  const staleVisibility = ["repository is currently", "private"].join(" ");
+  assert.equal(text.toLocaleLowerCase("en-US").includes(staleVisibility), false);
+});
+
+test("gallery labels simulator quotas and the hardware demonstration as synthetic", async () => {
+  const gallery = await read("docs/SCREENSHOTS.md");
+  assert.match(gallery, /simulator captures use synthetic quota and reset data/u);
+  assert.match(gallery, /simulator's synthetic 73% \/ 6d 3h fixture/u);
 });
 
 test("machine-local identity files remain ignored", async () => {

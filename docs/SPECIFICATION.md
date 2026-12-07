@@ -1,28 +1,35 @@
-# CodexDeskDisplay – technische Projektspezifikation
-Version 1.0 | 27. November 2026 | Status: Entwicklungsauftrag, keine fertige Firmware
+# CodexDeskDisplay: technical specification for standalone mode
 
-## 1. Ziel und verbindliche Anforderungen
-Eigenständiges Schreibtischgerät auf dem bereits bestellten Waveshare ESP32-S3-Touch-AMOLED-2.16 (480 × 480). Es zeigt das tatsächliche Codex-Abonnement-Kontingent des Benutzers, nicht API-Kosten oder geschätzte Tokenzahlen. Nach Einrichtung benötigt es ausschließlich USB-C-Strom und 2,4-GHz-WLAN mit Internet. Kein PC, Heimserver, Cloud-Relay oder zusätzlicher Dienst im Betrieb. Einrichtung und Erstinstallation dürfen einen PC oder ein Smartphone erfordern.
+Version 1.0 | November 27, 2026 | Historical development brief, not shipping firmware
 
-MUSS: direkte Codex-Abfrage, dynamische Zeitfenster (typischerweise 5 Stunden und 7 Tage), verbleibender Prozentsatz, Reset-Zeit, letzte erfolgreiche Aktualisierung, Fehlerstatus, automatische Wiederverbindung, persistente Konfiguration, eigener OAuth-Anmeldezustand, Token-Erneuerung, sichere Speicherung, USB-Installation und dokumentierte Wiederherstellung. Bestehende Oberfläche bevorzugt unverändert übernehmen; tatsächliche Simulatoransicht vor UI-Umbau vorlegen.
+The [released companion workflow](GETTING-STARTED.md) is separate. This specification describes the original no-host goal and does not establish that it was delivered.
 
-SOLL: lokale Web-Konfiguration mit physischer Freigabe, manuelles Aktualisieren, Helligkeit/Nachtmodus, AMOLED-Einbrennschutz, OTA mit Rollback als Teil des ersten stabilen Releases. Gerätecode-Anmeldung ist bevorzugt; sicherer separater Token-Import ist zulässiger MVP-Fallback. Claude ist eine optionale spätere Erweiterung; keine Voraussetzung für Codex-Abnahme. Kein Usage-Verlauf, Mehrbenutzerbetrieb oder Home Assistant in Version 1.
+## 1. Goal and requirements
 
-## 2. Quellen und technische Vorprüfung (Gate 0)
-- Basis: https://github.com/waveshareteam/codex-meter – Hardwaretreiber, UI und Simulator prüfen.
-- Referenz: https://github.com/hudsonbrendon/ai-usage-monitor – direkte Usage-Abfrage, Refresh und Provisioning prüfen.
-- Offizieller Codex-Quellcode: https://github.com/openai/codex – Authentifizierung, Datenvertrag und CLI-Optionen prüfen.
+A standalone desk display using the ordered Waveshare ESP32-S3-Touch-AMOLED-2.16 (480 × 480). It shows actual Codex subscription quota, not API costs or estimated token counts. After setup it uses only USB-C power and a 2.4 GHz Wi-Fi connection to the internet. No PC, home server, cloud relay, or extra service during operation. Initial setup may use a PC or smartphone.
+
+**Required:** Direct Codex reads, dynamic windows (typically five hours and seven days), remaining percentage, reset time, last successful refresh, error status, automatic reconnection, persistent configuration, separate OAuth sign-in, token refresh, secure storage, and USB installation with documented recovery. Prefer the existing UI and provide actual simulator screenshots before redesigning it.
+
+**Desired:** Local web setup with physical confirmation, manual refresh, brightness and night mode, AMOLED burn-in protection, and OTA with rollback in the first stable release. Prefer a device-code flow; a secure import from a separate session was an acceptable fallback only if authorized. Claude may be added later; it is not required for Codex acceptance. No usage history, multiple users, or Home Assistant in standalone v1.
+
+## 2. Sources and feasibility review (Gate 0)
+
+- Baseline: https://github.com/waveshareteam/codex-meter for hardware drivers, UI, and simulator.
+- Reference: https://github.com/hudsonbrendon/ai-usage-monitor for direct usage reads, refresh, and provisioning.
+- Official Codex source: https://github.com/openai/codex for auth, data, and CLI options.
 - Hardware: https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16
 - SDK: https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/
-- Codex-Authentifizierung: https://developers.openai.com/codex/auth/
+- Codex auth: https://developers.openai.com/codex/auth/
 
-Die Links stammen aus der bisherigen Planung; die aktuellen Repository-Inhalte wurden bei Erstellung dieses Dokuments nicht erneut live geprüft. Agenten müssen vor Implementierung die Erreichbarkeit, tatsächlichen Funktionen, Lizenztexte, Commit-SHAs, Hardwarevariante, Build-Befehle, SDK/BSP/LVGL-Versionen und API-Verträge belegen. ESP-IDF 5.5.x und LVGL sind Arbeitshypothesen; upstream-kompatible Versionen pinnen. Keine erfundenen API-Felder oder Build-Erfolge. Wenn eine Quelle fehlt, Ersatz begründen und Gate 0 nicht als bestanden markieren. Keine Schutzmechanismen oder Dienstbeschränkungen umgehen; bei nicht unterstützter direkter Abfrage Projektblocker dokumentieren.
+These planning links were not rechecked when the original brief was written. Before implementation, prove reachability, actual features, license texts, commit SHAs, hardware revision, build commands, SDK/BSP/LVGL versions, and API contracts. ESP-IDF 5.5.x and LVGL were initial assumptions; pin upstream-compatible versions. Do not invent API fields or build results. If a source is missing, justify the replacement and leave Gate 0 open. Do not bypass safeguards or service restrictions. Report unsupported direct access as a blocker.
 
-## 3. Repository und Arbeitsweise
-Privates GitHub-Repository CodexDeskDisplay; öffentlich ist nicht erforderlich. GitHub Actions und Agenten funktionieren mit passendem Zugriff. Repository über GitHub erstellen, private Sichtbarkeit wählen, keine unnötigen Initialdateien, sofern ein vorhandener Git-Verlauf importiert wird. Basisprojekt klonen, Original-Remote als upstream erhalten, eigenen origin einrichten. Referenzprojekt separat außerhalb des Repositories klonen; keine verschachtelten Git-Repositories einchecken. Vor Übernahme Lizenzkompatibilität prüfen und Lizenz-/Copyright-Hinweise erhalten. Keine pauschale Neulizenzierung fremden Codes. Bei späterer Veröffentlichung erneut Lizenz- und Markenprüfung durchführen.
+## 3. Repository and workflow
 
-Beispiel in PowerShell (URLs/Branch an tatsächlich ermittelte Werte anpassen):
-```
+The original plan used a private GitHub repository named CodexDeskDisplay, with Actions and agents granted only necessary access. Preserve the imported repository history and the `upstream` remote. Clone references outside the working repository. Check license compatibility, retain license and copyright notices, and do not relicense third-party work wholesale. Recheck licenses and branding before publication.
+
+Historical PowerShell example; adapt URLs and branch to the verified repository, not a release instruction:
+
+```powershell
 mkdir C:\Development\CodexDeskDisplay
 cd C:\Development\CodexDeskDisplay
 git clone https://github.com/waveshareteam/codex-meter.git firmware-base
@@ -32,92 +39,99 @@ git remote rename origin upstream
 git remote add origin https://github.com/<OWNER>/CodexDeskDisplay.git
 git push -u origin HEAD
 ```
-Nach Review Feature-Branches und Pull Requests verwenden; main schützen, CI verpflichtend. Agenten mit minimalen Repository-Rechten ausstatten. Keine persönlichen Zugangsdaten, auth.json, WLAN-Passwörter, Dumps, private Schlüssel oder produktive HTTP-Antworten in Git, CI, Agentenprompts oder Logs. .gitignore und Secret-Scanning (soweit verfügbar) konfigurieren.
 
-Zielstruktur (bestehende Upstream-Struktur möglichst erhalten):
-```
-AGENTS.md                  # verbindliche Agentenregeln
-README.md                  # Installation und Betrieb
+Use feature branches and reviewed PRs; protect `main` and require CI. Keep personal credentials, `auth.json`, Wi-Fi passwords, dumps, private keys, and real HTTP responses out of Git, CI, prompts, and logs. Configure `.gitignore` and secret scanning where available.
+
+Proposed layout, retaining upstream structure where possible:
+
+```text
+AGENTS.md                  # agent rules
+README.md                  # project overview
 LICENSE / THIRD_PARTY_NOTICES.md
-firmware/                  # ESP-IDF, bestehender BSP und UI
-simulator/                 # bestehende SDL-Vorschau, falls vorhanden
-tests/                     # Fixtures, Unit- und Integrationstests
-scripts/                   # Build, Flash, Release
-docs/                     # SPECIFICATION.md, ARCHITECTURE.md,
-                           # SECURITY.md, INSTALLATION.md, TEST_REPORT.md
-.github/workflows/         # CI-Build und Tests
+firmware/                  # ESP-IDF, BSP, and UI
+simulator/                 # existing SDL preview, where available
+tests/                     # fixtures and unit/integration tests
+scripts/                   # build, flash, release
+docs/                      # specification, architecture, security, setup, and testing
+.github/workflows/         # CI build and tests
 ```
 
-## 4. Architektur und Schnittstellen
-OpenAI → HTTPS über WLAN → ESP32 Usage Provider → Usage Service → LVGL UI. Alle Netzwerk- und Authentifizierungsprozesse laufen auf dem Gerät. Kein eingehender Internetzugriff. FreeRTOS-Task für Netzwerk, UI-Updates über Queue/Thread-sicheren LVGL-Mechanismus; keine blockierenden HTTPS-Aufrufe im UI-Thread. Hardwaretreiber und Power-Management unverändert übernehmen, sofern möglich.
+## 4. Architecture and data
 
-Module: NetworkManager (WLAN, Reconnect, SNTP), HttpClient (TLS, Timeouts), CredentialStore (verschlüsselte NVS), AuthManager (Login/Refresh), CodexProvider (HTTP und JSON), UsageService (Polling, Snapshot, Backoff), DisplayController (UI), Provisioning (lokaler Setup-Modus), UpdateManager (OTA, Rollback). Provider-Interface für späteres Claude; keine unnötige generische Plattform bauen.
+OpenAI → HTTPS over Wi-Fi → ESP32 Usage Provider → Usage Service → LVGL UI. Network and authentication run on device with no incoming internet exposure. Run network activity in a FreeRTOS task; send UI updates through a queue or thread-safe LVGL mechanism. Do not block the UI thread on HTTPS. Keep existing drivers and power management where possible.
 
-Datenmodell: UsageSnapshot enthält provider, planType optional, windows[], fetchedAtUtc, status, lastErrorCategory. UsageWindow enthält label/identifier, usedPercent optional, durationSeconds optional, resetAtUtc optional. Werte auf gültige Bereiche prüfen; fehlende Werte als N/A darstellen, niemals als 0 %. remaining = 100 - usedPercent. Reset-Countdown aus synchronisierter Uhr berechnen, nicht aus Anzahl Polls. Bei abgelaufenem Fenster bis zur neuen Antwort keine erfundenen Werte zeigen. Lokale Zeitzone nur zur Darstellung.
+Modules: NetworkManager (Wi-Fi, reconnection, SNTP), HttpClient (TLS, timeouts), CredentialStore (encrypted NVS), AuthManager (sign-in/refresh), CodexProvider (HTTP and JSON), UsageService (polling, snapshots, backoff), DisplayController (UI), Provisioning (local setup), and UpdateManager (OTA and rollback). Leave room for a future Claude provider without building a general-purpose framework.
 
-## 5. Codex-Daten und Authentifizierung
-Ausgangspunkt für die Verifikation: GET https://chatgpt.com/backend-api/wham/usage mit Bearer Access Token und ggf. ChatGPT-Account-Id. Es handelt sich um eine interne, nicht als stabil zugesicherte Schnittstelle. Vertrag aus aktuellen Referenzen und autorisierten eigenen Tests ableiten, inklusive etwaiger weiterer Usage-Fenster. Kein API-Key der Entwicklerplattform als Ersatz für das Abonnement verwenden.
+`UsageSnapshot`: provider, optional `planType`, `windows[]`, `fetchedAtUtc`, status, and `lastErrorCategory`. `UsageWindow`: label/identifier, optional `usedPercent`, `durationSeconds`, and `resetAtUtc`. Validate ranges and show unknown as N/A, never as 0%. Remaining equals 100 minus `usedPercent`. Compute the countdown from a synchronized clock, not the number of polls. Do not fabricate values for an expired window before it refreshes. Use local time zones for display only.
 
-Beispiel-Felder, ausdrücklich nicht als garantierter Vertrag: rate_limit.primary_window.used_percent, limit_window_seconds, reset_at; secondary_window analog. Synthetische JSON-Fixtures für vollständige, fehlende, unbekannte und ungültige Felder. Parser toleriert unbekannte Felder und begrenzt Antwortgröße.
+## 5. Codex data and authentication
 
-Bevorzugter Login: Display initiiert separaten Gerätecode-Flow, zeigt offizielle URL und kurzlebigen Code. Benutzer öffnet URL am Smartphone/PC und bestätigt selbst. Firmware pollt gemäß Servervorgaben, behandelt pending, expiration, denial und erhält eigene Tokens. Prüfen, ob dieser Flow für die geplante Drittanbieter-Firmware zulässig und technisch nutzbar ist; CLI-Unterstützung allein garantiert das nicht. Keine Passworteingabe in eigene Firmware, kein fremder OAuth-Client ohne zulässige Nutzung.
+The original brief cited `GET https://chatgpt.com/backend-api/wham/usage` as an observed internal implementation, not a stable third-party contract. Establish an authorized contract using current sources before any live testing. A developer-platform API key is not a substitute for subscription quota.
 
-MVP-Fallback: separate autorisierte Codex-CLI-Anmeldung in isoliertem CODEX_HOME, sofern aktuelle CLI dies unterstützt. Beispiel: $env:CODEX_HOME = "$HOME\.codex-display"; codex login --device-auth. Dateispeicherung explizit anhand aktueller CLI-Dokumentation konfigurieren und prüfen. Import nur lokal über geschützten Setup-Kanal (z. B. USB), nicht über unverschlüsseltes LAN-HTTP. Keine gemeinsam genutzten Refresh-Tokens zwischen CLI und Display; isolierte CLI nach Import nicht weiter für Refresh verwenden. Temporäre Dateien sicher entfernen. Benutzer führt Anmeldung selbst durch; Agenten bekommen keine echten Tokens.
+Example fields, not guaranteed: `rate_limit.primary_window.used_percent`, `limit_window_seconds`, `reset_at`, and analogous fields in `secondary_window`. Use synthetic fixtures with complete, absent, unknown, and invalid fields. Tolerate unknown fields and bound response size.
 
-Refresh: genau ein Refresh gleichzeitig, aktualisierte Token-Paare konsistent und dauerhaft speichern, Stromausfall zwischen Refresh und Speicherung berücksichtigen; bei invalid_grant erneute Anmeldung verlangen. 401 höchstens einmal nach Refresh erneut versuchen, 403 nicht umgehen, 429 Retry-After respektieren, Netzwerkfehler mit exponentiellem Backoff und Jitter. 5 Minuten Standardintervall, konfigurierbar 5–15 Minuten. Keine aggressive Polling-Schleife. Bei Fehler letzte gültige Daten mit Alters-/Offline-Hinweis behalten.
+Preferred sign-in: the display initiates a separate approved device-code flow and shows a provider URL and short-lived code. The owner approves on a phone or PC. Follow server polling instructions and handle pending, expiration, and denial. CLI support alone does not authorize an independent firmware client. Never ask for the account password on the display or use another OAuth client without permission.
 
-## 6. Benutzeroberfläche und Einrichtung
-Bestehendes CodexMeter-Design als erste Referenz. Agent erstellt tatsächliche 480×480-Simulator-Screenshots mit Mock-Daten (keine KI-Bilder als Nachweis). Hauptansicht: Codex, verfügbare Prozentwerte, Reset-Countdown je Fenster, WLAN-Status, letzte erfolgreiche Aktualisierung. Grün >40 %, gelb 21–40 %, rot <=20 % als konfigurierbare Designvorgabe; Text zusätzlich zur Farbe. Anzeige muss klar zwischen verbraucht und verfügbar unterscheiden. Touch: Aktualisieren, Einstellungen, Verbindung, Helligkeit, Abmelden, Geräteinfo. Fehlende Zeitfenster ausblenden bzw. N/A. Keine fiktiven Live-Werte. Nachtmodus und periodische Dimmung/Pixelverschiebung gegen Einbrennen, soweit Treiber dies ermöglichen.
+A fallback was considered only if the provider authorized transferring a separate isolated `CODEX_HOME` session through a protected local USB channel. Do not use LAN HTTP or share a refresh token between the CLI and display. The owner performs sign-in; agents receive no real tokens. Until authorization is documented, use synthetic fixtures only.
 
-Erststart: passwortgeschützter, zeitlich begrenzter Setup-Hotspot mit zufälligem Gerätepasswort; physisch aktivieren. WLAN auswählen, verbinden, Uhr synchronisieren; anschließend Konto anmelden. Setup beenden und AP abschalten. Einstellungen lokal per Touch oder zeitlich freigegebener Weboberfläche ändern. Keine dauerhafte ungeschützte Web-Administration. mDNS codex-display.local optional, IP am Display anzeigen. Sensible Änderungen und Updates nur authentifiziert und geschützt; kein Token-Export. Factory Reset mit physischer Bestätigung löscht Credentials und WLAN-Daten.
+Serialize refresh, persist rotated token pairs consistently, and account for power loss before commit. Require new sign-in on `invalid_grant`. After HTTP 401, retry at most once after refresh; do not bypass 403. Honor `Retry-After` on 429 and back off with jitter on network failures. Default to five minutes, configurable from 5 to 15. Mark the last good data as stale or offline after failures.
 
-## 7. Sicherheit und Datenschutz
-TLS-Zertifikats- und Hostnameprüfung verpflichtend; vertrauenswürdige Zeit vor HTTPS sicherstellen. Keine insecure-Flags. Zugangsdaten verschlüsselt in NVS speichern, Schutz der Schlüssel und Flash-Verschlüsselung nach ESP-IDF-Konzept dokumentieren. Irreversible eFuse-/Secure-Boot-Schritte erst nach Hardwaretest, Recovery-Plan und ausdrücklicher Freigabe des Besitzers. Keine echten Credentials im Simulator oder in CI. Logs redigieren; nur Statuscodes und Fehlerkategorien. Keine Telemetrie an Drittanbieter. Keine Router-Portfreigaben. Setup gegen CSRF, unautorisierte Zugriffe und Replay angemessen absichern; bei fehlendem sicheren Webkanal sensible Einrichtung ausschließlich lokal per USB/Touch. Abmelden löscht lokale Tokens; serverseitigen Widerruf nur falls unterstützt, sonst Benutzer auf Account-Sicherheitsoptionen verweisen.
+## 6. UI and setup
 
-## 8. Build, Erstinstallation und Updates
-Windows: Git, VS Code und offizielle ESP-IDF-Erweiterung installieren. Exakte SDK-Version aus Basisprojekt übernehmen und pinnen. Originalfirmware zuerst bauen, Original-/Recovery-Image und Flash-Anleitung sichern, Display per USB-C-Datenkabel verbinden. COM-Port im Geräte-Manager ermitteln. Im ESP-IDF-Terminal im tatsächlichen Projektordner beispielhaft:
-```
+Use the existing design as reference. Capture actual 480×480 simulator screenshots with mock data, not generated images. Show Codex, remaining percentages, countdown per window, Wi-Fi status, and last success. Proposed thresholds: green above 40%, yellow 21–40%, red at or below 20%. Add non-color cues and distinguish used from remaining. Touch controls: refresh, settings, connection, brightness, sign-out, and device information. Hide absent windows or show N/A. No invented live values. Use night mode, idle dimming, and pixel shifting where supported.
+
+First boot opens a time-limited, randomly password-protected hotspot only after physical activation. Select Wi-Fi, connect, set the clock, then sign in separately. Close the hotspot afterward. Change settings by touch or a time-limited local UI. No persistent unauthenticated admin portal. Optional mDNS: `codex-display.local`; show the IP on screen. Authenticate sensitive changes and updates and never offer token export. A physically confirmed factory reset removes credentials and Wi-Fi settings.
+
+## 7. Security and privacy
+
+Require TLS CA and hostname verification with trusted time. No insecure flags. Encrypt credentials in NVS and document key and flash protection. Hardware fuses and Secure Boot changes require a hardware test, a recovery plan, and explicit owner approval. Do not use real credentials in the simulator or CI. Log only status codes and error categories. No third-party telemetry or port forwarding. Defend setup against CSRF, unauthorized access, and replay; if a secure web channel is unavailable, use USB or touch for sensitive settings. Signing out clears local tokens. Revoke them server-side only if supported, otherwise direct the owner to account security settings.
+
+## 8. Builds, installation, and updates
+
+On Windows, install Git, VS Code, and the official ESP-IDF extension. Pin the exact SDK version from the baseline. Build the original firmware first, save recovery images and instructions, connect via USB-C data cable, and identify the correct COM port in Device Manager. Example from the firmware directory:
+
+```powershell
 idf.py set-target esp32s3
 idf.py build
 idf.py -p COM5 flash monitor
 ```
-COM5 ersetzen; Upstream-Build-Skripte und Partitionslayout beachten. Monitor mit Ctrl+] verlassen. Erst Display/Touch/Netzwerk testen, dann eigene Firmware flashen. Kein erase-flash ohne bewusste Bestätigung; löscht ggf. Einstellungen. Boot-/Reset-Prozedur anhand exakter Board-Dokumentation verifizieren, nicht raten. Nach Installation PC trennen und über 5-V-USB-Netzteil betreiben.
 
-OTA: zwei geeignete App-Partitionen und otadata, ausreichend Flash prüfen. Authentifizierter Upload oder signierte Release-Datei über HTTPS; Image-Kompatibilität, Signatur/Integrität und Version prüfen, keine willkürlichen Images akzeptieren. In inaktive Partition schreiben, Neustart, Selbsttest, erst dann als gültig markieren; bei Fehlstart Rollback. Unterbrochener Upload darf aktive Firmware nicht beschädigen. Konfigurationsmigration versionieren und rückwärtskompatibel halten. USB-Recovery muss erhalten bleiben. Release enthält App-BIN für OTA, vollständiges USB-Flash-Paket mit Offsets/Manifest, SHA-256, Versionshinweise und Anleitung. Keine Secrets im Build.
+Replace `COM5`; follow upstream build and partition instructions. Exit the monitor with `Ctrl+]`. Test display, touch, and networking before flashing a new build. Do not use `erase-flash` without deliberate approval. Verify boot/reset steps against the exact board documentation. After installation, disconnect the PC and use a 5 V USB supply.
 
-## 9. Agenten-Aufträge und Reihenfolge
-P0 – Lead/Analyst: Quellen, Lizenz, Hardware, SDK und Auth-Vertrag prüfen; ADRs und tatsächliche Build-Schritte dokumentieren. Abbruch bei inkompatibler Lizenz oder blockierter direkter Auth/Usage. Ergebnis: verifizierter PLAN.md und Upstream-SHAs.
+OTA needs two suitable app partitions, `otadata`, and enough flash. Use an authenticated upload or signed HTTPS release. Verify compatibility, signature or integrity, and version. Write the inactive partition, reboot, run self-tests, and only then confirm the boot. Roll back on failure. Interruptions must not damage the active firmware. Version configuration migrations and keep them backward compatible. Retain USB recovery. Releases include the OTA app BIN, full USB bundle with offsets and manifest, checksums, release notes, and instructions. Do not put secrets in builds.
 
-P1 – Firmware Engineer: Original-Build, Simulator und Hardware-Baseline; Mock-Provider, Datenmodell, UI-Screenshot. Ergebnis: reproduzierbarer Build, keine UI-Neuentwicklung. Hardwaretests durch Besitzer ausführen lassen und Ergebnisse dokumentieren.
+## 9. Development phases
 
-P2 – Network/Auth Engineer: WLAN, SNTP, TLS, autorisierte direkte Codex-Abfrage, getrennte Anmeldung, Refresh und geschützte Speicherung. Erst technische Machbarkeit demonstrieren, bevor OTA oder UI-Ausbau. Ergebnis: echte Daten auf Gerät ohne Host; Testbericht ohne Geheimnisse.
+- **P0, analysis:** Review sources, licenses, hardware, SDK, and auth contract. Record decisions and build steps. Stop on incompatible licensing or unsupported direct auth or usage. Deliver a verified `PLAN.md` and upstream SHAs.
+- **P1, firmware baseline:** Build original firmware and simulator; define mock provider and data model and capture the UI. No redesign. Record actual owner hardware results separately.
+- **P2, network/auth:** Wi-Fi, SNTP, TLS, authorized direct reads, separate sign-in, refresh, and protected storage. Prove real data without a host before extending UI or OTA. Keep evidence secret-free.
+- **P3, UI/integration:** Connect the live provider, add status/countdown and touch/brightness/night controls, and provide simulator captures and tested build.
+- **P4, release:** USB scripts, OTA layout and rollback, CI, packages, setup, and recovery. Deliver a reproducible release pipeline.
+- **P5, test and independent review:** Unit, integration, and physical tests, plus security, licensing, and error handling. State blockers and tests not run. Integrate after gates pass; coordinate concurrent changes to the same auth or UI interfaces.
 
-P3 – UI/Integration Engineer: Mock durch Live-Provider ersetzen, Status/Countdown, Setup und Touch, Helligkeit/Nachtmodus. Ergebnis: Simulatorbilder und getesteter Firmware-Build.
+## 10. Acceptance criteria (definition of done)
 
-P4 – Release Engineer: USB-Skripte, OTA/Partitionsschema und Rollback, CI, Release-Artefakte, Installations- und Recovery-Anleitung. Ergebnis: reproduzierbare Release-Pipeline.
+- AC01: A clean build reproduces with pinned dependencies; CI passes.
+- AC02: The 480×480 UI boots, touch works, and real screenshots are available.
+- AC03: Quota matches the authorized reference for the same account and time, including rounding and absent windows.
+- AC04: At least 24 hours on a USB power adapter and Wi-Fi with the PC off, no relay or home server, and refreshed data.
+- AC05: Independent refresh after expiry or during a controlled test; invalid refresh requires sign-in without a loop.
+- AC06: Exercise Wi-Fi outage, DNS/TLS errors, HTTP 401/403/429/5xx, invalid JSON, and missing windows; mark old data stale.
+- AC07: Power loss and reboot retain configuration and valid credentials; factory reset removes them.
+- AC08: No secrets in Git, logs, CI artifacts, or web responses; TLS checks and protected setup are active.
+- AC09: Test successful OTA, rejected wrong or corrupted image, interruption, rollback, and documented USB recovery.
+- AC10: Test night mode, manual refresh, and burn-in mitigation; network operations do not block UI.
+- AC11: README, architecture, security, flashing guide, license notices, release assets, and test report are complete.
+- AC12: The owner verifies physical hardware and real authentication. Simulator or mock-only testing is insufficient.
 
-P5 – Test Engineer und unabhängiger Reviewer: Unit-/Integrations-/Hardwaretests, Sicherheit, Lizenz, Fehlerbehandlung. Review muss Blocker und nicht durchgeführte Tests offen ausweisen. Lead integriert erst nach bestandenem Gate; keine parallelen Änderungen an denselben Auth-/UI-Schnittstellen ohne Abstimmung.
+## 11. Handoff
 
-## 10. Abnahmekriterien (Definition of Done)
-AC01: Firmware baut reproduzierbar aus sauberem Checkout mit gepinnten Abhängigkeiten; CI grün.
-AC02: 480×480 UI startet, Touch funktioniert; tatsächliche Screenshots bereitgestellt.
-AC03: Anzeige entspricht autorisierter Codex-Referenz desselben Kontos zum selben Zeitpunkt (Rundung dokumentieren); fehlende Fenster korrekt.
-AC04: Gerät läuft mindestens 24 Stunden ausschließlich an Netzteil und WLAN, PC ausgeschaltet; kein Relay oder Heimserver erforderlich.
-AC05: Eigenständiger Refresh nach Ablauf bzw. kontrolliertem Refresh-Test; ungültiger Refresh fordert Re-Login, keine Endlosschleife.
-AC06: WLAN-Ausfall, DNS-/TLS-Fehler, HTTP 401/403/429/5xx, ungültiges JSON und fehlende Zeitfenster getestet; letzte Daten als veraltet markiert.
-AC07: Stromausfall/Neustart erhält Konfiguration und gültige Credentials; Factory Reset entfernt sie.
-AC08: Keine Secrets in Git, Logs, CI-Artefakten oder Webantworten; TLS-Prüfung aktiv; Setup-Zugriff geschützt.
-AC09: OTA erfolgreich, beschädigtes/falsches Image abgewiesen, unterbrochener Upload und Rollback getestet; USB-Recovery dokumentiert.
-AC10: Nachtmodus, manuelle Aktualisierung und Einbrennschutz getestet; Netzwerkoperationen blockieren UI nicht.
-AC11: README, Architektur, Security, Flash-Anleitung, Lizenzhinweise, Release-Artefakte, Testbericht vollständig.
-AC12: Alle Hardwaretests mit realem Gerät und echte Authentifizierung durch Besitzer bestätigt. Simulator/Mock allein genügt nicht.
+`AGENTS.md` points to requirements, architecture boundaries, secret-handling rules, build/test commands, and acceptance criteria. The lead opens dependency-ordered issues and every PR explains summary, tests, risks, and open items. Do not publish, burn eFuses, delete production data, or access real accounts without approval.
 
-## 11. Übergabe an Agenten und Besitzer
-AGENTS.md soll die Muss-Anforderungen, Architekturgrenzen, Geheimnisregeln, Build-/Test-Befehle und Definition of Done referenzieren. Diese Spezifikation unter docs/SPECIFICATION.md ablegen. Lead erstellt Issues mit Abhängigkeiten und Akzeptanzkriterien je Phase. Jede PR enthält Zusammenfassung, Tests, Risiken und offene Punkte; keine Behauptung über nicht ausgeführte Tests. Keine Veröffentlichung, kein eFuse-Brennen, kein Löschen produktiver Daten oder tatsächlicher Kontozugriff ohne Freigabe.
+The owner authorizes repository access, prepares the Windows toolchain, connects a data cable, flashes the baseline, performs hardware tests, confirms OpenAI sign-in personally, and reviews the UI. After acceptance, use USB power and turn off the PC.
 
-Besitzer: GitHub-Repo anlegen und Agenten autorisieren; Windows-Toolchain installieren; Display per Datenkabel anschließen; Baseline flashen; reale Hardwaretests durchführen; OpenAI-Anmeldung selbst bestätigen; endgültige UI anhand Simulator/Hardware freigeben. Anschließend USB-Netzteil anschließen und PC ausschalten.
+The lead reviews Gate 0 and upstream sources, documents the baseline and pinned dependencies, and prioritizes P1 and P2. Prove direct quota without an external host before extending the UI. Treat absent hardware or authorization as blockers, not passing tests.
 
-Startauftrag für Lead-Agent: „Lies docs/SPECIFICATION.md vollständig. Prüfe zunächst Gate 0 und die aktuellen Upstream-Quellen. Erstelle eine Ist-Analyse, gepinnte Versionen, ADRs und einen nach Abhängigkeiten sortierten Issue-Backlog. Implementiere danach P1 und P2 als erste Meilensteine. Beweise direkte Codex-Abfrage ohne externen Host, bevor du das UI erweiterst. Halte dich an Sicherheits- und Lizenzregeln. Dokumentiere Build- und Testergebnisse ehrlich; fehlende Hardware oder Authentifizierung sind Blocker, keine bestandenen Tests.“
+## 12. Risks and open decisions
 
-## 12. Risiken und offene Entscheidungen
-Die kombinierte Firmware existiert noch nicht als getestetes Produkt. Wichtigster Blocker: direkte OAuth-/Usage-Nutzung auf ESP32 und langfristige Zulässigkeit/Stabilität der internen Schnittstelle. Zweitens: tatsächliche Kompatibilität der Basisprojekte, Speicherbedarf und SDK-Version. Drittens: sichere Speicherung und OTA-Partitionslayout. Wenn direkte Abfrage technisch oder aufgrund von Anbieterbedingungen nicht möglich ist, Besitzer informieren; nicht stillschweigend einen Server einführen. Design ist erst nach Simulator-/Hardware-Freigabe verbindlich. Kosten: bestelltes Display plus ggf. USB-Datenkabel, 5-V-Netzteil und Standfuß; keine zusätzlichen laufenden Dienste vorgesehen. Keine belastbare Aufwandsschätzung vor Gate 0 und Auth-Prototyp.
+The combined standalone design was not a tested product. Main risk: supported direct OAuth/quota access on the ESP32 and stability of the internal interface. Other risks: board and SDK compatibility, memory usage, secure storage, and the OTA layout. If direct reads are technically unsupported or not allowed, tell the owner rather than silently adding a server. Simulator and hardware approval are required before finalizing the design. Expected cost: the display, optional cable, 5 V supply, and stand; no ongoing service was planned. Do not estimate delivery before Gate 0 and an auth prototype.

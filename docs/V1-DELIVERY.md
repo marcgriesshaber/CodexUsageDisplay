@@ -1,57 +1,35 @@
-# Version 1: USB, WLAN und OTA
+# Standalone v1 delivery plan: USB, Wi-Fi, and OTA
 
-**Ziel für das erste stabile Release, keine Gerätefreigabe.** Die flashbare USB-Vorschau braucht einen Windows-Begleitdienst. Im getrennten, geschützten Entwicklungsprofil sind WLAN-Eingabe per Touch und signierte OTA-Updates implementiert. Ein eigener Codex-Login, Token-Erneuerung und der direkte Abruf des Abonnementkontingents fehlen. Die Profile und ihre Prüfgrenzen sind in der [Abnahmematrix](AC-AUDIT.md) getrennt aufgeführt.
+**Historical standalone target, not a device release.** The flashable USB preview used a Windows companion. The separate protected development build implemented touchscreen Wi-Fi setup and signed OTA, but not device account login, refresh, or direct Codex quota. See the [acceptance audit](AC-AUDIT.md) for what each profile demonstrated and the [current companion guide](GETTING-STARTED.md) for shipping firmware.
 
-## Einmalige Installation und WLAN
+## Initial installation and Wi-Fi
 
-1. Unter Windows das passende USB-Paket entpacken und die **mitgelieferte** Anleitung verwenden. Neue Vorschaupakete erlauben die interaktive Portauswahl, ältere benötigen `--port COM…`. Ohne `--flash` wird nur das Paket geprüft. Das geschützte Paket erlaubt keinen Schreibvorgang.
-2. Am Gerät `WLAN einrichten` wählen. Nur nach physischer Freigabe startet der zeitlich begrenzte, zufällig passwortgeschützte Setup-Hotspot. Das Telefon verbindet sich lokal und wählt das 2,4-GHz-Heimnetz. ESP-IDF Unified Provisioning mit Security 2 ist der bevorzugte Weg; vor Festlegung Smartphone-Client und Gerätefluss praktisch prüfen. Falls das nicht verlässlich funktioniert, WLAN-Eingabe direkt per Touch statt eines unverschlüsselten Webformulars.
-3. Neue WLAN-Daten erst nach erfolgreicher Verbindung übernehmen; bei Fehler alte Einstellungen erhalten. Nach Erfolg oder Timeout Setup schließen. Reconnect ohne PC, Netzwerkwechsel erneut physisch freigeben. Codex-Anmeldung separat, nach Gate 0; kein OpenAI- oder GitHub-Token im WLAN-Setup.
+1. On Windows, extract the appropriate USB package and follow **its included instructions**. Newer previews support interactive port selection; older packages require `--port COM…`. Without `--flash` only validation runs. The protected package refuses writes.
+2. The standalone design requires physical confirmation before opening a time-limited, randomly password-protected setup hotspot. A phone connects locally and supplies the 2.4 GHz network. ESP-IDF Unified Provisioning with Security 2 was preferred, pending phone and device verification. If unavailable, use touch entry rather than an unencrypted browser form.
+3. Save new Wi-Fi settings only after connecting. Keep the old network on failure. Close setup on success or timeout, reconnect without a PC, and require physical confirmation to change networks. Account sign-in follows Gate 0 and is separate; never supply an OpenAI or GitHub token in Wi-Fi setup.
 
-Das optionale Entwicklungsprofil `METER_WIFI_STANDALONE` startet statt des
-PC-Transports den eigenständigen WLAN-Dienst. `Settings → Wi-Fi` bietet dann
-die direkte Eingabe am Gerät für WPA2-kompatible 2,4-GHz-Netze mit einem
-ASCII-Netznamen und einer ASCII-Passphrase. Das Passwort wird nicht angezeigt.
-Erst nach IPv4-Verbindung wird die neue Konfiguration gespeichert; die
-Wiederverbindung läuft im Hintergrund. Zusätzlich startet **Set up with phone** auf Wunsch einen dreiminütigen, passwortgeschützten Geräte-Hotspot für die iOS-App **ESP SoftAP Provisioning**. Das ist kein Browserportal. [Bedienung und Testgrenzen](DISPLAY-UI.md); [Vergleich der Kontingentquellen](QUOTA-OPTIONS.md).
-Die Eingabe bleibt gesperrt, solange verschlüsselter Speicher oder dessen
-Schlüssel fehlen. Die gewöhnliche USB-Vorschau provisionsiert diesen Speicher
-nicht; sie bleibt unverändert PC-abhängig. Das verschlüsselte Profil nicht auf
-ein unvorbereitetes Board flashen: Vorbereitung, Wiederherstellungsweg und
-ausdrückliche Freigabe für irreversible Schritte fehlen noch.
+The optional `METER_WIFI_STANDALONE` development build runs standalone Wi-Fi instead of the host transport. **Settings → Wi-Fi** accepts an ASCII network name and passphrase for WPA2-compatible 2.4 GHz networks. It hides the password, saves only after reaching IPv4, and reconnects in the background. **Set up with phone** opens a three-minute protected hotspot for the **ESP SoftAP Provisioning** iOS app, not a browser portal. See [display controls and test limits](DISPLAY-UI.md) and [quota sources](QUOTA-OPTIONS.md).
 
-## OTA: Freigegebene Versionen, keine Builds von jedem Commit
+Setup stays locked without encrypted storage and keys. The ordinary USB preview does not provision them and still needs the PC. Do not write the protected profile to an unprepared board; it needs a recovery path and explicit approval for irreversible steps.
 
-Ein getrenntes Entwicklungsprofil (`firmware/sdkconfig.ota-development`) definiert
-die Flash-Grundlage: 4 MiB Factory-App, zwei 4-MiB-OTA-Slots und `otadata`. Die
-Adressen von NVS, PHY und der Factory-App bleiben gleich. Die bisherige, im
-Firmwarecode nicht genutzte SPIFFS-Partition entfällt in diesem Profil. Bei
-zusätzlich aktiviertem OTA, eingebettetem öffentlichem Prüfschlüssel und gesetzter
-Release-URL baut die App mit HTTPS-Download, Signaturprüfung und Rollback.
-Die App bestätigt einen vorläufigen Start nach der lokalen Initialisierung von
-NVS, Display und Transport; ein realer Boot- und Rollback-Test fehlt noch.
-Ein vorhandenes USB-Vorschaulayout lässt sich nicht per OTA migrieren.
-Das Profil ist **nicht** für das aktuelle USB-Release oder produktives Flashen
-freigegeben. Den regulären Build und seine Partitionstabelle ändert es nicht.
+## OTA: approved releases, not a build from every commit
 
-`scripts/ota-manifest.py` erzeugt und prüft das signierte Artefakt lokal
-(Python 3.11+, OpenSSL). Es bindet stabile Version, Board-ID, Dateiname, Größe
-und SHA-256 des Images an eine abgesetzte ECDSA-P-256/SHA-256-Signatur. Der
-private Schlüssel bleibt außerhalb von Repo und Artefaktordner. Das Entwicklungsprofil
-mit Testschlüssel ist kein Release; keine dieser Testdateien veröffentlichen.
+`firmware/sdkconfig.ota-development` uses a 4 MiB factory app, two 4 MiB OTA slots, and `otadata`. NVS, PHY, and factory app addresses do not change; the unused SPIFFS partition is removed. With OTA enabled, the public key embedded, and a release URL configured, the app builds with HTTPS download, signature verification, and rollback. It confirms a pending boot after initializing NVS, display, and transport. Physical boot and rollback were not yet verified in this profile. An existing preview layout cannot be migrated over OTA. This profile does not change the regular build or partition table and was not approved for production flashing.
 
-Aus `Einstellungen → Softwareupdate` oder einer periodischen Hintergrundprüfung ermittelt das Gerät die neueste freigegebene stabile Version. v1 installiert erst nach Bestätigung am Gerät. Version, Modell, Hash und Länge sind Teil eines signierten Manifests. Das Gerät prüft HTTPS, Signatur, Kompatibilität und Version, schreibt ausschließlich in die inaktive OTA-Partition und startet erst nach vollständiger Verifikation neu. Zwei OTA-Slots und `otadata` von der USB-Erstinstallation an. Die neue App bestätigt den Start nach lokalen Selbsttests (UI, Konfigurationszugriff, Netzwerk-Task); eine vorübergehende Internet-/Codex-Störung darf kein Rollback auslösen. Bei fehlgeschlagenem Start zurück auf die letzte funktionierende App. USB-Recovery bleibt erhalten. Keine eFuse-Schritte ohne separate Freigabe.
+`scripts/ota-manifest.py` creates and verifies signed artifacts locally with Python 3.11+ and OpenSSL. A detached ECDSA P-256/SHA-256 signature binds the stable version, board ID, filename, image size, and SHA-256. Keep the private key outside the repo and artifacts; never publish development artifacts signed with a test key.
 
-### Downloadquelle und Datenschutz
+The target checks for the newest approved stable version in **Settings → Software update** or during periodic background discovery. v1 installs only after confirmation on the device. It verifies HTTPS, signature, board, version, length, and hash, writes the inactive slot, and only then reboots. Include both slots and `otadata` from the USB bootstrap onward. Confirm the new app after local UI, configuration, and network task self-tests. A temporary internet or Codex outage must not cause rollback. Failed boots return to the last working app. Keep USB recovery available, and get separate approval before any eFuse steps.
 
-**Empfehlung bei öffentlichem Quellcode:** Dasselbe Repository liefert signierte OTA-Images und Manifest über GitHub Releases. Kein zweites Repository, kein PAT auf dem Gerät und kein eigener Update-Server. Wenn der Quellcode privat bleiben soll, ist ein getrenntes, öffentlich lesbares Release-Repo eine Alternative. Veröffentlichung und Sichtbarkeitswechsel brauchen ausdrücklich die Freigabe des Besitzers. OpenAI- und WLAN-Secrets gehören niemals in Builds.
+### Hosting and privacy
 
-Alternativen: Private Release-Downloads brauchen GitHub-Anmeldung mit Leserechten; dafür müsste das Gerät zusätzlich ein GitHub-Credential schützen und erneuern. Nicht empfohlen. Signiertes lokales Update vom Handy erlaubt vollständig private Dateien, erfüllt aber nicht den Wunsch, dass das Gerät die aktuelle Firmware selbst zieht. Für ein dauerhaft privates Release muss diese Entscheidung erneut getroffen werden.
+For public source, serve signed OTA files from GitHub Releases in the same repository without a device PAT or separate server. If source must be private, a separate public asset repository is an option. The owner must explicitly approve visibility and publication. Keep Wi-Fi and OpenAI secrets out of builds.
+
+Private GitHub releases would require protecting and updating a GitHub read credential on the device, so they are not recommended. Signing local updates sent from a phone can keep files private but does not let the device fetch them itself. A permanently private release needs a separate decision.
 
 ## GitHub Actions
 
-- PRs und `main`: gepinnter ESP-IDF-Build, Windows-Tests, Simulator-Smoke-Test und Prüfung, dass das USB-Paket gültig ist und beschädigte Images vor dem Schreiben zurückgewiesen werden. Kein Upload von temporären Screenshots: Das GitHub-Actions-Artefaktkontingent dieses Kontos war erschöpft und hatte den ansonsten erfolgreichen Job rot gemacht.
-- Stabiler Release: separater, explizit freigegebener Vorgang; Build, Versionsprüfung, Signierung, USB-ZIP, OTA-Image und Manifest. Keine Signier- oder Publiziercredentials in PR-Jobs; kein automatisches Veröffentlichen aus einem PR. Nur die freigegebenen OTA-Dateien in den getrennten Downloadkanal kopieren.
-- Vor dem ersten Release auf dem realen Board prüfen: Einrichtung per Smartphone und erneute Verbindung nach Stromverlust; USB-Erstinstallation; gültiges OTA; falsche Signatur/Board/Version; Abbruch mitten im Download; Rollback nach fehlerhaftem Start und USB-Recovery. Budget-Authentifizierung und vollständige Abnahme bleiben in den bestehenden Issues.
+- PRs and `main`: pinned ESP-IDF build, Windows tests, simulator smoke, USB package checks, and rejection of corrupted images before writes. Do not upload transient screenshot artifacts as a CI requirement; this previously failed a passing job when the artifact quota ran out.
+- Stable release: separately approved build, version checks, signing, USB ZIP, OTA image, and manifest. No signing or publishing credentials in PR jobs and no publishing from a PR. Copy only approved OTA files into the download channel.
+- Before the first standalone release, verify phone setup and reconnect after power loss, USB bootstrap, valid OTA, rejection of wrong signature, board, and version, an interrupted download, failed-boot rollback, and USB recovery on real hardware. Track quota authentication and acceptance in the existing issues.
 
-Referenzen: [ESP-IDF OTA](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-reference/system/ota.html), [Unified Provisioning](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-reference/provisioning/provisioning.html), [GitHub Release-Dateien](https://docs.github.com/en/rest/releases/assets).
+References: [ESP-IDF OTA](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-reference/system/ota.html), [Unified Provisioning](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/api-reference/provisioning/provisioning.html), and [GitHub release assets](https://docs.github.com/en/rest/releases/assets).

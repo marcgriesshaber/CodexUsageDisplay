@@ -1,6 +1,5 @@
 # 🤝 Contributing
 
-**English** | [简体中文](CONTRIBUTING.zh-CN.md)
 
 Thank you for helping improve CodexMeter. The project spans a Windows host service,
 a Python BLE helper, shared firmware policies and UI, and hardware-specific device
