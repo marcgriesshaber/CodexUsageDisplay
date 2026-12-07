@@ -44,7 +44,8 @@ test("public documentation omits the private host fingerprint and stale visibili
 
 test("gallery labels simulator quotas and the hardware demonstration as synthetic", async () => {
   const gallery = await read("docs/SCREENSHOTS.md");
-  assert.match(gallery, /simulator captures use synthetic quota and reset data/u);
+  assert.match(gallery, /They use synthetic accounts and quota data\./u);
+  assert.match(gallery, /The QR code and network details are demo values/u);
   assert.match(gallery, /simulator's synthetic 73% \/ 6d 3h fixture/u);
 });
 

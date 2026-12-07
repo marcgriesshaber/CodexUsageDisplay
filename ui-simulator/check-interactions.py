@@ -116,8 +116,8 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
             pointer.key(0xff51)  # XK_Left
             expect('keyboard-overview', overview_text, absent=('usage details',))
             if not standalone:
-                for key, label, words in (('y', 'connecting', 'wird verbunden'),
-                                          ('f', 'finding', 'pc wird gesucht')):
+                for key, label, words in (('y', 'connecting', 'connecting to your home wi-fi'),
+                                          ('f', 'finding', 'finding your computer')):
                     pointer.key(ord(key))
                     before = expect(label, words).crop((86, 246, 394, 268))
                     sleep(.31)

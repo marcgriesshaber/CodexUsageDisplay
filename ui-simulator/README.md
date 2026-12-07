@@ -100,6 +100,24 @@ touches the device or its storage.
 Use deterministic screenshots to compare layout changes in a review. The command above
 stores them under `ui-simulator/screenshots/`, which is ignored by Git.
 
+For the [project gallery](../docs/SCREENSHOTS.md), use the actual packaged companion
+with synthetic provider processes. From the repository root on Linux after building:
+
+```bash
+out=$(mktemp -d)
+python3 scripts/package-setup.py "$out/package"
+python3 -m zipfile -e "$out/package/CodexMeter-Setup.zip" "$out/runtime"
+METER_TEST_PACKAGE="$out/runtime" METER_TEST_FRAMES="$out" \
+  METER_TEST_SIMULATOR="$PWD/ui-simulator/build/codex_meter_ui_simulator" \
+  node --test test/companion-providers.test.mjs
+SDL_VIDEODRIVER=dummy ui-simulator/build/codex_meter_ui_simulator \
+  --scenario setup --page overview --screenshot "$out/wifi-setup.bmp"
+```
+
+Convert the BMPs to PNG without resizing. The fixture's `codex.bmp` shows both
+providers; `codex-only.bmp`, `claude-only.bmp`, and `claude-details.bmp` show the
+other gallery states. The Wi-Fi screenshot encodes only the demo network.
+
 **Standalone Wi-Fi and OTA fixture**
 
 Build with `-DMETER_SIMULATOR_STANDALONE=ON` in a different build directory to
