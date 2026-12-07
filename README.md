@@ -30,8 +30,8 @@ Choose **Install the companion service only** or **Set up a new display**. New-d
 
 ## Screenshots
 
-<img src="docs/assets/companion/parallel.png" width="260" alt="Codex and Claude Code quotas on the same display"> <img src="docs/assets/companion/claude-details.png" width="260" alt="Claude Code details with five-hour and seven-day allowances and reset times">
+<img src="docs/assets/companion/parallel.png" width="220" alt="Codex and Claude Code quotas on the same display"> <img src="docs/assets/companion/codex.png" width="220" alt="Codex-only overview with a quota ring and reset countdown"> <img src="docs/assets/companion/codex-details.png" width="220" alt="Codex-only details showing the five-hour limit and an example Codex Spark quota">
 
-Simulator captures with sample data. See the [full gallery](docs/SCREENSHOTS.md) for single-provider views and Wi-Fi setup.
+Simulator captures with sample data: **both providers**, **Codex-only overview**, and **Codex-only details**. See the [full gallery](docs/SCREENSHOTS.md) for Claude-only views and Wi-Fi setup.
 
 [Documentation](docs/README.md) · [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)
