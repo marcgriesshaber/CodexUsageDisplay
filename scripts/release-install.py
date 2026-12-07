@@ -539,6 +539,39 @@ def restart(node, anchor):
         raise ValueError('Owner service restart failed')
 
 
+def find_node():
+    executable = 'node.exe' if os.name == 'nt' else 'node'
+    for entry in os.get_exec_path():
+        if Path(entry).is_absolute() and (found := shutil.which(str(Path(entry) / executable))):
+            return found
+    raise ValueError('Install Node.js 20+ and put it on PATH')
+
+
+def start_installed_service(home, state):
+    tag = state['tag']
+    if 'trial' in state:
+        raise ValueError(f'An update from {tag} was interrupted. Run --update-companion to recover it.')
+    approved = terminal_choice(
+        f'Companion {tag} is installed but not listening. Start it with its existing local network settings?',
+        [(False, 'Cancel'), (True, 'Start the installed service')])
+    if not approved:
+        print('Installation cancelled. No changes were made.')
+        return 1
+    with owner_lock(home):
+        if read_state(home) != state:
+            raise ValueError('The installed companion changed during setup. Run the installer again.')
+        if not check_new_host(home):
+            try:
+                restart(find_node() if not WINDOWS else None, home / state['anchor'])
+                check_health(tag)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                raise ValueError(f'Could not start the installed companion ({tag}): {exc}. '
+                                 f'If its task or service definition is missing, retry with --service-only --version {tag}. '
+                                 'Keep your pairing and installation files.') from exc
+    print(f'The companion service is running ({tag}). No version change, USB access or pairing.')
+    return 0
+
+
 def update(home, state, candidate, node, tag, digest):
     if not state:
         raise ValueError('No signed managed installation. Install once with --skip-flash first.')
@@ -602,10 +635,13 @@ def run(args):
         print('Checking for a companion service on port 8787 ...', flush=True)
         owner = owner_directory(create=False)
         running = check_new_host(owner)
-        installed = read_state(owner) if running else None
-        if installed and intent == 'service' and not (args.version or args.preview or args.advanced):
-            print(f"The companion service is already running ({installed['tag']}). To update it, use --update-companion.")
-            return 0
+        state = read_state(owner)
+        installed = state if running else None
+        if state and intent == 'service' and not (args.version or args.preview or args.advanced):
+            if running:
+                print(f"The companion service is already running ({state['tag']}). To update it, use --update-companion.")
+                return 0
+            return start_installed_service(owner, state)
     token = gh_token() if args.draft else None
     print('Checking GitHub for a compatible release ...', flush=True)
     if args.update_companion and not args.version:
@@ -616,11 +652,7 @@ def run(args):
     version = semver(tag)
     if args.update_companion and (not version or not version[3]):
         raise ValueError('Companion updates require a stable semantic version')
-    executable = 'node.exe' if os.name == 'nt' else 'node'
-    node = next((found for entry in os.get_exec_path() if Path(entry).is_absolute()
-                 if (found := shutil.which(str(Path(entry) / executable)))), None)
-    if not node:
-        raise ValueError('Install Node.js 20+ and put it on PATH')
+    node = find_node()
     print(f'Selected release: {tag}' + (' (authenticated draft)' if args.draft else ''), flush=True)
     with tempfile.TemporaryDirectory(prefix='codex-meter-download-') as temp:
         temp = Path(temp)

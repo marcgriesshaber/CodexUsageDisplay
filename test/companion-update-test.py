@@ -137,6 +137,48 @@ class CompanionTest(unittest.TestCase):
         self.assertIn('strictly newer',self.run_release('2.0.0',bundle('2.0.0'),*flags)[1])
         self.assertEqual((self.home/'pairing-fixture').read_bytes(),b'owner-state')
 
+    def test_service_only_starts_stopped_signed_installation_without_selecting_a_release(self):
+        tag = '2.0.0'
+        self.assertEqual(self.run_release(tag,bundle(tag),'--version',tag,'--skip-flash'),(0,''))
+        self.stop()
+        state = self.home/'current.json'
+        before = state.read_bytes()
+        hook = (self.home/'statusline.cjs').read_bytes()
+        identity = self.home/'pairing-fixture'
+        identity.write_bytes(b'owner-state')
+        slots = set(self.home.glob('slot-*'))
+        def choose(question, options):
+            self.assertIn(f'Companion {tag} is installed but not listening', question)
+            self.assertIn('existing local network settings', question)
+            self.assertEqual(options, [(False, 'Cancel'), (True, 'Start the installed service')])
+            return consent
+        def still_installed():
+            self.assertEqual(state.read_bytes(), before)
+            self.assertEqual(identity.read_bytes(), b'owner-state')
+            self.assertEqual((self.home/'statusline.cjs').read_bytes(), hook)
+            self.assertEqual(set(self.home.glob('slot-*')), slots)
+        with (patch.object(i,'api_json') as api, patch.object(i,'terminal_choice',side_effect=choose),
+              contextlib.redirect_stderr(io.StringIO()) as err, patch.object(err,'isatty',return_value=True)):
+            consent = False
+            self.assertEqual(i.main(['--service-only']),1)
+            self.assertIsNone(self.proc)
+            still_installed()
+            consent = True
+            with patch.object(i,'restart',side_effect=ValueError('Owner service restart failed')):
+                self.assertEqual(i.main(['--service-only']),1)
+                self.assertIn(f'--service-only --version {tag}',err.getvalue())
+                still_installed()
+            # A different process can claim the port while the consent prompt is open.
+            with (patch.object(i,'check_new_host',side_effect=[False,ValueError('Port already in use')]),
+                  patch.object(i,'restart') as restart):
+                self.assertEqual(i.main(['--service-only']),1)
+                restart.assert_not_called()
+                still_installed()
+            self.assertEqual(i.main(['--service-only']),0)
+            api.assert_not_called()
+        self.real_health(tag,1,self.port)
+        still_installed()
+
     def retry_install(self, target, first):
         # Real signed ZIP, wizard gates, entry point and daemon; only the manager and input are doubled.
         buf=io.BytesIO()
