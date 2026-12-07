@@ -1,51 +1,22 @@
-# 🛡️ Security Policy
+# Security policy
 
-
-## 📦 Supported versions
+## Supported versions
 
 | Version | Security fixes |
 | --- | --- |
-| `main` | Supported |
-| Latest GitHub Release, when published | Supported |
-| Older releases, tags, and historical commits | Not maintained separately |
+| `main` | Fixes land here first |
+| [Latest stable release](https://github.com/marcgriesshaber/CodexUsageDisplay/releases/latest) | Update to the latest stable release when a fix ships |
+| Older releases and previews | Not maintained separately |
 
-Tags and releases are not long-term support branches unless explicitly stated.
-Security fixes land on `main` first. Maintainers then decide whether to publish
-a new release.
+## Report a vulnerability privately
 
-## 🔒 Report a vulnerability privately
+Use [Report a vulnerability](https://github.com/marcgriesshaber/CodexUsageDisplay/security/advisories/new) on this repository. Do not open a public issue or post credentials, pairing tokens, personal quota data, or unredacted logs. For a finding that affects only the original Waveshare project, use its upstream reporting channel instead.
 
-Use this repository's private
-[Report a vulnerability](https://github.com/waveshareteam/codex-meter/security/advisories/new)
-workflow. GitHub Private Vulnerability Reporting is enabled so reporters can submit a
-structured report directly to repository administrators without opening a public issue.
-Do not disclose vulnerabilities, credentials, pairing tokens, personal quota data,
-reusable exploit steps, or unredacted logs in a public issue, discussion, or screenshot.
+Include the affected release or commit, operating system, firmware and board versions, affected component, impact, and the minimum information needed to reproduce the issue. Use synthetic data wherever possible. Maintainers will triage the report and coordinate disclosure and upgrade guidance; no fixed response time is promised.
 
-Include the affected version, host and firmware environment, reproduction
-conditions, observed impact, and any suggested mitigation. Coordinate public
-disclosure only after maintainers have confirmed the issue and prepared a fix
-and upgrade guidance. The project does not currently promise a fixed response
-SLA, but maintainers will acknowledge reproducible security reports as soon as
-practical.
+## Deployment boundaries
 
-## 🧱 Current security boundaries
-
-- OpenAI sign-in data, OAuth tokens, and browser cookies are never written to
-  the ESP32. The host sends only a minimized usage snapshot to the device.
-- Wi-Fi `/api/device` uses a nonce and HMAC-SHA256 for mutual authentication and
-  integrity, but its HTTP payload remains **plaintext**. Bind it only to a
-  trusted, private LAN.
-- BLE v1 uses a challenge, mutual proof of key possession, and a snapshot HMAC,
-  but does not currently enable BLE link-layer encryption, OS pairing, or
-  bonding. HMAC does not provide confidentiality: a nearby observer may still
-  see usage JSON after a connection is established.
-- The pairing token is the shared secret for both Wi-Fi and BLE. Treat it like a
-  password; never place it in issues, logs, URLs, BLE advertisements, or
-  screenshots.
-- Radio interference, denial of service, Bluetooth congestion, upstream service
-  outages, and compromise of the trusted host computer are risks the current
-  protocol cannot fully eliminate.
-
-For the complete protocol and threat boundaries, see
-[docs/transport.md](docs/transport.md).
+- **Keep the companion on a trusted LAN.** The current stable firmware uses Wi-Fi. Device requests and responses are authenticated with a shared pairing secret and HMAC-SHA256, but the HTTP payload is not encrypted. Do not forward the service port or expose it to the internet. Use the dashboard and local diagnostics only on the companion computer.
+- **Account credentials stay on the companion.** The display receives quota snapshots, not provider sign-in credentials. Treat the pairing secret and temporary Wi-Fi setup credentials as passwords. Keep them out of source, logs, screenshots, and reports. If a real credential is exposed, revoke or rotate it before treating deletion as remediation.
+- **Use official release assets.** The normal companion launcher checks the signed companion manifest. The display checks signed OTA manifests and verifies firmware before switching slots. A standalone USB checksum detects corruption, not provenance; use trusted packages and follow the [recovery guide](docs/INSTALLATION.md).
+- **Legacy builds differ.** The earlier BLE baseline authenticates the link but does not encrypt usage JSON. Development provisioning and standalone builds have separate constraints. See the [security and transport references](docs/README.md).

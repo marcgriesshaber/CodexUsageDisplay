@@ -1,20 +1,20 @@
 # 🤝 Contributing
 
 
-Thank you for helping improve CodexMeter. The project spans a Windows host service,
-a Python BLE helper, shared firmware policies and UI, and hardware-specific device
+Thank you for helping improve CodexMeter. The project spans a cross-platform companion,
+a legacy Windows BLE helper, shared firmware policies and UI, and hardware-specific device
 integration. Keep contributions focused, reviewable, and verifiable.
 
 ## 🧰 Development environment
 
-- Windows 10/11 and Node.js 20+
+- Windows, macOS, or Linux and Node.js 20+ for companion changes
 - Native Windows Python 3.11+ for BLE changes
 - CMake, a compiler, and SDL2 for the UI simulator
-- ESP-IDF 5.5+ for complete firmware builds
+- The pinned ESP-IDF 5.5.5 environment for complete firmware builds
 
-Run `scripts/prepare-windows.ps1` first to prepare the local Codex runtime. For
-BLE development, also run `scripts/prepare-ble-windows.ps1`. Both scripts create
-machine-local files under `.runtime/`; never commit that directory.
+The host test suite uses synthetic providers and does not require account credentials.
+For owner-operated Windows integration, see the [companion setup guide](docs/COMPANION-SETUP.md).
+The legacy Windows BLE helper uses `scripts/prepare-ble-windows.ps1`. Never commit `.runtime/`.
 
 ## 🔌 Adding hardware support
 
@@ -26,12 +26,11 @@ A hardware-port contribution should:
   sensor, and provisioning adapters;
 - reuse the shared usage snapshot, activity policy, UI model, and transport contracts
   where the hardware permits;
-- document feature differences, build and flashing steps, and known limitations in both
-  English and Simplified Chinese;
+- document feature differences, build and flashing steps, and known limitations in English;
 - add host/build tests where practical and record physical validation for every feature
   claimed as supported; and
 - remain marked experimental until its build, protocol behavior, UI output, and
-  physical-device results are added to the README support matrix.
+  physical-device results are documented in the [test report](docs/TEST_REPORT.md) or an equivalent board-specific guide.
 
 ## 🌿 Branches and commits
 
@@ -53,7 +52,7 @@ request:
 | --- | --- |
 | Node.js host, protocol, or polling | `npm test` |
 | BLE helper | `.\.runtime\ble-venv\Scripts\python.exe -m unittest discover -s ble\tests -p "test_*.py"` |
-| Orientation, battery, or pure firmware logic | `cmake` + `ctest`; see the firmware host tests in the README |
+| Orientation, battery, or pure firmware logic | `cmake -S firmware/host_tests -B firmware/host_tests/build-ci -G Ninja` then build that directory and run `ctest --test-dir firmware/host_tests/build-ci --output-on-failure` |
 | LVGL UI | Build and run the SDL simulator; inspect the overview, details, and every affected state |
 | BSP, Kconfig, or device transport | Complete target build; add physical verification for every affected hardware target |
 | Documentation | `npm run test:docs` and `git diff --check` |
@@ -100,4 +99,5 @@ privately rather than placing personal information in a public issue.
 
 This project is distributed under the [MIT License](LICENSE). By contributing,
 you agree to provide your changes under that license. Third-party components and
-dependencies remain subject to their respective licenses.
+dependencies remain subject to their respective licenses. Preserve attribution and
+update the [third-party notices](THIRD_PARTY_NOTICES.md) when adding distributed dependencies.

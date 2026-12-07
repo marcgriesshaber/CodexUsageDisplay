@@ -34,4 +34,4 @@ Choose **Install the companion service only** or **Set up a new display**. New-d
 
 Simulator captures with sample data. See the [full gallery](docs/SCREENSHOTS.md) for single-provider views and Wi-Fi setup.
 
-[Documentation](docs/README.md) · [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
+[Documentation](docs/README.md) · [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)

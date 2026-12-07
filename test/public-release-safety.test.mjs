@@ -10,19 +10,19 @@ async function read(relativePath, encoding = "utf8") {
   return readFile(path.join(projectRoot, relativePath), encoding);
 }
 
-test("public metadata points to the organization repository", async () => {
-  const files = await Promise.all(
-    [
-      "README.md",
-      "package.json",
-      ".github/ISSUE_TEMPLATE/bug_report.yml",
-      ".github/ISSUE_TEMPLATE/config.yml",
-    ].map((file) => read(file)),
-  );
-  const text = files.join("\n");
-
-  assert.match(text, /github\.com\/waveshareteam\/codex-meter/u);
-  assert.doesNotMatch(text, /github\.com\/Y1hsiaochunnn\/codex-meter/iu);
+test("public metadata and private reporting links point to this repository", async () => {
+  const repo = "https://github.com/marcgriesshaber/CodexUsageDisplay";
+  const reporting = `${repo}/security/advisories/new`;
+  const metadata = JSON.parse(await read("package.json"));
+  assert.equal(metadata.license, "MIT");
+  assert.equal(metadata.repository.url, `git+${repo}.git`);
+  assert.equal(metadata.bugs.url, `${repo}/issues`);
+  assert.equal(metadata.homepage, `${repo}#readme`);
+  for (const file of ["SECURITY.md", ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/ISSUE_TEMPLATE/config.yml"]) {
+    const text = await read(file);
+    assert.ok(text.includes(reporting), file);
+    assert.doesNotMatch(text, /github\.com\/waveshareteam\/codex-meter\/security\/advisories/iu, file);
+  }
 });
 
 test("public documentation omits the private host fingerprint and stale visibility text", async () => {
