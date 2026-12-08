@@ -52,6 +52,8 @@ The launcher prefers `CodexUsageDisplay-TAG-USB-ota.zip` and still supports `USB
 
 An authorized maintainer can check a draft with `--draft --version TAG --dry-run --flash-only` in the [release launcher](GETTING-STARTED.md). A public launcher cannot install draft assets.
 
+For a signed stable draft, the maintainer can also test the existing companion's migration with `--draft --version TAG --update-companion` in an interactive terminal. Only the exact authenticated draft is eligible; background updates never use drafts or inherit GitHub credentials. Test USB separately with `--draft --version TAG --flash-only`. Obtain the launcher from the reviewed source containing the matching public key and keep the draft out of Latest until physical acceptance.
+
 ## Stable releases with signed OTA
 
 The preview pipeline intentionally rejects stable tags. `scripts/package-stable-release.sh` verifies the stable tag against `main` and checks successful CI on the same commit. It builds companion firmware with OTA slots and rollback, creates the USB and companion packages, and signs both manifests locally. Include `companion-manifest.json` and `companion-manifest.sig` with the unchanged setup ZIP. The public verification key is in the repository. Secure its matching private key outside the checkout and use it for subsequent releases. Rotating that key requires a USB update for existing devices. `--draft` creates an unpublished GitHub draft; without it assets stay local.
