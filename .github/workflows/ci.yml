@@ -32,6 +32,11 @@ jobs:
       - name: Exercise the packaged Windows service through the native SCM
         if: runner.os == 'Windows'
         run: ./test/windows-native-service-test.ps1 -Package ./fixture-install
+      - name: Migrate the shipped Windows sign-in task to the packaged native service
+        if: runner.os == 'Windows'
+        env:
+          METER_TEST_SETUP_ZIP: ${{ github.workspace }}/fixture-dist/CodexMeter-Setup.zip
+        run: python -u test/windows-live-migration-test.py -v
       - name: Exercise packaged companion with isolated owner and synthetic provider CLIs
         env:
           METER_TEST_PACKAGE: ${{ github.workspace }}/fixture-install
