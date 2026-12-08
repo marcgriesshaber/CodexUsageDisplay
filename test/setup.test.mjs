@@ -48,7 +48,7 @@ test('Claude-only owner: all host adapters install without preparing or logging 
     options.resolveCodex = async () => { throw Error('no Codex'); };
     options.resolveClaude = () => '/fixture/claude';
     assert.equal(await setup(['--skip-flash'],options),0);
-    assert.equal(calls.filter(c=>!c.includes('-ProbeOnly'))[0][0],platform === 'win32' ? 'install-autostart.ps1' : 'host-service.mjs');
+    assert.equal(calls.filter(c=>!c.includes('-ProbeOnly'))[0][0],platform === 'win32' ? 'windows-service.ps1' : 'host-service.mjs');
     assert.ok(!calls.flat().includes('login'));
   }
   assert.equal(hasFreshOwnerUsage(usage),true); // exactly 0% remaining
@@ -149,12 +149,12 @@ test("phone setup installs the host, sends identity by USB and waits for fresh W
       assert.equal(paired, true);
       return { v: 1, wifi: { enabled: true, lastAuthenticatedRemoteAddress: '192.168.1.10', lastAuthenticatedAt: new Date(Date.now() + 100).toISOString() } };
     }
-    return calls.some(([name, ...args]) => name === "install-autostart.ps1" && args.includes("-StartNow")) ? fresh() : null;
+    return calls.some(([name, action, verb]) => name === "windows-service.ps1" && action === "-Action" && verb === "install") ? fresh() : null;
   };
   options.usbPair = (port, candidate) => {
     assert.equal(port, "COM3");
     assert.equal(candidate, identity);
-    assert.ok(calls.some(([name, ...args]) => name === "install-autostart.ps1" && args.includes("-StartNow")));
+    assert.ok(calls.some(([name, action, verb]) => name === "windows-service.ps1" && action === "-Action" && verb === "install"));
     paired = true;
     return { status: 0 };
   };
@@ -214,13 +214,13 @@ test("owner login is private, and the service runs before pairing without flashi
   assert.match(output.join("\n"), /Fresh owner-account quota verified.*\n[\s\S]*Setup complete/);
 });
 
-test("Windows uses the owner task wrapper and reports pairing timeout, not success", async () => {
+test("Windows uses the native service installer and reports pairing timeout, not success", async () => {
   const { calls, output, options } = harness({ platform: "win32", answers: [true], pairStatus: 2 });
   assert.equal(await setup(["--skip-flash"], options), 2);
-  const [install, status] = calls.filter(([file]) => file === "install-autostart.ps1");
-  assert.ok(install.includes("-OwnerAuthOnly"));
-  assert.deepEqual(install.slice(-3), ["-Bind", "0.0.0.0", "-StartNow"]);
-  assert.equal(status[1], "-Status");
+  const [install, status] = calls.filter(([file]) => file === "windows-service.ps1");
+  assert.deepEqual(install.slice(1), ["-Action", "install", "-NodePath", process.execPath]);
+  assert.deepEqual(status.slice(1), ["-Action", "status", "-NodePath", process.execPath]);
+  assert.ok(!calls.some(([file]) => file === "install-autostart.ps1"));
   assert.deepEqual(calls.at(-1), ["pair-display.mjs"]);
   assert.match(output.join("\n"), /Waiting for pairing/);
   assert.doesNotMatch(output.join("\n"), /Setup complete/);

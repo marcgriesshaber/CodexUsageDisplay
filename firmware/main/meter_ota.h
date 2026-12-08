@@ -12,3 +12,5 @@ const char *meter_ota_status(bool *can_install);
 void meter_ota_begin_boot(void);
 /* Only after display, NVS and local network services have initialized. */
 void meter_ota_confirm_boot(bool healthy);
+/* A pending OTA slot must not trigger a companion upgrade before confirmation. */
+bool meter_ota_release_reportable(void);

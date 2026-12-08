@@ -1,6 +1,6 @@
 # Signed companion releases
 
-The host and firmware update feeds are distinct. Prepare the final `CodexMeter-Setup.zip` from the exact reviewed release commit using `python scripts/package-setup.py DIST --commit COMMIT`. Use the release's bare numeric tag and title (for example `1.2.3`, not `v1.2.3`). Do not rebuild or edit the archive after this point.
+The host and firmware use separate signed manifests, but they must ship together from the same commit at the same stable tag. An updated display requests that exact companion tag, not the current Latest. Prepare the final `CodexMeter-Setup.zip` from the exact reviewed release commit using `python scripts/package-setup.py DIST --commit COMMIT`. Use the release's bare numeric tag and title (for example `1.2.3`, not `v1.2.3`) and embed the same version in the firmware image. Do not rebuild or edit the archive after this point.
 
 ```sh
 python scripts/companion-manifest.py "$TAG" DIST/CodexMeter-Setup.zip DIST/companion-manifest.json

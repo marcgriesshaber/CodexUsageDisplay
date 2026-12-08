@@ -49,7 +49,15 @@ Identify the port yourself; it does not prove which board is attached. If severa
 
 For Codex, make the official CLI available to the companion user. On Windows the assistant can prepare the runtime from the installed ChatGPT desktop app. If you need to sign in, run `codex login` as the companion user. On a headless server, use `codex login --device-auth` and approve it on your phone. A Claude-only host does not need Codex: see [Connect Claude Code](CLAUDE-COMPANION.md).
 
-LAN access requires separate consent. The configured host polls every five minutes and does not change firewall or router rules. The Linux systemd user service normally starts at login (boot without login requires existing lingering); the macOS LaunchAgent and Windows scheduled task start at user login.
+LAN access requires separate consent. The configured host polls every five minutes and does not change firewall or router rules. None of the services requires an open terminal:
+
+| System | Native service | When it serves usage |
+| --- | --- | --- |
+| Windows 10/11 | Windows Service Control Manager (`services.msc`, **CodexUsageDisplay Companion**) | Windows starts the service at boot; it waits for the owner's sign-in to use that account. Locking the desktop does not stop it. Registration requires administrator approval; usage and updates run unprivileged as the owner. |
+| Linux / WSL with systemd | `systemctl --user status codex-meter-host.service` | With the owner’s systemd user manager, normally at login. Boot without login requires existing lingering. |
+| macOS | `launchctl print gui/$(id -u)/io.codex-meter.host` | At the owner's graphical login. |
+
+Once both sides support synchronization, a paired display that has successfully booted newer firmware triggers installation of the companion from that exact signed release. Keep Node.js and the installer’s Python available on the host. See [update and recovery](COMPANION-MIGRATION.md) for existing installations and rollback behavior.
 
 - **Existing Wi-Fi display:** The assistant lists displays that authenticated to this host in the last two minutes. Match the IP to the intended display, then select it even if it is the only result. The assistant waits for a new authenticated request from that IP. An IP is not a hardware identifier. Wake the display and choose **Search for displays again** if needed.
 - **New display:** Choose **Pair a new display**. The assistant does not scan the network, so unpaired devices, devices paired to a different host, and standalone builds do not appear in the list. Join the password-protected `Codex-Meter-…` network shown on the intended device, then return to your home network after saving. Exit code `2` means pairing is not verified. Retry [pairing or verification](PAIR-DISPLAY.md), not flashing.

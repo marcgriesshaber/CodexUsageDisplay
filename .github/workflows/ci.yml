@@ -35,9 +35,19 @@ jobs:
         run: node --test test/companion-providers.test.mjs test/claude-usage.test.mjs test/host-service.test.mjs
       - run: python test/release-launchers-test.py
       - run: python test/release-install-test.py
-      - run: python test/companion-update-test.py
+      - name: Exercise signed companion updates and installation recovery
+        env:
+          METER_TEST_SETUP_ZIP: ${{ github.workspace }}/fixture-dist/CodexMeter-Setup.zip
+        run: python test/companion-update-test.py
+      - name: Exercise display-version synchronization against the packaged daemon
+        env:
+          METER_TEST_SETUP_ZIP: ${{ github.workspace }}/fixture-dist/CodexMeter-Setup.zip
+        run: python test/companion-sync-test.py -v
       - if: runner.os == 'Windows'
         run: ./test/companion-task-test.ps1
+      - name: Exercise the packaged Windows service through the native SCM
+        if: runner.os == 'Windows'
+        run: ./test/windows-native-service-test.ps1 -Package ./fixture-install
   guided-install:
     runs-on: windows-latest
     timeout-minutes: 10

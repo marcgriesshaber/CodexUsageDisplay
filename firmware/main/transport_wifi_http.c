@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "esp_app_desc.h"
 #include "esp_check.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -259,6 +260,22 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_
     if (error == ESP_OK) {
         error = esp_http_client_set_header(client, "X-Meter-Nonce", nonce);
     }
+#if CONFIG_METER_OTA_ENABLED
+    // Report the *running* image, including after USB install or a reboot. Bind
+    // the report to the same nonce without changing the existing quota HMAC.
+    // Never announce an unconfirmed OTA slot, even if Wi-Fi is already available.
+    const char *release = esp_app_get_description()->version;
+    char release_canonical[128];
+    char release_proof[SHA256_HEX_LENGTH + 1];
+    written = snprintf(release_canonical, sizeof(release_canonical),
+                       METER_AUTH_DOMAIN "\nrelease\n%s\n%s", nonce, release);
+    if (error == ESP_OK && meter_ota_release_reportable() && written > 0 && written < (int)sizeof(release_canonical) &&
+        hmac_sha256_hex(s_config.pairing_token, release_canonical, release_proof)) {
+        error = esp_http_client_set_header(client, "X-Meter-Release", release);
+        if (error == ESP_OK) error = esp_http_client_set_header(client, "X-Meter-Release-Proof", release_proof);
+    }
+    memset(release_proof, 0, sizeof(release_proof));
+#endif
     if (error == ESP_OK) {
         error = esp_http_client_set_header(client, "Connection", "close");
     }

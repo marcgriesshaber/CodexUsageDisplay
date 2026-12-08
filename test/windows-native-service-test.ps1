@@ -1,0 +1,62 @@
+# Fixture only: run on a disposable elevated Windows CI runner.
+param([Parameter(Mandatory=$true)][string]$Package)
+$ErrorActionPreference = 'Stop'
+$shell = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$name = "CodexUsageMeterCompanion-$sid"
+$node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
+$protectedFolder = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "CodexMeter-$sid"
+$registry = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
+if ((Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $protectedFolder) -or
+    (Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue)) {
+    throw 'Existing owner service or task; do not run this fixture on a configured computer.'
+}
+$folder = Join-Path $env:RUNNER_TEMP ('service fixture ä ' + [Guid]::NewGuid().ToString('N'))
+$fixture = Join-Path $folder 'scripts'
+$null = New-Item -ItemType Directory -Path $fixture -Force
+$manager = Join-Path $fixture 'windows-service.ps1'
+Copy-Item -LiteralPath (Join-Path $Package 'scripts\windows-service.ps1'), (Join-Path $Package 'scripts\windows-service.cs') -Destination $fixture
+# Do not listen on the network or inspect the runner's credentials. Persist the
+# owner SID reported by the OS only while a matching interactive session exists.
+@'
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const whoami = `${process.env.SystemRoot}\\System32\\whoami.exe`;
+const sid = execFileSync(whoami, ['/user','/fo','csv','/nh'], {encoding:'utf8', windowsHide:true}).trim().split(',').at(-1).replaceAll('"','');
+writeFileSync(new URL('../worker.json', import.meta.url), JSON.stringify({sid,pid:process.pid}));
+setInterval(() => {}, 1000);
+'@ | Set-Content -LiteralPath (Join-Path $fixture 'companion-entry.mjs') -Encoding ascii
+function Invoke-Manager($action) {
+    & $shell -NoProfile -ExecutionPolicy Bypass -File $manager -Action $action -NodePath $node
+    if ($LASTEXITCODE -ne 0) { throw "Native fixture action $action failed ($LASTEXITCODE)." }
+}
+try {
+    Invoke-Manager DryRun
+    if ((Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $protectedFolder)) { throw 'Dry run modified machine state.' }
+    Invoke-Manager Install
+    Invoke-Manager Status
+    $definition = Get-CimInstance Win32_Service -Filter "Name='$name'"
+    $exe = Join-Path $protectedFolder 'CompanionService.exe'
+    if ($definition.PathName -notlike ('"' + $exe + '"*') -or $definition.StartName -ne 'LocalSystem' -or
+        $definition.StartMode -ne 'Auto' -or $definition.State -ne 'Running') { throw 'Native SCM read-back failed.' }
+    if (Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue) { throw 'Setup registered a task instead of SCM.' }
+    $previous = $definition.ProcessId
+    Invoke-Manager Restart
+    $definition = Get-CimInstance Win32_Service -Filter "Name='$name'"
+    if ($definition.ProcessId -eq $previous -or $definition.State -ne 'Running') { throw 'SCM restart did not replace the service process.' }
+    $marker = Join-Path $folder 'worker.json'
+    if ((Get-Process -Id $PID).SessionId -ne 0) {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath $marker) -and $clock.Elapsed.TotalSeconds -lt 12) { Start-Sleep -Milliseconds 250 }
+        if (-not (Test-Path -LiteralPath $marker)) { throw 'No worker marker from the interactive owner.' }
+    }
+    if (Test-Path -LiteralPath $marker) {
+        $worker = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
+        if ($worker.sid -ne $sid) { throw 'Worker ran under the wrong account.' }
+        Write-Output 'Native SCM and owner-session worker verified.'
+    } else { Write-Output 'Native SCM verified; runner has no interactive owner session to verify the worker.' }
+} finally {
+    if (Test-Path -LiteralPath $registry) { Invoke-Manager Uninstall }
+    if ((Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $protectedFolder)) { throw 'SCM fixture leaked state.' }
+    Remove-Item -LiteralPath $folder -Recurse -Force
+}
