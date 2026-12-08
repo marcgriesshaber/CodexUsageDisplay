@@ -2,6 +2,7 @@
 // involved at boot. SCM runs only this Program Files binary as LocalSystem;
 // Node, providers and every update run in the interactive owner's limited token.
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -118,12 +119,41 @@ sealed class CompanionService : ServiceBase
     static IntPtr Restrict(IntPtr token)
     {
         // A built-in Administrator or a UAC-disabled machine has no linked
-        // non-elevated token. Disable admin groups and strip token privileges.
-        IntPtr limited;
-        if (!CreateRestrictedToken(token, 5, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out limited))
-            throw new Win32Exception(); // DISABLE_MAX_PRIVILEGE | LUA_TOKEN
+        // non-elevated token. Make its elevated groups deny-only and remove
+        // privileges explicitly; LUA_TOKEN cannot launch on the built-in admin.
+        var disabled = new List<byte[]>();
+        using (var identity = new WindowsIdentity(token)) {
+            foreach (SecurityIdentifier group in identity.Groups) {
+                string sid = group.Value;
+                switch (sid) {
+                    case "S-1-1-0": case "S-1-2-0": case "S-1-2-1": // Everyone, local, console
+                    case "S-1-5-4": case "S-1-5-11": case "S-1-5-14": case "S-1-5-15":
+                    case "S-1-5-32-545": // BUILTIN Users
+                        continue;
+                }
+                if (sid.StartsWith("S-1-16-", StringComparison.Ordinal) || sid.StartsWith("S-1-5-5-", StringComparison.Ordinal)) continue;
+                var bytes = new byte[group.BinaryLength];
+                group.GetBinaryForm(bytes, 0);
+                disabled.Add(bytes);
+            }
+        }
+        IntPtr limited = IntPtr.Zero;
+        IntPtr disabledBuffer = IntPtr.Zero;
         IntPtr label = IntPtr.Zero;
         try {
+            int entrySize = Marshal.SizeOf(typeof(INTEGRITY_LABEL));
+            int listSize = entrySize * disabled.Count;
+            int bytesSize = 0;
+            foreach (var group in disabled) bytesSize += group.Length;
+            disabledBuffer = Marshal.AllocHGlobal(listSize + bytesSize);
+            IntPtr next = IntPtr.Add(disabledBuffer, listSize);
+            for (int i = 0; i < disabled.Count; i++) {
+                Marshal.Copy(disabled[i], 0, next, disabled[i].Length);
+                Marshal.StructureToPtr(new INTEGRITY_LABEL { Sid = next }, IntPtr.Add(disabledBuffer, i * entrySize), false);
+                next = IntPtr.Add(next, disabled[i].Length);
+            }
+            if (!CreateRestrictedToken(token, 1, (uint)disabled.Count, disabledBuffer, 0, IntPtr.Zero, 0, IntPtr.Zero, out limited))
+                throw new Win32Exception(); // DISABLE_MAX_PRIVILEGE
             var sid = new SecurityIdentifier("S-1-16-8192"); // Medium integrity
             var bytes = new byte[sid.BinaryLength];
             sid.GetBinaryForm(bytes, 0);
@@ -135,8 +165,11 @@ sealed class CompanionService : ServiceBase
             if (!SetTokenInformation(limited, 25, label, header + bytes.Length)) throw new Win32Exception();
             if (!IsLimited(limited)) throw new Win32Exception(5);
             return limited;
-        } catch { CloseHandle(limited); throw; }
-        finally { if (label != IntPtr.Zero) Marshal.FreeHGlobal(label); }
+        } catch { if (limited != IntPtr.Zero) CloseHandle(limited); throw; }
+        finally {
+            if (label != IntPtr.Zero) Marshal.FreeHGlobal(label);
+            if (disabledBuffer != IntPtr.Zero) Marshal.FreeHGlobal(disabledBuffer);
+        }
     }
 
     IntPtr FindOwner(out int session)
