@@ -51,7 +51,7 @@ class Migration(unittest.TestCase):
 
         def ps(script):
             script = "$ErrorActionPreference = 'Stop'; " + script + '; exit 0'
-            return subprocess.check_output([shell, '-NoProfile', '-NonInteractive', '-Command', script], text=True, timeout=30).strip()
+            return subprocess.check_output([shell, '-NoProfile', '-NonInteractive', '-Command', script], env=installer.windows_env(), text=True, timeout=30).strip()
 
         prefix = "$name = 'CodexUsageMeterCompanion-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
         sid = ps('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value')
@@ -64,15 +64,17 @@ class Migration(unittest.TestCase):
         identity.write_text(json.dumps(dict(v=1, hostId='migration-fixture', pairingToken='a'*32)), encoding='ascii')
         original = identity.read_bytes()
         manager = installer.windows_service
+        listeners = 'Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue'
+        self.assertEqual(ps(listeners), '', 'Fixture requires an unused TCP 8787')
         try:
             with patch.dict(os.environ, {'CODEX_EXECUTABLE': node, 'CLAUDE_EXECUTABLE': node}):
-                subprocess.run([*legacy_task, '-NodePath', node, '-Bind', '0.0.0.0', '-StartNow'], check=True, timeout=30)
+                subprocess.run([*legacy_task, '-NodePath', node, '-Bind', '0.0.0.0', '-StartNow'], env=installer.windows_env(), check=True, timeout=30)
                 installer.check_health(TAG)
 
                 def traced_manager(anchor, action, *args):
+                    if action == 'Install':
+                        self.assertEqual(ps(listeners), '', 'Legacy process still owns the companion port')
                     manager(anchor, action, *args)
-                    if action == 'SuspendLegacy':
-                        print('Listener(s) after task stop:', ps('Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue | Select-Object LocalAddress,OwningProcess | ConvertTo-Json -Compress'))
                     if action == 'Uninstall':
                         log = candidate/'service.log'
                         if log.exists():
@@ -90,7 +92,7 @@ class Migration(unittest.TestCase):
             if ps(prefix + 'Get-Service $name -ErrorAction SilentlyContinue'):
                 manager(candidate, 'Uninstall')
             if ps(prefix + task_query):
-                subprocess.run([*legacy_task, '-Uninstall'], check=True, timeout=30)
+                subprocess.run([*legacy_task, '-Uninstall'], env=installer.windows_env(), check=True, timeout=30)
             shutil.rmtree(identity_dir)
 
 

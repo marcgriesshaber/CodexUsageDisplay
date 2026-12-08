@@ -2,6 +2,7 @@
 """Run the companion setup wizard from a verified GitHub release."""
 
 import argparse
+import base64
 from contextlib import contextmanager, nullcontext
 import time
 import hashlib
@@ -501,7 +502,12 @@ def check_health(tag, seconds=15, port=8787):
             if response.status in (200, 503):
                 health = json.loads(response.read(4097))
                 actual = health.get('release')
-                reason = 'legacy daemon without release identity' if not actual else 'wrong release or transport'
+                if not actual:
+                    reason = 'legacy daemon without release identity'
+                elif actual != tag:
+                    reason = f'wrong release (reported {actual})' if semver(actual) else 'wrong release (invalid identity)'
+                else:
+                    reason = 'wrong protocol or transport (expected Wi-Fi listening and BLE disabled)'
                 if actual == tag and health.get('v') == 1 and health.get('transport') == dict(mode='wifi', wifi='listening', ble='disabled'):
                     return
         except (OSError, ValueError, AttributeError, http.client.HTTPException):
@@ -553,7 +559,7 @@ def restart(node, anchor):
         cmd = windows_command(anchor / 'scripts/install-autostart.ps1', '-OwnerAuthOnly', '-Restart')
     else:
         cmd = [node, anchor / 'scripts/host-service.mjs', 'restart']
-    env = {k: v for k, v in os.environ.items() if k.upper() not in ('NODE_OPTIONS', 'NODE_PATH')}
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ('NODE_OPTIONS', 'NODE_PATH', 'PSMODULEPATH')}
     if subprocess.run(cmd, env=env, timeout=45).returncode:
         raise ValueError('Owner service restart failed')
 
@@ -565,8 +571,88 @@ def windows_command(script, *args):
 
 def windows_service(anchor, action, *args):
     cmd = windows_command(anchor / 'scripts/windows-service.ps1', '-Action', action, *args)
-    if subprocess.run(cmd, timeout=120).returncode:
+    if subprocess.run(cmd, env=windows_env(), timeout=120).returncode:
         raise ValueError(f'Windows SCM operation failed: {action}')
+
+
+def windows_env():
+    # Windows PowerShell must load its own built-in modules, not PowerShell 7's.
+    return {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}
+
+
+WINDOWS_LEGACY_HANDOFF = r'''
+$ErrorActionPreference = 'Stop'
+try {
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $name = "CodexUsageMeterCompanion-$sid"
+    $runner = Join-Path $env:METER_LEGACY_ANCHOR 'scripts\run-host-hidden.ps1'
+    $shell = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
+    $task = Get-ScheduledTask -TaskPath '\' -TaskName $name
+    $manager = $env:METER_MIGRATION_MANAGER
+    function ListenOwners {
+        Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue |
+            Where-Object { $_.LocalAddress -in @('0.0.0.0','127.0.0.1','::','::ffff:127.0.0.1') } |
+            Select-Object -ExpandProperty OwningProcess -Unique
+    }
+    function IsOwner($record) {
+        (Invoke-CimMethod -InputObject $record -MethodName GetOwnerSid).Sid -eq $sid
+    }
+    # Task Scheduler can stop the PowerShell action without stopping its Node
+    # child. Pin the live process handle while its parent can still prove it
+    # belongs to this task. A port, executable name, or health JSON alone is not proof.
+    $listener = @(ListenOwners)
+    $process = $null
+    if ($listener.Count -eq 1 -and $task.State -eq 'Running') {
+        $worker = Get-CimInstance Win32_Process -Filter "ProcessId=$($listener[0])"
+        if ($worker -and $worker.Name -ieq 'node.exe' -and (IsOwner $worker) -and
+            $worker.CommandLine -match '(?i)(?:^|\s)"?scripts[\\/]companion-entry\.mjs"?(?:\s|$)' -and
+            $worker.CommandLine -match '(?:^|\s)--owner-auth-only(?:\s|$)') {
+            $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($worker.ParentProcessId)"
+            if ($parent -and $parent.ExecutablePath -ieq $shell -and (IsOwner $parent) -and
+                $parent.CreationDate -le $worker.CreationDate -and
+                $parent.CommandLine -imatch ('(?:^|\s)-File\s+"' + [regex]::Escape($runner) + '"(?:\s|$)') -and
+                $parent.CommandLine -match '(?:^|\s)-OwnerAuthOnly(?:\s|$)') {
+                $process = Get-Process -Id $worker.ProcessId -ErrorAction SilentlyContinue
+                if ($process) {
+                    $null = $process.Handle
+                    if ([Math]::Abs(($process.StartTime - $worker.CreationDate).TotalMilliseconds) -gt 20) {
+                        $process.Dispose(); $process = $null
+                    }
+                }
+            }
+        }
+    }
+    try {
+        & $shell -NoProfile -ExecutionPolicy Bypass -File $manager -Action SuspendLegacy -LegacyAnchor $env:METER_LEGACY_ANCHOR
+        if ($LASTEXITCODE -ne 0) { throw 'Could not suspend the old sign-in task.' }
+        if ($process -and -not $process.WaitForExit(1500)) {
+            if ($process.Id -in @(ListenOwners)) {
+                $process.Kill()
+                if (-not $process.WaitForExit(5000)) { throw 'The verified old companion did not exit.' }
+                Write-Output 'Stopped the old companion process left by Task Scheduler.'
+            }
+        }
+        if (@(ListenOwners).Count) {
+            throw 'Port 8787 is still in use by an unverified process. Sign out of Windows (not just lock), sign back in and retry. No unverified process was stopped.'
+        }
+    } finally { if ($process) { $process.Dispose() } }
+} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
+'''
+
+
+def suspend_windows_legacy(candidate, anchor):
+    env = dict(windows_env(), METER_MIGRATION_MANAGER=str(candidate / 'scripts/windows-service.ps1'),
+               METER_LEGACY_ANCHOR=str(anchor))
+    shell = windows_command(candidate)[0]
+    payload = base64.b64encode(WINDOWS_LEGACY_HANDOFF.encode('utf-16-le')).decode('ascii')
+    if subprocess.run([shell, '-NoProfile', '-NonInteractive', '-EncodedCommand', payload], env=env, timeout=45).returncode:
+        raise ValueError('Could not hand off TCP 8787 from the old Windows task to the native service')
+    # Read back the handoff independently of any task/process metadata.
+    try:
+        with socket.create_connection(('127.0.0.1', 8787), timeout=.5):
+            raise ValueError('TCP 8787 did not become free after suspending the old Windows task')
+    except (ConnectionRefusedError, TimeoutError):
+        pass
 
 
 def supervised_restart(node, anchor):
@@ -654,7 +740,7 @@ def update(home, state, candidate, node, tag, digest, supervised=False):
         save_state(home, dict(state, trial=trial))
         if migrate:
             (candidate / '.managed').touch(exist_ok=True)
-            windows_service(candidate, 'SuspendLegacy', '-LegacyAnchor', str(anchor))
+            suspend_windows_legacy(candidate, anchor)
             windows_service(candidate, 'Install', '-NodePath', node, '-LegacyAnchor', str(anchor))
         else:
             bounce(node, anchor)
