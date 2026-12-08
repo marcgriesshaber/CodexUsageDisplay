@@ -14,16 +14,25 @@ if ((Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $protectedFol
 $folder = Join-Path $env:RUNNER_TEMP ('service fixture ä ' + [Guid]::NewGuid().ToString('N'))
 $fixture = Join-Path $folder 'scripts'
 $null = New-Item -ItemType Directory -Path $fixture -Force
+& (Join-Path ([Environment]::GetFolderPath('System')) 'icacls.exe') $folder /grant "*${sid}:(OI)(CI)M" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Could not grant the fixture owner access to its scratch directory.' }
 $manager = Join-Path $fixture 'windows-service.ps1'
 Copy-Item -LiteralPath (Join-Path $Package 'scripts\windows-service.ps1'), (Join-Path $Package 'scripts\windows-service.cs') -Destination $fixture
 # Do not listen on the network or inspect the runner's credentials. Persist the
 # owner SID reported by the OS only while a matching interactive session exists.
 @'
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 const whoami = `${process.env.SystemRoot}\\System32\\whoami.exe`;
 const sid = execFileSync(whoami, ['/user','/fo','csv','/nh'], {encoding:'utf8', windowsHide:true}).trim().split(',').at(-1).replaceAll('"','');
-writeFileSync(new URL('../worker.json', import.meta.url), JSON.stringify({sid,pid:process.pid}));
+const shell = `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+const admin = execFileSync(shell, ['-NoProfile','-NonInteractive','-Command',
+    '[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'],
+    {encoding:'utf8', windowsHide:true}).trim();
+const marker = new URL('../worker.json', import.meta.url);
+const temporary = new URL('../worker.tmp', import.meta.url);
+writeFileSync(temporary, JSON.stringify({sid,pid:process.pid,admin}));
+renameSync(temporary, marker);
 setInterval(() => {}, 1000);
 '@ | Set-Content -LiteralPath (Join-Path $fixture 'companion-entry.mjs') -Encoding ascii
 function Invoke-Manager($action) {
@@ -47,12 +56,23 @@ try {
     $marker = Join-Path $folder 'worker.json'
     if ((Get-Process -Id $PID).SessionId -ne 0) {
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        while (-not (Test-Path -LiteralPath $marker) -and $clock.Elapsed.TotalSeconds -lt 12) { Start-Sleep -Milliseconds 250 }
-        if (-not (Test-Path -LiteralPath $marker)) { throw 'No worker marker from the interactive owner.' }
+        $worker = $null
+        while ($clock.Elapsed.TotalSeconds -lt 15) {
+            if (Test-Path -LiteralPath $marker) {
+                $candidate = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
+                if (Get-Process -Id $candidate.pid -ErrorAction SilentlyContinue) { $worker = $candidate; break }
+            }
+            Start-Sleep -Milliseconds 250
+        }
+        if (-not $worker) {
+            Get-WinEvent -FilterHashtable @{ LogName='Application'; ProviderName=$name } -MaxEvents 5 -ErrorAction SilentlyContinue |
+                Select-Object -ExpandProperty Message | Write-Output
+            throw 'No live worker marker from the interactive owner after restart.'
+        }
     }
     if (Test-Path -LiteralPath $marker) {
         $worker = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
-        if ($worker.sid -ne $sid) { throw 'Worker ran under the wrong account.' }
+        if ($worker.sid -ne $sid -or $worker.admin -ne 'False') { throw 'Worker did not run as the restricted owner.' }
         Write-Output 'Native SCM and owner-session worker verified.'
     } else { Write-Output 'Native SCM verified; runner has no interactive owner session to verify the worker.' }
 } finally {

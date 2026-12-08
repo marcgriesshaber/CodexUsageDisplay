@@ -75,6 +75,46 @@ sealed class CompanionService : ServiceBase
         try { return Matches(token); } finally { CloseHandle(token); }
     }
 
+    static bool IsLimited(IntPtr token)
+    {
+        using (var identity = new WindowsIdentity(token)) {
+            if (new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) return false;
+        }
+        int size;
+        GetTokenInformationBuffer(token, 25, IntPtr.Zero, 0, out size); // TokenIntegrityLevel
+        if (size <= 0) throw new Win32Exception();
+        IntPtr buffer = Marshal.AllocHGlobal(size);
+        try {
+            if (!GetTokenInformationBuffer(token, 25, buffer, size, out size)) throw new Win32Exception();
+            var sid = new SecurityIdentifier(Marshal.ReadIntPtr(buffer)).Value;
+            return sid.StartsWith("S-1-16-", StringComparison.Ordinal) && int.Parse(sid.Substring(7)) <= 8192;
+        } finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    static IntPtr Restrict(IntPtr token)
+    {
+        // A built-in Administrator or a UAC-disabled machine has no linked
+        // non-elevated token. Disable admin groups and strip token privileges.
+        IntPtr limited;
+        if (!CreateRestrictedToken(token, 5, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out limited))
+            throw new Win32Exception(); // DISABLE_MAX_PRIVILEGE | LUA_TOKEN
+        IntPtr label = IntPtr.Zero;
+        try {
+            var sid = new SecurityIdentifier("S-1-16-8192"); // Medium integrity
+            var bytes = new byte[sid.BinaryLength];
+            sid.GetBinaryForm(bytes, 0);
+            int header = Marshal.SizeOf(typeof(INTEGRITY_LABEL));
+            label = Marshal.AllocHGlobal(header + bytes.Length);
+            IntPtr sidBuffer = IntPtr.Add(label, header);
+            Marshal.Copy(bytes, 0, sidBuffer, bytes.Length);
+            Marshal.StructureToPtr(new INTEGRITY_LABEL { Sid = sidBuffer, Attributes = 0x20 }, label, false);
+            if (!SetTokenInformation(limited, 25, label, header + bytes.Length)) throw new Win32Exception();
+            if (!IsLimited(limited)) throw new Win32Exception(5);
+            return limited;
+        } catch { CloseHandle(limited); throw; }
+        finally { if (label != IntPtr.Zero) Marshal.FreeHGlobal(label); }
+    }
+
     IntPtr FindOwner(out int session)
     {
         session = 0;
@@ -89,15 +129,23 @@ sealed class CompanionService : ServiceBase
                 if (!WTSQueryUserToken((uint)item.Id, out token)) continue;
                 try {
                     if (!Matches(token)) continue;
-                    int elevated, size;
-                    if (!GetTokenInformation(token, 20, out elevated, sizeof(int), out size)) throw new Win32Exception();
-                    if (elevated != 0) {
+                    if (!IsLimited(token)) {
+                        int size;
                         IntPtr linked;
-                        if (!GetTokenInformation(token, 19, out linked, IntPtr.Size, out size)) continue;
-                        CloseHandle(token);
-                        token = linked;
-                        if (!Matches(token) || !GetTokenInformation(token, 20, out elevated, sizeof(int), out size) || elevated != 0) continue;
+                        if (GetTokenInformation(token, 19, out linked, IntPtr.Size, out size)) {
+                            bool acceptable = false;
+                            try { acceptable = Matches(linked) && IsLimited(linked); }
+                            finally {
+                                if (acceptable) { CloseHandle(token); token = linked; }
+                                else CloseHandle(linked);
+                            }
+                        }
+                        if (!IsLimited(token)) {
+                            var limited = Restrict(token);
+                            CloseHandle(token); token = limited;
+                        }
                     }
+                    if (!Matches(token) || !IsLimited(token)) throw new Win32Exception(5);
                     IntPtr primary;
                     if (!DuplicateTokenEx(token, 0x02000000, IntPtr.Zero, 2, 1, out primary)) throw new Win32Exception();
                     session = item.Id;
@@ -149,6 +197,7 @@ sealed class CompanionService : ServiceBase
     }
 
     [StructLayout(LayoutKind.Sequential)] struct SESSION { public int Id; public IntPtr Name; public int State; }
+    [StructLayout(LayoutKind.Sequential)] struct INTEGRITY_LABEL { public IntPtr Sid; public uint Attributes; }
     [StructLayout(LayoutKind.Sequential)] struct PROCESS {
         public IntPtr ProcessHandle, ThreadHandle; public uint ProcessId, ThreadId;
     }
@@ -172,8 +221,10 @@ sealed class CompanionService : ServiceBase
     [DllImport("wtsapi32.dll", SetLastError = true)] static extern bool WTSQueryUserToken(uint session, out IntPtr token);
     [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr sessions, out int count);
     [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr memory);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int type, out int result, int size, out int returned);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int type, out IntPtr result, int size, out int returned);
+    [DllImport("advapi32.dll", EntryPoint = "GetTokenInformation", SetLastError = true)] static extern bool GetTokenInformationBuffer(IntPtr token, int type, IntPtr result, int size, out int returned);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int type, IntPtr info, int size);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disabledCount, IntPtr disabled, uint privilegeCount, IntPtr privileges, uint restrictedCount, IntPtr restricted, out IntPtr limited);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr token, uint rights, IntPtr attributes, int impersonationLevel, int tokenType, out IntPtr copy);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUser(IntPtr token, string app, StringBuilder cmd, IntPtr processAttrs, IntPtr threadAttrs, bool inherit, uint flags, IntPtr env, string cwd, ref STARTUP startup, out PROCESS process);
     [DllImport("userenv.dll", SetLastError = true)] static extern bool CreateEnvironmentBlock(out IntPtr env, IntPtr token, bool inherit);
