@@ -31,10 +31,11 @@ These are display pixels, not a claim of WCAG certification.
   status. **Use device keyboard** is the fallback and does not start the hotspot.
   This menu does not set up a Codex account and is separate from the paired-PC
   preview's local setup.
-- **Display:** the screen shows the effective active brightness. Night mode
-  caps it at 20%; the usage pages dim on inactivity. A touch that wakes a dimmed
-  screen does not also press a control. The UI moves by three pixels around its
-  nominal position once a minute without animating or moving while pressed.
+- **Display:** the screen shows the effective active brightness. **Auto-dim**
+  controls whether the usage pages dim on inactivity and is on by default.
+  Its value is saved across restarts. Night mode independently caps active
+  brightness at 20%. A touch that wakes a dimmed screen does not also press a
+  control. Pixel shifting for burn-in mitigation still runs with Auto-dim off.
 - **System → Factory reset:** reads the scope before a separate **Reset** tap.
   **Cancel** leaves storage alone. Reset records a durable request and restarts.
   Before the network starts, it restores display defaults and removes the active

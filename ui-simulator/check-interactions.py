@@ -205,6 +205,18 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         assert 'screen: 20%' in text(expect('display-night-dimmer', 'normal brightness: 55%'))
         click(240, 243)
         expect('display-night-off', 'screen: 55%')
+        click(240, 306)
+        off = text(expect('display-auto-dim-off', 'auto-dim: off'))
+        assert 'screen: 55%' in off and 'night mode: off' in off, off
+        click(240, 243)
+        assert 'auto-dim: off' in text(expect('display-auto-dim-off-night', 'screen: 20%'))
+        click(240, 433)
+        click(240, 239)
+        expect('display-auto-dim-off-reopened', 'auto-dim: off')
+        click(240, 306)
+        assert 'screen: 20%' in text(expect('display-auto-dim-on', 'auto-dim: on'))
+        click(240, 243)
+        expect('display-auto-dim-on-night-off', 'screen: 55%')
         click(240, 433)
         if standalone:
             click(240, 295)
