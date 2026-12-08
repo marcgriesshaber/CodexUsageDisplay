@@ -314,6 +314,7 @@ process.exitCode=await setup(process.argv.slice(2),{platform:'linux',uid:1000,tt
                         if fail: raise ValueError('bad candidate health')
                 with (patch.object(i, 'WINDOWS', True), patch.object(i, 'check_new_host', return_value=True),
                       patch.object(i, 'check_health', side_effect=health),
+                      patch.object(i, 'suspend_windows_legacy', side_effect=lambda *_: events.append('SuspendLegacy')),
                       patch.object(i, 'windows_service', side_effect=lambda _, action, *args: events.append(action)),
                       patch.object(i, 'restart', side_effect=lambda *_: events.append('restart:legacy'))):
                     if fail:
