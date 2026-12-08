@@ -18,18 +18,25 @@ $null = New-Item -ItemType Directory -Path $fixture -Force
 if ($LASTEXITCODE -ne 0) { throw 'Could not grant the fixture owner access to its scratch directory.' }
 $manager = Join-Path $fixture 'windows-service.ps1'
 Copy-Item -LiteralPath (Join-Path $Package 'scripts\windows-service.ps1'), (Join-Path $Package 'scripts\windows-service.cs') -Destination $fixture
+Copy-Item -LiteralPath (Join-Path $Package 'src\background-process.mjs') -Destination $fixture
 # Do not listen on the network or inspect the runner's credentials. Persist the
 # owner SID reported by the OS only while a matching interactive session exists.
 @'
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { renameSync, writeFileSync } from 'node:fs';
+import { backgroundProcessOptions } from './background-process.mjs';
+process.env.METER_NATIVE_WINDOWS_SERVICE = '1';
+function run(file, args) {
+    const result = spawnSync(file, args, {...backgroundProcessOptions(), encoding:'utf8', timeout:5000});
+    if (result.status !== 0) throw Error(`Probe failed (${result.status}): ${result.error ?? result.stderr}`);
+    return result.stdout.trim();
+}
 const whoami = `${process.env.SystemRoot}\\System32\\whoami.exe`;
 try {
-const sid = execFileSync(whoami, ['/user','/fo','csv','/nh'], {encoding:'utf8', windowsHide:true}).trim().split(',').at(-1).replaceAll('"','');
+const sid = run(whoami, ['/user','/fo','csv','/nh']).split(',').at(-1).replaceAll('"','');
 const shell = `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
-const admin = execFileSync(shell, ['-NoProfile','-NonInteractive','-Command',
-    '[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'],
-    {encoding:'utf8', windowsHide:true}).trim();
+const admin = run(shell, ['-NoProfile','-NonInteractive','-Command',
+    '[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)']);
 const marker = new URL('../worker.json', import.meta.url);
 const temporary = new URL('../worker.tmp', import.meta.url);
 writeFileSync(temporary, JSON.stringify({sid,pid:process.pid,admin}));

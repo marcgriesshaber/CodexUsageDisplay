@@ -15,6 +15,7 @@ if (process.platform === 'win32' && process.argv[2] === '--windows-service') {
   for (const key of ['CODEX_EXECUTABLE', 'CLAUDE_EXECUTABLE', 'CODEX_HOME', 'METER_STATE_DIR', 'METER_ACCOUNTS_DIR']) {
     if (path.isAbsolute(config[key] ?? '')) process.env[key] = config[key];
   }
+  process.env.METER_NATIVE_WINDOWS_SERVICE = '1';
   process.argv.splice(2, 2);
 }
 

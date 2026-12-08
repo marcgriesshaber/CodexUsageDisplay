@@ -420,7 +420,9 @@ def verify_runtime(node, tag, assets, temp, token):
     sig = download(tag, signature, temp, token).read_bytes()
     verify = "const c=require('node:crypto'),fs=require('node:fs');const [key,sig]=process.argv.slice(1);process.exit(c.verify('sha256',fs.readFileSync(0),key,Buffer.from(sig,'hex'))?0:1)"
     env = {k: v for k, v in os.environ.items() if k.upper() not in ('NODE_OPTIONS', 'NODE_PATH', 'NODE_V8_COVERAGE')}
-    if subprocess.run([node, '-e', verify, '--', PUBLIC_KEY, sig.hex()], cwd=temp, env=env, input=doc, timeout=10).returncode:
+    flags = subprocess.DETACHED_PROCESS if os.name == 'nt' and env.get('METER_NATIVE_WINDOWS_SERVICE') == '1' else 0
+    if subprocess.run([node, '-e', verify, '--', PUBLIC_KEY, sig.hex()], cwd=temp, env=env, input=doc,
+                      timeout=10, creationflags=flags).returncode:
         raise ValueError('Invalid companion release signature')
     # Compare canonical bytes, not a parsed object with possibly ambiguous duplicate keys/types.
     expected = manifest_bytes(tag, runtime[1], runtime[2])

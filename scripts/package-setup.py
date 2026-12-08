@@ -42,6 +42,7 @@ scripts/windows-service.ps1
 scripts/windows-service.cs
 src/account-registry.mjs
 src/app-server-client.mjs
+src/background-process.mjs
 src/ble-helper-supervisor.mjs
 src/claude-usage.mjs
 scripts/claude-statusline.mjs

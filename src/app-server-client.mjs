@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import { backgroundProcessOptions } from './background-process.mjs';
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 
@@ -35,7 +36,7 @@ export class AppServerClient {
     }
     const child = this.spawnImpl(this.command, this.args, {
       stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
+      ...backgroundProcessOptions(),
       env: childEnv,
     });
     this.process = child;

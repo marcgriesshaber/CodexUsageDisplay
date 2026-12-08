@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { stableVersion } from '../src/request-access.mjs';
+import { backgroundProcessOptions } from '../src/background-process.mjs';
 
 const slotName = /^slot-[a-zA-Z0-9_~-]+$/;
 const starting = fileURLToPath(new URL('../.starting-install.json', import.meta.url));
@@ -45,7 +46,7 @@ export async function supervise(home, python, serviceLog) {
     if (!slotName.test(active.slot)) throw new Error('Invalid runtime slot');
     workerSlot = active.slot;
     const child = fork(path.join(home, active.slot, 'src', 'daemon.mjs'), process.argv.slice(2), {
-      cwd: home, env: { ...process.env, METER_COMPANION_RELEASE: active.tag }, windowsHide: true,
+      cwd: home, env: { ...process.env, METER_COMPANION_RELEASE: active.tag }, ...backgroundProcessOptions(),
       stdio: ['ignore', logFd ?? 'inherit', logFd ?? 'inherit', 'ipc'], execArgv: [],
     });
     worker = child;
@@ -95,7 +96,7 @@ export async function supervise(home, python, serviceLog) {
       if (/^(NODE_OPTIONS|NODE_PATH|NODE_V8_COVERAGE|GH_TOKEN|GITHUB_TOKEN|METER_COMPANION_RELEASE)$/i.test(key)) delete env[key];
     }
     const child = spawn(python, ['-I', '-u', script, '--update-companion', '--version', tag, '--supervised-update', process.execPath], {
-      cwd: home, env, windowsHide: true, stdio: ['pipe', 'pipe', logFd ?? 'inherit'],
+      cwd: home, env, ...backgroundProcessOptions(), stdio: ['pipe', 'pipe', logFd ?? 'inherit'],
     });
     installer = child;
     child.stdin.on('error', () => {});
