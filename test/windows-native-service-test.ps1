@@ -24,6 +24,7 @@ Copy-Item -LiteralPath (Join-Path $Package 'scripts\windows-service.ps1'), (Join
 import { execFileSync } from 'node:child_process';
 import { renameSync, writeFileSync } from 'node:fs';
 const whoami = `${process.env.SystemRoot}\\System32\\whoami.exe`;
+try {
 const sid = execFileSync(whoami, ['/user','/fo','csv','/nh'], {encoding:'utf8', windowsHide:true}).trim().split(',').at(-1).replaceAll('"','');
 const shell = `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
 const admin = execFileSync(shell, ['-NoProfile','-NonInteractive','-Command',
@@ -34,6 +35,10 @@ const temporary = new URL('../worker.tmp', import.meta.url);
 writeFileSync(temporary, JSON.stringify({sid,pid:process.pid,admin}));
 renameSync(temporary, marker);
 setInterval(() => {}, 1000);
+} catch (error) {
+    writeFileSync(new URL('../fixture-error.log', import.meta.url), error.stack);
+    process.exitCode = 1;
+}
 '@ | Set-Content -LiteralPath (Join-Path $fixture 'companion-entry.mjs') -Encoding ascii
 function Invoke-Manager($action) {
     & $shell -NoProfile -ExecutionPolicy Bypass -File $manager -Action $action -NodePath $node
@@ -65,6 +70,9 @@ try {
             Start-Sleep -Milliseconds 250
         }
         if (-not $worker) {
+            & (Join-Path ([Environment]::GetFolderPath('System')) 'query.exe') session
+            $failure = Join-Path $folder 'fixture-error.log'
+            if (Test-Path -LiteralPath $failure) { Get-Content -LiteralPath $failure }
             Get-WinEvent -FilterHashtable @{ LogName='Application'; ProviderName=$name } -MaxEvents 5 -ErrorAction SilentlyContinue |
                 Select-Object -ExpandProperty Message | Write-Output
             throw 'No live worker marker from the interactive owner after restart.'

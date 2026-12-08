@@ -37,22 +37,36 @@ sealed class CompanionService : ServiceBase
     {
         IntPtr job = IntPtr.Zero, process = IntPtr.Zero;
         int session = 0;
+        bool reportedWaiting = false;
+        DateTime lastChildExit = DateTime.MinValue;
         try {
             while (!stopping.WaitOne(0)) {
                 try {
-                    if (process != IntPtr.Zero && (WaitForSingleObject(process, 0) != 258 || !StillOwner(session))) {
-                        CloseHandle(job); CloseHandle(process); job = process = IntPtr.Zero;
+                    if (process != IntPtr.Zero) {
+                        if (WaitForSingleObject(process, 0) != 258) {
+                            uint code;
+                            if (GetExitCodeProcess(process, out code) && DateTime.UtcNow - lastChildExit >= TimeSpan.FromMinutes(1)) {
+                                Report("The owner companion process exited (code " + code + ").");
+                                lastChildExit = DateTime.UtcNow;
+                            }
+                            CloseHandle(job); CloseHandle(process); job = process = IntPtr.Zero;
+                        } else if (!StillOwner(session)) {
+                            CloseHandle(job); CloseHandle(process); job = process = IntPtr.Zero;
+                        }
                     }
                     if (process == IntPtr.Zero) {
                         IntPtr token = FindOwner(out session);
                         if (token != IntPtr.Zero) {
                             try { Start(token, out job, out process); }
                             finally { CloseHandle(token); }
+                            reportedWaiting = false;
+                        } else if (!reportedWaiting) {
+                            Report("Waiting for the configured owner's Windows sign-in session.");
+                            reportedWaiting = true;
                         }
                     }
                 } catch (Win32Exception error) {
-                    try { EventLog.WriteEntry("Could not start the owner companion (Windows error " + error.NativeErrorCode + ")."); }
-                    catch (Exception) { /* Event Log may be restricted by policy. */ }
+                    Report("Could not start the owner companion (Windows error " + error.NativeErrorCode + ").");
                     if (stopping.WaitOne(30000)) break;
                 }
                 stopping.WaitOne(3000);
@@ -61,6 +75,12 @@ sealed class CompanionService : ServiceBase
             if (job != IntPtr.Zero) CloseHandle(job); // Kill the entire owner worker tree, including provider helpers.
             if (process != IntPtr.Zero) CloseHandle(process);
         }
+    }
+
+    void Report(string message)
+    {
+        try { EventLog.WriteEntry(message); }
+        catch (Exception) { /* Event Log may be restricted by policy. */ }
     }
 
     bool Matches(IntPtr token)
@@ -234,6 +254,7 @@ sealed class CompanionService : ServiceBase
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(IntPtr thread);
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr process, uint code);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out uint code);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint timeout);
 }
