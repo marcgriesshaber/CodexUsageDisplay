@@ -50,11 +50,13 @@ class Migration(unittest.TestCase):
         shell = installer.windows_command(candidate/'scripts/windows-service.ps1')[0]
 
         def ps(script):
+            script = "$ErrorActionPreference = 'Stop'; " + script + '; exit 0'
             return subprocess.check_output([shell, '-NoProfile', '-NonInteractive', '-Command', script], text=True, timeout=30).strip()
 
         prefix = "$name = 'CodexUsageMeterCompanion-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
         sid = ps('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value')
-        self.assertEqual(ps(prefix + 'Get-Service $name -ErrorAction SilentlyContinue; Get-ScheduledTask -TaskName $name -TaskPath \'\\\' -ErrorAction SilentlyContinue'), '')
+        task_query = "Get-ScheduledTask -TaskName $name -TaskPath '\\' -ErrorAction SilentlyContinue"
+        self.assertEqual(ps(prefix + 'Get-Service $name -ErrorAction SilentlyContinue; ' + task_query), '')
         subprocess.run(['icacls.exe', str(home), '/grant', f'*{sid}:(OI)(CI)M'], check=True, timeout=15)
         legacy_task = installer.windows_command(legacy/'scripts/install-autostart.ps1', '-OwnerAuthOnly')
         (identity_dir).mkdir()
@@ -83,11 +85,11 @@ class Migration(unittest.TestCase):
                 self.assertEqual(installer.read_state(home)['tag'], NEW)
                 self.assertEqual(identity.read_bytes(), original)
                 self.assertEqual(ps(prefix + "(Get-Service $name).Status.ToString(); (Get-Service $name).StartType.ToString()"), 'Running\nAutomatic')
-                self.assertEqual(ps(prefix + "Get-ScheduledTask -TaskName $name -TaskPath '\\' -ErrorAction SilentlyContinue"), '')
+                self.assertEqual(ps(prefix + task_query), '')
         finally:
             if ps(prefix + 'Get-Service $name -ErrorAction SilentlyContinue'):
                 manager(candidate, 'Uninstall')
-            if ps(prefix + "Get-ScheduledTask -TaskName $name -TaskPath '\\' -ErrorAction SilentlyContinue"):
+            if ps(prefix + task_query):
                 subprocess.run([*legacy_task, '-Uninstall'], check=True, timeout=30)
             shutil.rmtree(identity_dir)
 
