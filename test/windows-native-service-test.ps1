@@ -19,8 +19,32 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not grant the fixture owner access to it
 $manager = Join-Path $fixture 'windows-service.ps1'
 Copy-Item -LiteralPath (Join-Path $Package 'scripts\windows-service.ps1'), (Join-Path $Package 'scripts\windows-service.cs') -Destination $fixture
 Copy-Item -LiteralPath (Join-Path $Package 'src\background-process.mjs') -Destination $fixture
-# Do not listen on the network or inspect the runner's credentials. Persist the
-# owner SID reported by the OS only while a matching interactive session exists.
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+public static class CompanionTokenProbe {
+    [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint rights, bool inherit, int pid);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr process, uint rights, out IntPtr token);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    public static bool MatchesLimitedOwner(int pid, string sid) {
+        IntPtr process = OpenProcess(0x1000, false, pid);
+        if (process == IntPtr.Zero) throw new Win32Exception();
+        try {
+            IntPtr token;
+            if (!OpenProcessToken(process, 0xA, out token)) throw new Win32Exception();
+            try {
+                using (var identity = new WindowsIdentity(token)) {
+                    return identity.User.Value == sid && !new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+                }
+            } finally { CloseHandle(token); }
+        } finally { CloseHandle(process); }
+    }
+}
+'@
+# Exercise detached process/pipe startup in the actual SCM-owned job. No network
+# listener or provider credentials are needed; inspect the live worker via Win32.
 @'
 import { spawnSync } from 'node:child_process';
 import { renameSync, writeFileSync } from 'node:fs';
@@ -32,14 +56,12 @@ function run(file, args) {
     return result.stdout.trim();
 }
 try {
-    const shell = `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
-    const identity = JSON.parse(run(shell, ['-NoProfile','-NonInteractive','-Command',
-        '$id=[Security.Principal.WindowsIdentity]::GetCurrent(); ' +
-        '$principal=[Security.Principal.WindowsPrincipal]::new($id); ' +
-        '@{sid=$id.User.Value;admin=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)} | ConvertTo-Json -Compress']));
+    if (run(process.execPath, ['-e', 'process.stdout.write("detached child ready")']) !== 'detached child ready') {
+        throw Error('A detached Node worker could not exchange data with its child');
+    }
     const marker = new URL('../worker.json', import.meta.url);
     const temporary = new URL('../worker.tmp', import.meta.url);
-    writeFileSync(temporary, JSON.stringify({...identity,pid:process.pid}));
+    writeFileSync(temporary, JSON.stringify({pid:process.pid}));
     renameSync(temporary, marker);
     setInterval(() => {}, 1000);
 } catch (error) {
@@ -88,8 +110,8 @@ try {
     if (Test-Path -LiteralPath $marker) {
         $worker = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
         $handle = (Get-Process -Id $worker.pid).MainWindowHandle
-        if ($worker.sid -ne $sid -or $worker.admin -isnot [bool] -or $worker.admin -or $handle -ne [IntPtr]::Zero) {
-            throw "Worker did not run in the background as the restricted owner (SID=$($worker.sid); expected=$sid; admin=$($worker.admin); window=$handle)."
+        if (-not [CompanionTokenProbe]::MatchesLimitedOwner($worker.pid, $sid) -or $handle -ne [IntPtr]::Zero) {
+            throw "Worker did not run in the background as the restricted owner (window=$handle)."
         }
         Write-Output 'Native SCM and owner-session worker verified.'
     } else { Write-Output 'Native SCM verified; runner has no interactive owner session to verify the worker.' }
