@@ -179,6 +179,11 @@ sealed class CompanionService : ServiceBase
     void Start(IntPtr token, out IntPtr jobHandle, out IntPtr process)
     {
         jobHandle = process = IntPtr.Zero;
+        // Keep the owner's authentication token/profile, but use the service
+        // session for this headless worker. Never grant access to WinSta0 or
+        // depend on the desktop ACL of an elevated interactive logon.
+        int serviceSession = 0;
+        if (!SetTokenSession(token, 12, ref serviceSession, sizeof(int))) throw new Win32Exception();
         IntPtr env;
         if (!CreateEnvironmentBlock(out env, token, false)) throw new Win32Exception();
         IntPtr job = IntPtr.Zero;
@@ -189,7 +194,7 @@ sealed class CompanionService : ServiceBase
             var limits = new JOB_LIMITS();
             limits.Basic.Flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(JOB_LIMITS)))) throw new Win32Exception();
-            var startup = new STARTUP { Size = Marshal.SizeOf(typeof(STARTUP)), Desktop = @"winsta0\default" };
+            var startup = new STARTUP { Size = Marshal.SizeOf(typeof(STARTUP)), Desktop = "" };
             var command = new StringBuilder(Quote(node) + " " + Quote(entry) + " --windows-service " + Quote(config) +
                 " --transport=wifi --interval-ms=300000 --bind=0.0.0.0 --port=8787 --owner-auth-only");
             // Suspended until in the kill-on-close job; no inherited SYSTEM handles.
@@ -244,6 +249,7 @@ sealed class CompanionService : ServiceBase
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int type, out IntPtr result, int size, out int returned);
     [DllImport("advapi32.dll", EntryPoint = "GetTokenInformation", SetLastError = true)] static extern bool GetTokenInformationBuffer(IntPtr token, int type, IntPtr result, int size, out int returned);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int type, IntPtr info, int size);
+    [DllImport("advapi32.dll", EntryPoint = "SetTokenInformation", SetLastError = true)] static extern bool SetTokenSession(IntPtr token, int type, ref int session, int size);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disabledCount, IntPtr disabled, uint privilegeCount, IntPtr privileges, uint restrictedCount, IntPtr restricted, out IntPtr limited);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr token, uint rights, IntPtr attributes, int impersonationLevel, int tokenType, out IntPtr copy);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUser(IntPtr token, string app, StringBuilder cmd, IntPtr processAttrs, IntPtr threadAttrs, bool inherit, uint flags, IntPtr env, string cwd, ref STARTUP startup, out PROCESS process);
