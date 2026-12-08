@@ -31,17 +31,17 @@ function run(file, args) {
     if (result.status !== 0) throw Error(`Probe failed (${result.status}): ${result.error ?? result.stderr}`);
     return result.stdout.trim();
 }
-const whoami = `${process.env.SystemRoot}\\System32\\whoami.exe`;
 try {
-const sid = run(whoami, ['/user','/fo','csv','/nh']).split(',').at(-1).replaceAll('"','');
-const shell = `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
-const admin = run(shell, ['-NoProfile','-NonInteractive','-Command',
-    '[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)']);
-const marker = new URL('../worker.json', import.meta.url);
-const temporary = new URL('../worker.tmp', import.meta.url);
-writeFileSync(temporary, JSON.stringify({sid,pid:process.pid,admin}));
-renameSync(temporary, marker);
-setInterval(() => {}, 1000);
+    const shell = `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+    const identity = JSON.parse(run(shell, ['-NoProfile','-NonInteractive','-Command',
+        '$id=[Security.Principal.WindowsIdentity]::GetCurrent(); ' +
+        '$principal=[Security.Principal.WindowsPrincipal]::new($id); ' +
+        '@{sid=$id.User.Value;admin=$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)} | ConvertTo-Json -Compress']));
+    const marker = new URL('../worker.json', import.meta.url);
+    const temporary = new URL('../worker.tmp', import.meta.url);
+    writeFileSync(temporary, JSON.stringify({...identity,pid:process.pid}));
+    renameSync(temporary, marker);
+    setInterval(() => {}, 1000);
 } catch (error) {
     writeFileSync(new URL('../fixture-error.log', import.meta.url), error.stack);
     process.exitCode = 1;
@@ -87,8 +87,9 @@ try {
     }
     if (Test-Path -LiteralPath $marker) {
         $worker = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
-        if ($worker.sid -ne $sid -or $worker.admin -ne 'False' -or (Get-Process -Id $worker.pid).MainWindowHandle -ne 0) {
-            throw 'Worker did not run in the background as the restricted owner.'
+        $handle = (Get-Process -Id $worker.pid).MainWindowHandle
+        if ($worker.sid -ne $sid -or $worker.admin -isnot [bool] -or $worker.admin -or $handle -ne [IntPtr]::Zero) {
+            throw "Worker did not run in the background as the restricted owner (SID=$($worker.sid); expected=$sid; admin=$($worker.admin); window=$handle)."
         }
         Write-Output 'Native SCM and owner-session worker verified.'
     } else { Write-Output 'Native SCM verified; runner has no interactive owner session to verify the worker.' }
