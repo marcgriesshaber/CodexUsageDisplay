@@ -80,7 +80,7 @@ try {
     }
     if (Test-Path -LiteralPath $marker) {
         $worker = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
-        if ($worker.sid -ne $sid -or $worker.admin -ne 'False' -or (Get-Process -Id $worker.pid).SessionId -ne 0) {
+        if ($worker.sid -ne $sid -or $worker.admin -ne 'False' -or (Get-Process -Id $worker.pid).MainWindowHandle -ne 0) {
             throw 'Worker did not run in the background as the restricted owner.'
         }
         Write-Output 'Native SCM and owner-session worker verified.'
