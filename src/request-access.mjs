@@ -3,6 +3,18 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 const NONCE_PATTERN = /^[a-f0-9]{32}$/;
 const SIGNATURE_PATTERN = /^[a-f0-9]{64}$/;
 const HMAC_DOMAIN = "codex-meter-v2";
+const STABLE_VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
+
+export function stableVersion(value) {
+  return typeof value === 'string' && value.length < 32 && STABLE_VERSION.test(value);
+}
+
+// Additional proof leaves existing quota reads compatible with pre-sync firmware and hosts.
+export function authenticatedDisplayRelease({ nonce, pairingToken, release, proof }) {
+  if (!isValidDeviceNonce(nonce) || !stableVersion(release)) return null;
+  const expected = hmacHex(pairingToken, `${HMAC_DOMAIN}\nrelease\n${nonce}\n${release}`);
+  return safeHexEqual(proof, expected) ? release : null;
+}
 
 export function isValidDeviceNonce(nonce) {
   return typeof nonce === "string" && NONCE_PATTERN.test(nonce);

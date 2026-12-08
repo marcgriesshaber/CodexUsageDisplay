@@ -19,7 +19,7 @@ curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Code
 
 ## Windows (PowerShell)
 
-Open Windows PowerShell 5.1 or PowerShell 7 as your normal user. A scheduled task starts the companion when you sign in.
+Open Windows PowerShell 5.1 or PowerShell 7 as your normal user. On first install, approve the Windows administrator prompt to register the native service. The service runs without a terminal, and starts quota collection as your signed-in user. For an existing installation, see [companion migration](COMPANION-MIGRATION.md).
 
 ```powershell
 irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex

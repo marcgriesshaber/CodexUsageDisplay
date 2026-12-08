@@ -420,7 +420,9 @@ def verify_runtime(node, tag, assets, temp, token):
     sig = download(tag, signature, temp, token).read_bytes()
     verify = "const c=require('node:crypto'),fs=require('node:fs');const [key,sig]=process.argv.slice(1);process.exit(c.verify('sha256',fs.readFileSync(0),key,Buffer.from(sig,'hex'))?0:1)"
     env = {k: v for k, v in os.environ.items() if k.upper() not in ('NODE_OPTIONS', 'NODE_PATH', 'NODE_V8_COVERAGE')}
-    if subprocess.run([node, '-e', verify, '--', PUBLIC_KEY, sig.hex()], cwd=temp, env=env, input=doc, timeout=10).returncode:
+    flags = subprocess.DETACHED_PROCESS if os.name == 'nt' and env.get('METER_NATIVE_WINDOWS_SERVICE') == '1' else 0
+    if subprocess.run([node, '-e', verify, '--', PUBLIC_KEY, sig.hex()], cwd=temp, env=env, input=doc,
+                      timeout=10, creationflags=flags).returncode:
         raise ValueError('Invalid companion release signature')
     # Compare canonical bytes, not a parsed object with possibly ambiguous duplicate keys/types.
     expected = manifest_bytes(tag, runtime[1], runtime[2])
@@ -530,13 +532,31 @@ def check_new_host(home, port=8787):
 
 def restart(node, anchor):
     if WINDOWS:
-        shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
-        cmd = [shell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', anchor / 'scripts/install-autostart.ps1', '-OwnerAuthOnly', '-Restart']
+        if (anchor / 'scripts/windows-service.ps1').is_file():
+            return windows_service(anchor, 'Restart')
+        cmd = windows_command(anchor / 'scripts/install-autostart.ps1', '-OwnerAuthOnly', '-Restart')
     else:
         cmd = [node, anchor / 'scripts/host-service.mjs', 'restart']
     env = {k: v for k, v in os.environ.items() if k.upper() not in ('NODE_OPTIONS', 'NODE_PATH')}
     if subprocess.run(cmd, env=env, timeout=45).returncode:
         raise ValueError('Owner service restart failed')
+
+
+def windows_command(script, *args):
+    shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    return [shell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, *args]
+
+
+def windows_service(anchor, action, *args):
+    cmd = windows_command(anchor / 'scripts/windows-service.ps1', '-Action', action, *args)
+    if subprocess.run(cmd, timeout=120).returncode:
+        raise ValueError(f'Windows SCM operation failed: {action}')
+
+
+def supervised_restart(node, anchor):
+    print('@companion-restart', flush=True)
+    if sys.stdin.readline().rstrip('\r\n') != 'ok':
+        raise ValueError('Companion supervisor did not restart its worker')
 
 
 def find_node():
@@ -564,39 +584,86 @@ def start_installed_service(home, state):
     return 0
 
 
-def update(home, state, candidate, node, tag, digest):
+def update(home, state, candidate, node, tag, digest, supervised=False):
     if not state:
         raise ValueError('No signed managed installation. Install once with --skip-flash first.')
     anchor = home / state['anchor']
+    bounce = supervised_restart if supervised else restart
     if 'trial' in state:
         # An interrupted transaction can never commit itself.
-        state.pop('trial')
+        pending = state.pop('trial')
+        if pending.get('windows_migration'):
+            if not re.fullmatch(r'slot-[a-zA-Z0-9_~-]+', pending['slot']):
+                raise ValueError('Invalid interrupted migration slot')
+            previous_candidate = home / pending['slot']
+            windows_service(previous_candidate, 'Uninstall')
+            windows_service(previous_candidate, 'RestoreLegacy', '-LegacyAnchor', str(anchor))
         save_state(home, state)
-        restart(node, anchor)
+        bounce(node, anchor)
         check_health(state['tag'])
     current = tag == state['tag'] and digest == state['digest']
     if not current and semver(tag) <= semver(state['tag']):
         raise ValueError('Update requires a strictly newer release')
     if not check_new_host(home):
         print(f"Starting the installed companion ({state['tag']}) before updating ...", flush=True)
-        restart(node, anchor)
+        bounce(node, anchor)
         check_health(state['tag'])
+    supports_sync = (candidate / 'scripts/companion-supervisor.mjs').is_file()
     if current:
+        if supports_sync and not supervised and state.get('python') != sys.executable:
+            try:
+                save_state(home, dict(state, python=sys.executable))
+                bounce(node, anchor)
+                check_health(tag)
+            except BaseException:
+                save_state(home, state)
+                bounce(node, anchor)
+                check_health(tag)
+                raise
         shutil.rmtree(candidate)
         print(f'Companion is already current: {tag}')
         return 0
-
+    if supervised and not supports_sync:
+        raise ValueError('Target release does not support automatic companion synchronization')
+    python = (state.get('python') if supervised else sys.executable) if supports_sync else None
+    migrate = WINDOWS and not (anchor / 'scripts/windows-service.ps1').is_file() and (candidate / 'scripts/windows-service.ps1').is_file()
+    if migrate and (supervised or not sys.stdin.isatty()):
+        raise ValueError('Migrate the Windows sign-in task in an interactive installer first (administrator consent required)')
+    if migrate:
+        print('Replacing the old Windows sign-in task with a native service. Approve Windows administrator consent.', flush=True)
+        windows_service(candidate, 'CheckLegacy', '-LegacyAnchor', str(anchor))
+    trial = dict(slot=candidate.name, tag=tag, until=time.time()+(240 if migrate else 90),
+                 python=python, supervised=supervised, windows_migration=migrate)
     try:
-        save_state(home, dict(state, trial=dict(slot=candidate.name, tag=tag, until=time.time()+90)))
-        restart(node, anchor)
+        save_state(home, dict(state, trial=trial))
+        if migrate:
+            (candidate / '.managed').touch(exist_ok=True)
+            windows_service(candidate, 'SuspendLegacy', '-LegacyAnchor', str(anchor))
+            windows_service(candidate, 'Install', '-NodePath', node, '-LegacyAnchor', str(anchor))
+        else:
+            bounce(node, anchor)
         check_health(tag)
-        save_state(home, dict(state, slot=candidate.name, tag=tag, digest=digest))
+        new_state = dict(state, slot=candidate.name, tag=tag, digest=digest)
+        if supports_sync:
+            new_state['python'] = python
+        if migrate:
+            new_state['anchor'] = candidate.name
+        save_state(home, new_state)
     except BaseException:
+        if migrate:
+            windows_service(candidate, 'Uninstall')
+            windows_service(candidate, 'RestoreLegacy', '-LegacyAnchor', str(anchor))
         save_state(home, state)
-        restart(node, anchor)
+        bounce(node, anchor)
         check_health(state['tag'])
         print(f"Rollback verified: {state['tag']}", file=sys.stderr)
         raise
+    if migrate:
+        # The old task is only a disabled recovery definition; remove it after commit.
+        try:
+            windows_service(candidate, 'RemoveLegacy', '-LegacyAnchor', str(anchor))
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            print('Native service verified; the disabled legacy task could not be removed.', file=sys.stderr)
     print(f'Companion updated and verified: {tag}')
     if state['slot'] != state['anchor']:
         shutil.rmtree(home / state['slot'], ignore_errors=True)
@@ -669,7 +736,7 @@ def run(args):
     version = semver(tag)
     if args.update_companion and (not version or not version[3]):
         raise ValueError('Companion updates require a stable semantic version')
-    node = find_node()
+    node = args.supervised_update or find_node()
     print(f'Selected release: {tag}' + (' (authenticated draft)' if args.draft else ''), flush=True)
     with tempfile.TemporaryDirectory(prefix='codex-meter-download-') as temp:
         temp = Path(temp)
@@ -738,9 +805,10 @@ def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, ma
             print(f'Signed companion {tag} verified; no service or state changes.')
             return 0
         try:
-            return update(home, state, root, node, tag, runtime[0][1])
+            return update(home, state, root, node, tag, runtime[0][1], supervised=bool(args.supervised_update))
         except BaseException:
-            if (read_state(home) or {}).get('slot') != root.name:
+            saved = read_state(home) or {}
+            if saved.get('slot') != root.name and saved.get('trial', {}).get('slot') != root.name:
                 shutil.rmtree(root)
             raise
     if managed and not state:
@@ -748,7 +816,10 @@ def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, ma
             shutil.rmtree(root)
             raise ValueError('Signed package does not support consent-gated first installation')
         (root / '.managed').touch(exist_ok=False)
-        (root / '.pending-install.json').write_text(json.dumps(dict(tag=tag, slot=root.name, anchor=root.name, digest=runtime[0][1])), encoding='ascii')
+        metadata = dict(tag=tag, slot=root.name, anchor=root.name, digest=runtime[0][1])
+        if (root / 'scripts/companion-supervisor.mjs').is_file():
+            metadata['python'] = sys.executable
+        (root / '.pending-install.json').write_text(json.dumps(metadata), encoding='ascii')
     if not args.dry_run:
         print(f'Verified companion runtime: {root}', flush=True)
     blocked = {'NODE_OPTIONS', 'NODE_PATH', 'METER_SETUP_ANCHOR', 'METER_SETUP_LAN_APPROVED'}
@@ -777,7 +848,7 @@ def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, ma
         if not state:
             with (home / 'statusline.cjs').open('x', encoding='ascii') as hook:
                 hook.write(f"import('./{root.name}/scripts/companion-entry.mjs');\n")
-            save_state(home, dict(tag=tag, slot=root.name, anchor=root.name, digest=runtime[0][1]))
+            save_state(home, json.loads(starting.read_bytes()))
             starting.unlink()
     return result.returncode
 
@@ -790,6 +861,7 @@ def main(argv=None):
     parser.add_argument('--draft', action='store_true', help='use an unpublished release with --version and GitHub CLI credentials')
     parser.add_argument('--dry-run', action='store_true', help='verify the selected release and run setup without installing')
     parser.add_argument('--update-companion', action='store_true', help='verify and activate a newer signed companion; no USB or pairing')
+    parser.add_argument('--supervised-update', metavar='NODE', help=argparse.SUPPRESS)
     flash = parser.add_mutually_exclusive_group()
     flash.add_argument('--skip-flash', action='store_true')
     flash.add_argument('--flash-only', action='store_true')
@@ -798,6 +870,9 @@ def main(argv=None):
     parser.add_argument('--phone-setup', action='store_true', help='pair over USB and enter Wi-Fi details on a phone (Windows)')
     parser.add_argument('--port', metavar='USB_PORT')
     args = parser.parse_args(argv)
+    if args.supervised_update and (not args.update_companion or args.dry_run or not args.version
+                                   or not Path(args.supervised_update).is_absolute()):
+        parser.error('Invalid supervised update invocation')
     if args.update_companion:
         if args.preview or args.draft or args.flash_only or args.phone_setup or args.port or args.skip_pairing or args.service_only or args.advanced:
             parser.error('--update-companion accepts only stable releases and no setup options')

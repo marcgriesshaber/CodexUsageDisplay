@@ -1,6 +1,7 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
+import { backgroundProcessOptions } from './background-process.mjs';
 
 const periods = { five_hour: 300, seven_day: 10080 };
 const waiting = () => ({status:'waiting'});
@@ -8,11 +9,24 @@ function execute(cmd, args, stdin = '') {
   // Also support owner-selected, directly executable Node CLI entry scripts without a shell.
   const script = /\.[cm]?js$/i.test(cmd);
   return new Promise((resolve,reject) => {
-    const child = execFile(script ? process.execPath : cmd, script ? [cmd,...args] : args,
-      {windowsHide:true,timeout:15000,maxBuffer:512*1024}, (err,stdout) => {
-        if (err) { if(err.code===1 && args[0]==='auth') { try {if(JSON.parse(stdout).loggedIn===false)return resolve(stdout);}catch{} } reject(err); }
-        else resolve(stdout);
-      });
+    const child = spawn(script ? process.execPath : cmd, script ? [cmd,...args] : args,
+      { ...backgroundProcessOptions(), stdio: ['pipe', 'pipe', 'ignore'], signal: AbortSignal.timeout(15000) });
+    let length = 0;
+    const chunks = [];
+    child.stdout.on('data', (chunk) => {
+      length += chunk.length;
+      if (length <= 512 * 1024) chunks.push(chunk);
+      else { child.kill(); reject(new Error('Claude CLI output exceeds the limit')); }
+    });
+    child.once('error', reject);
+    child.once('close', (code) => {
+      const stdout = Buffer.concat(chunks).toString('utf8');
+      if (code === 0) return resolve(stdout);
+      if (code === 1 && args[0] === 'auth') {
+        try { if (JSON.parse(stdout).loggedIn === false) return resolve(stdout); } catch { /* not a sign-out response */ }
+      }
+      reject(new Error('Claude CLI did not complete'));
+    });
     child.stdin.on('error',()=>{}); child.stdin.end(stdin);
   });
 }

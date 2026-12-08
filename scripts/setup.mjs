@@ -234,7 +234,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
   const env = ownerEnvironment();
   const ps = (name, args = [], quiet = false) => execute(powershell || "powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", serviceScript(name), ...args], { env, quiet });
   const service = (action, flags = [], quiet = false) => platform === "win32"
-    ? ps("install-autostart.ps1", [...(action === "status" ? ["-Status"] : []), "-OwnerAuthOnly", "-NodePath", node, ...flags], quiet)
+    ? ps("windows-service.ps1", ["-Action", action, "-NodePath", node], quiet)
     : execute(node, [serviceScript("host-service.mjs"), action, ...flags], { env, quiet });
   if (dry) log("Dry run: no USB access, service changes, sign-in, or pairing.");
 
@@ -303,7 +303,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
 
   log("The companion service provides usage data from this computer and user account.");
   if (dry) {
-    const result = service("install", platform === "win32" ? ["-DryRun"] : ["--dry-run"]);
+    const result = platform === "win32" ? service("DryRun") : service("install", ["--dry-run"]);
     if (result.status !== 0) log("Service prerequisite check did not pass; see the diagnostic above.");
     log(serviceOnly ? "Setup asks for local network access before installing the service."
       : "A real run asks before enabling LAN access, verifies the owner's quota through the installed daemon, then checks display pairing.");
@@ -357,9 +357,12 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
         }
       }
     }
-    const flags = platform === "win32" ? ["-IntervalMs", "300000", "-Bind", "0.0.0.0", "-StartNow"] : [];
+    if (platform === 'win32') {
+      if (codex) env.CODEX_EXECUTABLE = codex;
+      log('Windows asks for administrator approval to register the native service. Quota collection runs as the signed-in owner.');
+    }
     activateInstall();
-    requireOk(service("install", flags), "Could not install/start the companion. See the diagnostic above; resume with --skip-flash.");
+    requireOk(service("install"), "Could not install/start the companion. See the diagnostic above; resume with --skip-flash.");
     requireOk(service("status"), "The user-service status check failed. Resume with --skip-flash once it is running.");
     log("Checking the actual installed daemon for fresh owner-account quota (no account data printed)...");
     for (let attempt = 0; attempt < 30 && !ready && !loginPending; attempt++) {

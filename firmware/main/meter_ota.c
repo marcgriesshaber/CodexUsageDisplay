@@ -21,6 +21,8 @@ enum { IDLE, CHECKING, OFFERED, INSTALLING, FAILED, NO_UPDATE, NO_TIME, RESTARTI
 static atomic_int state;
 static meter_ota_offer_t offer;
 static atomic_bool boot_check_pending;
+static atomic_bool release_reportable;
+static bool boot_needs_confirmation;
 static esp_timer_handle_t boot_timer;
 
 static bool ensure_time(void)
@@ -113,8 +115,10 @@ void meter_ota_begin_boot(void)
 {
     esp_ota_img_states_t image_state;
     const esp_partition_t *current = esp_ota_get_running_partition();
-    if (esp_ota_get_state_partition(current, &image_state) != ESP_OK ||
-        image_state != ESP_OTA_IMG_PENDING_VERIFY) return;
+    atomic_store(&release_reportable, false);
+    boot_needs_confirmation = esp_ota_get_state_partition(current, &image_state) == ESP_OK &&
+                              image_state == ESP_OTA_IMG_PENDING_VERIFY;
+    if (!boot_needs_confirmation) return;
     atomic_store(&boot_check_pending, true);
     const esp_timer_create_args_t timeout = { .callback = boot_timed_out, .name = "ota_boot" };
     if (esp_timer_create(&timeout, &boot_timer) != ESP_OK ||
@@ -123,11 +127,15 @@ void meter_ota_begin_boot(void)
 
 void meter_ota_confirm_boot(bool healthy)
 {
-    if (!atomic_exchange(&boot_check_pending, false)) return;
+    if (!atomic_exchange(&boot_check_pending, false)) {
+        if (!boot_needs_confirmation) atomic_store(&release_reportable, healthy);
+        return;
+    }
     esp_timer_stop(boot_timer);
     esp_timer_delete(boot_timer);
     boot_timer = NULL;
     if (healthy && esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+        atomic_store(&release_reportable, true);
         ESP_LOGI(TAG, "OTA boot confirmed: %s (%s)", esp_app_get_description()->version,
                  esp_ota_get_running_partition()->label);
         return;
@@ -135,4 +143,9 @@ void meter_ota_confirm_boot(bool healthy)
     ESP_LOGW(TAG, "OTA boot failed local checks; rolling back");
     (void)esp_ota_mark_app_invalid_rollback_and_reboot();
     esp_restart();
+}
+
+bool meter_ota_release_reportable(void)
+{
+    return atomic_load(&release_reportable);
 }

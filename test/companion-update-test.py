@@ -278,6 +278,43 @@ process.exitCode=await setup(process.argv.slice(2),{platform:'linux',uid:1000,tt
     def test_decline_then_newer_signed_install(self): self.retry_install('2.1.0','decline')
     def test_manager_error_then_newer_signed_install(self): self.retry_install('2.1.0','manager-error')
 
+    def test_windows_legacy_task_migration_commits_only_after_health(self):
+        for fail in (True, False):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as temp:
+                home = Path(temp)
+                anchor, candidate = home/'slot-legacy', home/'slot-native'
+                anchor.mkdir(); (candidate/'scripts').mkdir(parents=True)
+                (candidate/'scripts/windows-service.ps1').touch()
+                (candidate/'scripts/companion-supervisor.mjs').touch()
+                state = dict(tag='2.0.0', slot=anchor.name, anchor=anchor.name, digest='old')
+                i.save_state(home, state)
+                hook = home/'statusline.cjs'
+                hook.write_text('fixture hook still points to slot-legacy')
+                events = []
+                def health(tag):
+                    events.append('health:' + tag)
+                    if tag == '2.0.1':
+                        self.assertEqual(i.read_state(home)['tag'], '2.0.0')
+                        self.assertTrue((candidate/'.managed').exists())
+                        if fail: raise ValueError('bad candidate health')
+                with (patch.object(i, 'WINDOWS', True), patch.object(i, 'check_new_host', return_value=True),
+                      patch.object(i, 'check_health', side_effect=health),
+                      patch.object(i, 'windows_service', side_effect=lambda _, action, *args: events.append(action)),
+                      patch.object(i, 'restart', side_effect=lambda *_: events.append('restart:legacy'))):
+                    if fail:
+                        with self.assertRaisesRegex(ValueError, 'bad candidate health'):
+                            i.update(home, state, candidate, NODE, '2.0.1', 'new')
+                        self.assertEqual(i.read_state(home), state)
+                        after = ['Uninstall', 'RestoreLegacy', 'restart:legacy', 'health:2.0.0']
+                    else:
+                        self.assertEqual(i.update(home, state, candidate, NODE, '2.0.1', 'new'), 0)
+                        self.assertEqual(i.read_state(home)['anchor'], candidate.name)
+                        self.assertEqual(i.read_state(home)['tag'], '2.0.1')
+                        after = ['RemoveLegacy']
+                self.assertEqual(events, ['CheckLegacy', 'SuspendLegacy', 'Install', 'health:2.0.1', *after])
+                self.assertTrue(anchor.is_dir())
+                self.assertEqual(hook.read_text(), 'fixture hook still points to slot-legacy')
+
     def test_host_lock_and_pinned_key(self):
         with i.owner_lock(self.home), self.assertRaisesRegex(ValueError,'Another companion'):
             with i.owner_lock(self.home): self.fail('unexpected concurrent ownership')
