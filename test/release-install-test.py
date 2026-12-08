@@ -284,6 +284,30 @@ class ReleaseInstallTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Unexpected GitHub release redirect'):
             redirects.redirect_request(request, None, 302, '', Message(), 'https://example.org/')
 
+    def test_companion_draft_update_is_exact_interactive_and_does_not_inherit_auth(self):
+        with (patch.dict(os.environ, {'GH_TOKEN': 'example_token'}),
+              patch.object(installer, 'gh_token', return_value='example_token') as auth,
+              patch.object(installer, 'run') as run,
+              patch.object(sys.stdin, 'isatty', return_value=False),
+              contextlib.redirect_stderr(io.StringIO())):
+            flags = ['--draft', '--version', '1.2.4', '--update-companion']
+            for args in (flags, flags + ['--supervised-update', str(Path(sys.executable).absolute())]):
+                with self.assertRaises(SystemExit) as error:
+                    installer.main(args)
+                self.assertEqual(error.exception.code, 2)
+            auth.assert_not_called()
+            run.assert_not_called()
+            def execute(args, token):
+                self.assertTrue(args.draft and args.skip_flash and args.update_companion)
+                self.assertEqual(args.version, '1.2.4')
+                self.assertEqual(token, 'example_token')
+                self.assertNotIn('GH_TOKEN', os.environ)
+                return 0
+            run.side_effect = execute
+            self.assertEqual(installer.main(flags + ['--dry-run']), 0)
+            auth.assert_called_once()
+            self.assertEqual(os.environ['GH_TOKEN'], 'example_token')
+
     def test_no_protected_or_wrong_tag_fallback(self):
         assets = [asset(f'CodexUsageDisplay-{TAG}-USB-provisioning.zip', b'p'),
                   asset('CodexUsageDisplay-v0.0.1-USB-preview.zip', b'p'),

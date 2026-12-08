@@ -3,8 +3,8 @@
 set -euo pipefail
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
-[[ $# == 4 || ( $# == 5 && $5 == --draft ) ]] ||
-    die 'Usage: bash scripts/package-stable-release.sh OWNER/REPO MAJOR.MINOR.PATCH PRIVATE_KEY NEW_OUTPUT_DIR [--draft]'
+[[ $# == 4 || ( $# == 5 && ( $5 == --draft || $5 == --candidate ) ) ]] ||
+    die 'Usage: bash scripts/package-stable-release.sh OWNER/REPO MAJOR.MINOR.PATCH PRIVATE_KEY NEW_OUTPUT_DIR [--draft|--candidate]'
 repo=$1 tag=$2
 [[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$ ]] || die 'Expected GitHub OWNER/REPO'
 [[ $tag =~ ^v?(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$ ]] || die 'Expected a stable version tag'
@@ -19,7 +19,9 @@ root=$(pwd -P)
 ota_url=$(bash scripts/ota-release-url.sh "${METER_OTA_ASSET_REPO-$repo}")
 
 sha=$(git rev-parse --verify HEAD)
-[[ $(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") == "$sha" ]] || die 'Tag must point to local HEAD'
+if [[ ${5:-} != --candidate ]]; then
+    [[ $(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") == "$sha" ]] || die 'Tag must point to local HEAD'
+fi
 require_remote_head() {
     [[ $(gh api --hostname github.com "repos/$repo/commits/refs%2Fheads%2Fmain" --jq .sha) == "$sha" &&
        $(gh api --hostname github.com "repos/$repo/commits/refs%2Ftags%2F$tag" --jq .sha) == "$sha" ]] ||
@@ -29,7 +31,11 @@ require_remote_head() {
         --json headSha,conclusion --jq ". == [{\"headSha\":\"$sha\",\"conclusion\":\"success\"}]" | grep -qx true ||
         die 'Successful push CI on this exact main commit is required'
 }
-require_remote_head
+if [[ ${5:-} == --candidate ]]; then
+    printf 'Local test candidate for %s at %s. Not a production release; upload disabled.\n' "$tag" "$sha"
+else
+    require_remote_head
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -90,6 +96,7 @@ assets=("$bundle" "$bundle.sha256" codex_usage_meter.bin ota-manifest.json ota-m
         CodexMeter-Setup.zip CodexMeter-Setup.zip.sha256 companion-manifest.json companion-manifest.sig)
 mkdir -- "$output"
 for asset in "${assets[@]}"; do mv -- "$work/assets/$asset" "$output/"; done
+printf '%s\n' "$sha" > "$output/SOURCE-COMMIT"
 printf 'Verified release assets: %s\n' "$output"
 
 if [[ ${5:-} == --draft ]]; then

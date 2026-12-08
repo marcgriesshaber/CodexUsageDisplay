@@ -335,7 +335,7 @@ raise SystemExit(23)
             local = f'http://127.0.0.1:{server.server_port}'
             bootstrap = (ROOT/'scripts/release-install.py').read_text(encoding='utf-8')
             bootstrap = bootstrap[:bootstrap.rindex("if __name__ == '__main__':")] + f'''
-PUBLIC_KEY={key!r}
+PUBLIC_KEY=LEGACY_PUBLIC_KEY={key!r}
 DOWNLOAD={local!r}
 api_json=lambda _: ([{metadata!r}],False)
 def owner_directory(create=True):

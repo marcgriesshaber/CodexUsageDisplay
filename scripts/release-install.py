@@ -27,6 +27,7 @@ REPO_API = f'https://api.github.com/repos/{REPO}'
 API = f'{REPO_API}/releases'
 DOWNLOAD = f'https://github.com/{REPO}/releases/download'
 RUNTIME = 'CodexMeter-Setup.zip'
+DRAFT_AUTH_ENV = {'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'}
 MAX_DOWNLOAD = 32 * 1024 * 1024
 MAX_EXPANDED = 128 * 1024 * 1024
 MAX_ENTRIES = 1024
@@ -125,6 +126,8 @@ def release_assets(release, args, *, menu=False, draft=False):
     prerelease = release.get('prerelease')
     if not isinstance(prerelease, bool):
         raise ValueError(f'Release {tag} has no valid prerelease flag.')
+    if prerelease and getattr(args, 'update_companion', False):
+        raise ValueError('Companion updates require a stable release, not a prerelease')
     if prerelease and not (draft or menu or args.preview):
         raise ValueError(f'Release {tag} is a prerelease; explicitly rerun with --preview to allow it.')
     firmware = None if args.skip_flash else release_asset(
@@ -406,10 +409,23 @@ def owner_directory(create=True):
 
 MANIFEST = 'companion-manifest.json'
 SIGNATURE = 'companion-manifest.sig'
-PUBLIC_KEY = '''-----BEGIN PUBLIC KEY-----
+LEGACY_PUBLIC_KEY = '''-----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpR4+AaK5bgRGx3Z3ljxDmY8Qg1Kb
 KI0vYp6DDjizQNAzuM31/bfn76TGw34DERHlkmVPq9b6mIHtYZyGCV30GA==
 -----END PUBLIC KEY-----'''
+PUBLIC_KEY = '''-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwzRaKNn65aye+iSu9xos4gb9vyok
+/4XMYUE9Vu9OSiDtEUCVhf4oerWcLWP6AJPIFOJijy7Y5sXK0YNNi9BOWA==
+-----END PUBLIC KEY-----'''
+
+
+def companion_public_key(tag):
+    # Older published releases remain installable. An old signature can never
+    # authorize a new version, and a mismatch never falls back to another key.
+    version = semver(tag)
+    if not version:
+        raise ValueError('Companion requires a semantic release version')
+    return LEGACY_PUBLIC_KEY if version[:3] < (1, 2, 4) else PUBLIC_KEY
 
 
 def verify_runtime(node, tag, assets, temp, token):
@@ -421,7 +437,7 @@ def verify_runtime(node, tag, assets, temp, token):
     verify = "const c=require('node:crypto'),fs=require('node:fs');const [key,sig]=process.argv.slice(1);process.exit(c.verify('sha256',fs.readFileSync(0),key,Buffer.from(sig,'hex'))?0:1)"
     env = {k: v for k, v in os.environ.items() if k.upper() not in ('NODE_OPTIONS', 'NODE_PATH', 'NODE_V8_COVERAGE')}
     flags = subprocess.DETACHED_PROCESS if os.name == 'nt' and env.get('METER_NATIVE_WINDOWS_SERVICE') == '1' else 0
-    if subprocess.run([node, '-e', verify, '--', PUBLIC_KEY, sig.hex()], cwd=temp, env=env, input=doc,
+    if subprocess.run([node, '-e', verify, '--', companion_public_key(tag), sig.hex()], cwd=temp, env=env, input=doc,
                       timeout=10, creationflags=flags).returncode:
         raise ValueError('Invalid companion release signature')
     # Compare canonical bytes, not a parsed object with possibly ambiguous duplicate keys/types.
@@ -670,7 +686,7 @@ def update(home, state, candidate, node, tag, digest, supervised=False):
     return 0
 
 
-def run(args):
+def run(args, token=None):
     interactive = sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty()
     if sys.platform not in ('win32', 'linux', 'darwin'):
         raise ValueError('Supported platforms: Windows, macOS and Linux')
@@ -726,7 +742,6 @@ def run(args):
                 return start_installed_service(owner, state)
             args.update_companion = True
             intent = None  # The update path must not run the setup wizard or touch USB.
-    token = gh_token() if args.draft else None
     print('Checking GitHub for a compatible release ...', flush=True)
     if args.update_companion and not args.version:
         metadata, _ = api_json('/latest')
@@ -824,7 +839,7 @@ def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, ma
         print(f'Verified companion runtime: {root}', flush=True)
     blocked = {'NODE_OPTIONS', 'NODE_PATH', 'METER_SETUP_ANCHOR', 'METER_SETUP_LAN_APPROVED'}
     if args.draft:
-        blocked |= {'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'}
+        blocked |= DRAFT_AUTH_ENV
     if os.name == 'nt':
         blocked |= {'PYLAUNCHER_ALLOW_INSTALL', 'PYLAUNCHER_ALWAYS_INSTALL', 'PYTHON_MANAGER_AUTOMATIC_INSTALL'}
     env = {key: value for key, value in os.environ.items() if key.upper() not in blocked}
@@ -870,15 +885,17 @@ def main(argv=None):
     parser.add_argument('--phone-setup', action='store_true', help='pair over USB and enter Wi-Fi details on a phone (Windows)')
     parser.add_argument('--port', metavar='USB_PORT')
     args = parser.parse_args(argv)
-    if args.supervised_update and (not args.update_companion or args.dry_run or not args.version
+    if args.supervised_update and (not args.update_companion or args.draft or args.dry_run or not args.version
                                    or not Path(args.supervised_update).is_absolute()):
         parser.error('Invalid supervised update invocation')
     if args.update_companion:
-        if args.preview or args.draft or args.flash_only or args.phone_setup or args.port or args.skip_pairing or args.service_only or args.advanced:
+        if args.preview or args.flash_only or args.phone_setup or args.port or args.skip_pairing or args.service_only or args.advanced:
             parser.error('--update-companion accepts only stable releases and no setup options')
         args.skip_flash = True
     if args.draft and args.version is None:
         parser.error('--draft requires an exact --version TAG')
+    if args.draft and not args.dry_run and not (sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty()):
+        parser.error('Installing a draft requires an interactive terminal')
     if args.version is not None and not RELEASE_TAG.fullmatch(args.version):
         parser.error('--version must be an exact GitHub release tag (for example, v1.2.3)')
     if args.skip_flash and args.port is not None and not args.phone_setup:
@@ -888,7 +905,16 @@ def main(argv=None):
     if args.advanced and args.dry_run:
         parser.error('--advanced needs an interactive install; use --dry-run --version TAG instead')
     try:
-        return run(args)
+        if not args.draft:
+            return run(args)
+        token = gh_token()
+        # The authenticated token belongs only to the API download path, never
+        # to an elevated native service helper or anything from the ZIP.
+        removed = {key: os.environ.pop(key) for key in list(os.environ) if key.upper() in DRAFT_AUTH_ENV}
+        try:
+            return run(args, token)
+        finally:
+            os.environ.update(removed)
     except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.TimeoutExpired, http.client.HTTPException,
             zipfile.BadZipFile, zlib.error) as error:
         print(f'Release setup stopped: {error}', file=sys.stderr)

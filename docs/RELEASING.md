@@ -52,6 +52,8 @@ The launcher prefers `CodexUsageDisplay-TAG-USB-ota.zip` and still supports `USB
 
 An authorized maintainer can check a draft with `--draft --version TAG --dry-run --flash-only` in the [release launcher](GETTING-STARTED.md). A public launcher cannot install draft assets.
 
+For a signed stable draft, the maintainer can also test the existing companion's migration with `--draft --version TAG --update-companion` in an interactive terminal. Only the exact authenticated draft is eligible; background updates never use drafts or inherit GitHub credentials. Test USB separately with `--draft --version TAG --flash-only`. Obtain the launcher from the reviewed source containing the matching public key and keep the draft out of Latest until physical acceptance.
+
 ## Stable releases with signed OTA
 
 The preview pipeline intentionally rejects stable tags. `scripts/package-stable-release.sh` verifies the stable tag against `main` and checks successful CI on the same commit. It builds companion firmware with OTA slots and rollback, creates the USB and companion packages, and signs both manifests locally. Include `companion-manifest.json` and `companion-manifest.sig` with the unchanged setup ZIP. The public verification key is in the repository. Secure its matching private key outside the checkout and use it for subsequent releases. Rotating that key requires a USB update for existing devices. `--draft` creates an unpublished GitHub draft; without it assets stay local.
@@ -61,6 +63,8 @@ bash scripts/package-stable-release.sh OWNER/REPO 1.1.0 /secure/ota-signing.pem 
 ```
 
 The script requires a public, active OTA target. Without an explicit target it checks the source repository and stops if it is private. The tag, CI, and optional draft stay in the source repository. If using a separate asset repository, after approval put only `ota-manifest.json`, `ota-manifest.sig`, and `codex_usage_meter.bin` unchanged in its stable release. Mark it latest and verify all three downloads anonymously. The script does not publish or change visibility.
+
+For recovery preparation or hardware testing before merge/tagging, use `--candidate` instead of `--draft`. It packages the exact local committed tree, verifies that the local signer matches the committed public key, and never contacts the GitHub write API. It does not satisfy the production CI, tag, or hardware checks. Do not upload candidate signatures to the stable feed. `SOURCE-COMMIT` in the output records the snapshot; it is not a public release asset. Operate the signing host with a private key directory and input permissions limited to the signing account. Keep the key and a recoverable offline copy outside Git and CI. Release operators use the same signer for both manifests; no end user needs a private key to install or update.
 
 The USB package boots the included factory-slot firmware and preserves NVS with Wi-Fi and pairing settings. Use it for the one-time 1.0.0 migration or USB recovery. The separately built protected standalone variant has a different layout and its own [provisioning process](PROVISIONING.md).
 
