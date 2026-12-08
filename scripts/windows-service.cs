@@ -15,6 +15,8 @@ sealed class CompanionService : ServiceBase
     readonly string owner, node, entry, config;
     readonly ManualResetEvent stopping = new ManualResetEvent(false);
     Thread thread;
+    IntPtr station, desktop;
+    string desktopName;
 
     CompanionService(string[] args)
     {
@@ -74,6 +76,8 @@ sealed class CompanionService : ServiceBase
         } finally {
             if (job != IntPtr.Zero) CloseHandle(job); // Kill the entire owner worker tree, including provider helpers.
             if (process != IntPtr.Zero) CloseHandle(process);
+            if (desktop != IntPtr.Zero) CloseDesktop(desktop);
+            if (station != IntPtr.Zero) CloseWindowStation(station);
         }
     }
 
@@ -176,6 +180,39 @@ sealed class CompanionService : ServiceBase
         return IntPtr.Zero;
     }
 
+    // USER32 initializes even for a console executable. Provide a private,
+    // noninteractive desktop in session 0; never broaden a shared desktop ACL.
+    void PrepareDesktop()
+    {
+        if (desktop != IntPtr.Zero) return;
+        string stationName = "CodexMeter-" + Guid.NewGuid().ToString("N");
+        var attributes = new SECURITY_ATTRIBUTES { Length = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES)) };
+        uint bytes;
+        string acl = "D:P(A;;GA;;;SY)(A;;GA;;;" + owner + ")S:(ML;;NW;;;ME)";
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptor(acl, 1, out attributes.Descriptor, out bytes)) throw new Win32Exception();
+        IntPtr previousStation = GetProcessWindowStation();
+        IntPtr previousDesktop = GetThreadDesktop(GetCurrentThreadId());
+        IntPtr createdStation = IntPtr.Zero, createdDesktop = IntPtr.Zero;
+        try {
+            if (previousStation == IntPtr.Zero || previousDesktop == IntPtr.Zero) throw new Win32Exception();
+            createdStation = CreateWindowStation(stationName, 0, 0x10000000, ref attributes); // GENERIC_ALL
+            if (createdStation == IntPtr.Zero || !SetProcessWindowStation(createdStation)) throw new Win32Exception();
+            try {
+                createdDesktop = CreateDesktop("Worker", IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, ref attributes);
+                if (createdDesktop == IntPtr.Zero) throw new Win32Exception();
+            } finally {
+                if (!SetProcessWindowStation(previousStation) || !SetThreadDesktop(previousDesktop)) throw new Win32Exception();
+            }
+            station = createdStation; createdStation = IntPtr.Zero;
+            desktop = createdDesktop; createdDesktop = IntPtr.Zero;
+            desktopName = stationName + @"\Worker";
+        } finally {
+            if (createdDesktop != IntPtr.Zero) CloseDesktop(createdDesktop);
+            if (createdStation != IntPtr.Zero) CloseWindowStation(createdStation);
+            LocalFree(attributes.Descriptor);
+        }
+    }
+
     void Start(IntPtr token, out IntPtr jobHandle, out IntPtr process)
     {
         jobHandle = process = IntPtr.Zero;
@@ -184,6 +221,7 @@ sealed class CompanionService : ServiceBase
         // depend on the desktop ACL of an elevated interactive logon.
         int serviceSession = 0;
         if (!SetTokenSession(token, 12, ref serviceSession, sizeof(int))) throw new Win32Exception();
+        PrepareDesktop();
         IntPtr env;
         if (!CreateEnvironmentBlock(out env, token, false)) throw new Win32Exception();
         IntPtr job = IntPtr.Zero;
@@ -194,7 +232,7 @@ sealed class CompanionService : ServiceBase
             var limits = new JOB_LIMITS();
             limits.Basic.Flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(JOB_LIMITS)))) throw new Win32Exception();
-            var startup = new STARTUP { Size = Marshal.SizeOf(typeof(STARTUP)), Desktop = "" };
+            var startup = new STARTUP { Size = Marshal.SizeOf(typeof(STARTUP)), Desktop = desktopName };
             var command = new StringBuilder(Quote(node) + " " + Quote(entry) + " --windows-service " + Quote(config) +
                 " --transport=wifi --interval-ms=300000 --bind=0.0.0.0 --port=8787 --owner-auth-only");
             // Suspended until in the kill-on-close job; no inherited SYSTEM handles.
@@ -223,6 +261,9 @@ sealed class CompanionService : ServiceBase
 
     [StructLayout(LayoutKind.Sequential)] struct SESSION { public int Id; public IntPtr Name; public int State; }
     [StructLayout(LayoutKind.Sequential)] struct INTEGRITY_LABEL { public IntPtr Sid; public uint Attributes; }
+    [StructLayout(LayoutKind.Sequential)] struct SECURITY_ATTRIBUTES {
+        public int Length; public IntPtr Descriptor; public int Inherit;
+    }
     [StructLayout(LayoutKind.Sequential)] struct PROCESS {
         public IntPtr ProcessHandle, ThreadHandle; public uint ProcessId, ThreadId;
     }
@@ -252,6 +293,7 @@ sealed class CompanionService : ServiceBase
     [DllImport("advapi32.dll", EntryPoint = "SetTokenInformation", SetLastError = true)] static extern bool SetTokenSession(IntPtr token, int type, ref int session, int size);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disabledCount, IntPtr disabled, uint privilegeCount, IntPtr privileges, uint restrictedCount, IntPtr restricted, out IntPtr limited);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr token, uint rights, IntPtr attributes, int impersonationLevel, int tokenType, out IntPtr copy);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string sddl, uint revision, out IntPtr descriptor, out uint size);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CreateProcessAsUser(IntPtr token, string app, StringBuilder cmd, IntPtr processAttrs, IntPtr threadAttrs, bool inherit, uint flags, IntPtr env, string cwd, ref STARTUP startup, out PROCESS process);
     [DllImport("userenv.dll", SetLastError = true)] static extern bool CreateEnvironmentBlock(out IntPtr env, IntPtr token, bool inherit);
     [DllImport("userenv.dll")] static extern bool DestroyEnvironmentBlock(IntPtr env);
@@ -263,4 +305,14 @@ sealed class CompanionService : ServiceBase
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out uint code);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint timeout);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr buffer);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern IntPtr GetProcessWindowStation();
+    [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint thread);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateWindowStation(string name, uint flags, uint access, ref SECURITY_ATTRIBUTES attributes);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, uint flags, uint access, ref SECURITY_ATTRIBUTES attributes);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetProcessWindowStation(IntPtr station);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetThreadDesktop(IntPtr desktop);
+    [DllImport("user32.dll")] static extern bool CloseWindowStation(IntPtr station);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
 }

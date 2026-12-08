@@ -29,6 +29,9 @@ jobs:
           python-version: '3.13'
       - run: python scripts/package-setup.py fixture-dist
       - run: python -m zipfile -e fixture-dist/CodexMeter-Setup.zip fixture-install
+      - name: Exercise the packaged Windows service through the native SCM
+        if: runner.os == 'Windows'
+        run: ./test/windows-native-service-test.ps1 -Package ./fixture-install
       - name: Exercise packaged companion with isolated owner and synthetic provider CLIs
         env:
           METER_TEST_PACKAGE: ${{ github.workspace }}/fixture-install
@@ -45,9 +48,6 @@ jobs:
         run: python test/companion-sync-test.py -v
       - if: runner.os == 'Windows'
         run: ./test/companion-task-test.ps1
-      - name: Exercise the packaged Windows service through the native SCM
-        if: runner.os == 'Windows'
-        run: ./test/windows-native-service-test.ps1 -Package ./fixture-install
   guided-install:
     runs-on: windows-latest
     timeout-minutes: 10
