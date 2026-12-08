@@ -78,7 +78,7 @@ class CompanionTest(unittest.TestCase):
         assert self.proc.stdout is not None
         self.port = int(self.proc.stdout.readline())
 
-    def run_release(self, tag, data, *args, bad=None, latest=False):
+    def run_release(self, tag, data, *args, bad=None, latest=False, wrong_epoch=False):
         archive = self.home / 'build' / i.RUNTIME
         archive.parent.mkdir(exist_ok=True)
         archive.write_bytes(data)
@@ -98,12 +98,27 @@ class CompanionTest(unittest.TestCase):
             prefix=f'{i.DOWNLOAD}/{tag}/'
             self.assertTrue(url.startswith(prefix))
             return io.BytesIO(payloads[url[len(prefix):]])
+        # Use the real other-epoch key for rejection, never the fixture signer
+        # on both branches. Test fixtures never need either private release key.
+        old_epoch = i.semver(tag)[:3] < (1, 2, 4)
+        pinned = 'LEGACY_PUBLIC_KEY' if old_epoch != wrong_epoch else 'PUBLIC_KEY'
         with (patch.object(i,'api_json',return_value=(metadata,False)) as api, patch.object(i,'urlopen',side_effect=fetch),
-              patch.object(i,'PUBLIC_KEY',key), contextlib.redirect_stderr(io.StringIO()) as err,
+              patch.object(i,pinned,key), contextlib.redirect_stderr(io.StringIO()) as err,
               patch.object(err, 'isatty', return_value=True)):
             code = i.main(list(args))
             api.assert_called_once_with('/latest' if latest or '--update-companion' in args else f'/tags/{tag}')
             return code,err.getvalue()
+
+    def test_release_signing_epochs_have_no_signature_fallback(self):
+        for tag in ('1.2.3', '1.2.4', '1.2.5'):
+            data = bundle(tag)
+            with self.subTest(tag=tag):
+                code, msg = self.run_release(tag, data, '--update-companion', '--dry-run', wrong_epoch=True)
+                self.assertEqual(code, 1, msg)
+                self.assertIn('Invalid companion release signature', msg)
+                code, msg = self.run_release(tag, data, '--update-companion', '--dry-run')
+                self.assertEqual(code, 0, msg)
+                self.assertFalse((self.home/'current.json').exists())
 
     def test_supply_chain_failures_never_install(self):
         data=bundle('1.1.1')
@@ -181,7 +196,7 @@ class CompanionTest(unittest.TestCase):
         still_installed()
 
     def test_service_menu_updates_stopped_installation_and_preserves_pairing(self):
-        old, new = '2.0.0', '2.0.1'
+        old, new = '1.2.3', '1.2.4'
         self.assertEqual(self.run_release(old,bundle(old),'--version',old,'--skip-flash'),(0,''))
         self.stop()
         old_state = i.read_state(self.home)

@@ -16,6 +16,18 @@ For an explicit update of a managed companion, replace `--skip-flash` with `--up
 
 ## First transition to version synchronization
 
+### Upgrade from 1.2.3 across the signing-key change
+
+Version `1.2.4` introduces a new production signing key. An already-installed `1.2.3` display cannot accept it over Wi-Fi. Starting with the published, signed `1.2.4` release, run these steps **in this order**:
+
+1. On the existing companion host, run the **current** launcher from the top of this page, substituting `--update-companion --version 1.2.4`. Do not reuse a previously downloaded launcher or run the old installed updater. On Windows, use the same Windows account and accept the native service registration prompt. The update preserves paired devices and account data. Skip this step if you are deliberately starting with no companion installation, and install the companion normally instead.
+2. Connect the display by USB and run the current launcher with `--flash-only --version 1.2.4`. Confirm the correct Waveshare model and USB port. The shipped OTA-layout USB installer preserves Wi-Fi and pairing settings; do **not** factory reset or erase the whole flash. During this USB update, the factory app is selected. If the device is not using the regular companion OTA layout, follow its own recovery guide instead.
+3. Wait for reboot, check `1.2.4` in the display's **Settings → System**, and confirm fresh usage arrives from the new companion. The companion's local `/healthz` should also report `1.2.4`. Subsequent updates can use the normal Wi-Fi update flow.
+
+The current launcher verifies only the old key for historic versions before `1.2.4`, and only the new key for `1.2.4` and newer. It does not retry with a different key if a signature is rejected. No end user needs a signing key. If recovery is needed, keep the known-good signed `1.2.3` USB bundle and its checksum; reinstalling that firmware restores trust in the old key and does **not** complete the rotation.
+
+### Managed companion and automatic updates
+
 Run the signed companion update once to move an existing managed installation to a release that supports synchronization. **Windows:** run it from your usual account and approve the administrator prompt. The installer checks the exact existing sign-in task, disables it during migration and removes it after the new native service passes its version check. Pairing and account files stay in place. If migration fails, it attempts to restore the predecessor; allow administrator approval if Windows asks to remove an incomplete service. **Linux and macOS:** their native user manager definitions stay in place.
 
 After both the display and companion support synchronization, update the display as usual. On its first authenticated Wi-Fi contact after a confirmed boot, the companion looks up the **exact reported stable tag**, not GitHub Latest. It verifies the signature and archive, starts the matching version, and keeps it only after `/healthz` confirms that version and a listening Wi-Fi transport. On failure it keeps or restores the previous companion. An offline host catches up when it runs and the display reconnects. A missing or unsigned package does not stop the current service. Older/preview firmware or a display rolled back to an older release will not downgrade the companion. For multiple displays sharing a host, keep their firmware versions aligned.

@@ -406,10 +406,23 @@ def owner_directory(create=True):
 
 MANIFEST = 'companion-manifest.json'
 SIGNATURE = 'companion-manifest.sig'
-PUBLIC_KEY = '''-----BEGIN PUBLIC KEY-----
+LEGACY_PUBLIC_KEY = '''-----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpR4+AaK5bgRGx3Z3ljxDmY8Qg1Kb
 KI0vYp6DDjizQNAzuM31/bfn76TGw34DERHlkmVPq9b6mIHtYZyGCV30GA==
 -----END PUBLIC KEY-----'''
+PUBLIC_KEY = '''-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwzRaKNn65aye+iSu9xos4gb9vyok
+/4XMYUE9Vu9OSiDtEUCVhf4oerWcLWP6AJPIFOJijy7Y5sXK0YNNi9BOWA==
+-----END PUBLIC KEY-----'''
+
+
+def companion_public_key(tag):
+    # Older published releases remain installable. An old signature can never
+    # authorize a new version, and a mismatch never falls back to another key.
+    version = semver(tag)
+    if not version:
+        raise ValueError('Companion requires a semantic release version')
+    return LEGACY_PUBLIC_KEY if version[:3] < (1, 2, 4) else PUBLIC_KEY
 
 
 def verify_runtime(node, tag, assets, temp, token):
@@ -421,7 +434,7 @@ def verify_runtime(node, tag, assets, temp, token):
     verify = "const c=require('node:crypto'),fs=require('node:fs');const [key,sig]=process.argv.slice(1);process.exit(c.verify('sha256',fs.readFileSync(0),key,Buffer.from(sig,'hex'))?0:1)"
     env = {k: v for k, v in os.environ.items() if k.upper() not in ('NODE_OPTIONS', 'NODE_PATH', 'NODE_V8_COVERAGE')}
     flags = subprocess.DETACHED_PROCESS if os.name == 'nt' and env.get('METER_NATIVE_WINDOWS_SERVICE') == '1' else 0
-    if subprocess.run([node, '-e', verify, '--', PUBLIC_KEY, sig.hex()], cwd=temp, env=env, input=doc,
+    if subprocess.run([node, '-e', verify, '--', companion_public_key(tag), sig.hex()], cwd=temp, env=env, input=doc,
                       timeout=10, creationflags=flags).returncode:
         raise ValueError('Invalid companion release signature')
     # Compare canonical bytes, not a parsed object with possibly ambiguous duplicate keys/types.
