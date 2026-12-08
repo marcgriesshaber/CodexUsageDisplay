@@ -120,7 +120,9 @@ sealed class CompanionService : ServiceBase
         // non-elevated token. Make its elevated groups deny-only and remove
         // privileges explicitly; LUA_TOKEN cannot launch on the built-in admin.
         var disabled = new List<byte[]>();
+        string account;
         using (var identity = new WindowsIdentity(token)) {
+            account = identity.User.Value;
             foreach (SecurityIdentifier group in identity.Groups) {
                 string sid = group.Value;
                 switch (sid) {
@@ -161,12 +163,36 @@ sealed class CompanionService : ServiceBase
             Marshal.Copy(bytes, 0, sidBuffer, bytes.Length);
             Marshal.StructureToPtr(new INTEGRITY_LABEL { Sid = sidBuffer, Attributes = 0x20 }, label, false);
             if (!SetTokenInformation(limited, 25, label, header + bytes.Length)) throw new Win32Exception();
+            SetOwnerObjectAcl(limited, account);
             if (!IsLimited(limited)) throw new Win32Exception(5);
             return limited;
         } catch { if (limited != IntPtr.Zero) CloseHandle(limited); throw; }
         finally {
             if (label != IntPtr.Zero) Marshal.FreeHGlobal(label);
             if (disabledBuffer != IntPtr.Zero) Marshal.FreeHGlobal(disabledBuffer);
+        }
+    }
+
+    static void SetOwnerObjectAcl(IntPtr token, string account)
+    {
+        // The admin token's default DACL can depend on the groups just disabled.
+        // Allow this user to query its own token and create child-process/IPC
+        // objects. This changes only the replacement token's default ACL.
+        IntPtr descriptor, buffer = IntPtr.Zero;
+        uint bytes;
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;GA;;;SY)(A;;GA;;;" + account + ")", 1,
+            out descriptor, out bytes)) throw new Win32Exception();
+        try {
+            bool present, defaulted;
+            IntPtr dacl;
+            if (!GetSecurityDescriptorDacl(descriptor, out present, out dacl, out defaulted) || !present || dacl == IntPtr.Zero)
+                throw new Win32Exception();
+            buffer = Marshal.AllocHGlobal(IntPtr.Size);
+            Marshal.WriteIntPtr(buffer, dacl);
+            if (!SetTokenInformation(token, 6, buffer, IntPtr.Size)) throw new Win32Exception(); // TokenDefaultDacl
+        } finally {
+            if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+            LocalFree(descriptor);
         }
     }
 
@@ -283,6 +309,9 @@ sealed class CompanionService : ServiceBase
     [DllImport("advapi32.dll", EntryPoint = "GetTokenInformation", SetLastError = true)] static extern bool GetTokenInformationBuffer(IntPtr token, int type, IntPtr result, int size, out int returned);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int type, IntPtr info, int size);
 
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string sddl, uint revision, out IntPtr descriptor, out uint size);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetSecurityDescriptorDacl(IntPtr descriptor, out bool present, out IntPtr dacl, out bool defaulted);
+
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disabledCount, IntPtr disabled, uint privilegeCount, IntPtr privileges, uint restrictedCount, IntPtr restricted, out IntPtr limited);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool DuplicateTokenEx(IntPtr token, uint rights, IntPtr attributes, int impersonationLevel, int tokenType, out IntPtr copy);
 
@@ -297,5 +326,6 @@ sealed class CompanionService : ServiceBase
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out uint code);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint timeout);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr buffer);
 
 }
