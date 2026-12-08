@@ -4,14 +4,15 @@
 
 #include "lvgl.h"
 #include "meter_battery_model.h"
+#include "meter_display_preferences.h"
 #include "usage_model.h"
 
 typedef void (*meter_ui_recovery_callback_t)(void *context);
 typedef bool (*meter_ui_motion_query_t)(void *context);
-typedef bool (*meter_ui_save_display_t)(uint8_t brightness, bool night);
+typedef bool (*meter_ui_save_display_t)(meter_display_preferences_t prefs);
 
 void meter_ui_create(lv_display_t *display);
-void meter_ui_configure_display(uint8_t brightness, bool night,
+void meter_ui_configure_display(meter_display_preferences_t prefs,
                                 meter_ui_save_display_t save, const char *version);
 int meter_ui_initial_brightness(void);
 void meter_ui_configure_reset(bool (*request_reset)(void), const char *boot_error);

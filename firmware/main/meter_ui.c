@@ -77,6 +77,7 @@ static const char *TAG = "meter_ui";
 static lv_obj_t *settings_page, *settings_value;
 static uint8_t active_brightness = CONFIG_METER_BRIGHTNESS;
 static bool night_mode;
+static bool auto_dim = true;
 static meter_ui_save_display_t save_display;
 static const char *firmware_version = "Simulator";
 static bool (*request_factory_reset)(void);
@@ -89,11 +90,12 @@ void meter_ui_configure_reset(bool (*request_reset)(void), const char *boot_erro
     reset_boot_error = boot_error;
 }
 
-void meter_ui_configure_display(uint8_t brightness, bool night,
+void meter_ui_configure_display(meter_display_preferences_t prefs,
                                 meter_ui_save_display_t save, const char *version)
 {
-    if (brightness >= 5 && brightness <= 100) active_brightness = brightness;
-    night_mode = night;
+    if (prefs.brightness >= 5 && prefs.brightness <= 100) active_brightness = prefs.brightness;
+    night_mode = prefs.night;
+    auto_dim = prefs.auto_dim;
     save_display = save;
     if (version) firmware_version = version;
 }
@@ -501,7 +503,7 @@ static void idle_timer_cb(lv_timer_t *timer)
 {
     (void)timer;
     apply_pending_motion_activity();
-    if (CONFIG_METER_IDLE_DIM_SECONDS == 0 ||
+    if (!auto_dim || CONFIG_METER_IDLE_DIM_SECONDS == 0 ||
         (night_mode && CONFIG_METER_IDLE_BRIGHTNESS > 10 ? 10 : CONFIG_METER_IDLE_BRIGHTNESS) >=
             meter_ui_initial_brightness() ||
         (settings_page && !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN)) ||
@@ -933,7 +935,7 @@ enum { SETTINGS_HOME, SETTINGS_WIFI, SETTINGS_ACCOUNT, SETTINGS_DISPLAY,
 #endif
        SETTINGS_OTA_CONFIRM, SETTINGS_CLOSE, SETTINGS_SETUP,
        SETTINGS_RESET_APPLY,
-       SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT, SETTINGS_OTA_CHECK, SETTINGS_OTA_INSTALL,
+       SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT, SETTINGS_AUTO_DIM, SETTINGS_OTA_CHECK, SETTINGS_OTA_INSTALL,
        SETTINGS_WIFI_EDIT, SETTINGS_WIFI_NEXT, SETTINGS_WIFI_CONNECT, SETTINGS_WIFI_BACK };
 static void show_settings(int section);
 static lv_obj_t *settings_text(const char *text, int y);
@@ -1072,22 +1074,27 @@ static void settings_click(lv_event_t *event)
         s_recovery_callback(s_recovery_context);
         return;
     }
-    if (action >= SETTINGS_DIMMER && action <= SETTINGS_NIGHT) {
+    if (action >= SETTINGS_DIMMER && action <= SETTINGS_AUTO_DIM) {
         const uint8_t old_brightness = active_brightness;
         const bool old_night = night_mode;
+        const bool old_auto_dim = auto_dim;
         int brightness = active_brightness + (action == SETTINGS_DIMMER ? -10 :
                                                action == SETTINGS_BRIGHTER ? 10 : 0);
         active_brightness = brightness < 5 ? 5 : brightness > 100 ? 100 : brightness;
         night_mode = old_night != (action == SETTINGS_NIGHT);
+        auto_dim = old_auto_dim != (action == SETTINGS_AUTO_DIM);
+        const meter_display_preferences_t prefs = {active_brightness, night_mode, auto_dim};
         if (!apply_brightness_action(METER_ACTIVITY_WAKE) ||
-            (save_display && !save_display(active_brightness, night_mode))) {
+            (save_display && !save_display(prefs))) {
             active_brightness = old_brightness;
             night_mode = old_night;
+            auto_dim = old_auto_dim;
             (void)apply_brightness_action(METER_ACTIVITY_WAKE);
             lv_label_set_text(settings_value, "Could not save. Previous setting kept.");
             return;
         }
-        show_brightness();
+        if (action == SETTINGS_AUTO_DIM) show_settings(SETTINGS_DISPLAY);
+        else show_brightness();
         return;
     }
     show_settings(action);
@@ -1399,7 +1406,13 @@ static void show_settings(int section)
         settings_button(settings_page, 95, 153, 137, 50, "Dimmer", SETTINGS_DIMMER);
         settings_button(settings_page, 248, 153, 137, 50, "Brighter", SETTINGS_BRIGHTER);
         settings_button(settings_page, 110, 217, 260, 52, "Toggle night mode", SETTINGS_NIGHT);
-        settings_text("Night mode caps brightness at 20%. Usage screens dim when idle.", 292);
+        if (CONFIG_METER_IDLE_DIM_SECONDS > 0) {
+            settings_button(settings_page, 110, 281, 260, 52, auto_dim ? "Auto-dim: On" : "Auto-dim: Off",
+                            SETTINGS_AUTO_DIM);
+            settings_text("Auto-dim lowers brightness when idle.\nNight mode caps brightness at 20%.", 346);
+        } else {
+            settings_text("Auto-dim is disabled in this build.\nNight mode caps brightness at 20%.", 292);
+        }
         break;
     case SETTINGS_UPDATE:
 #if CONFIG_METER_OTA_ENABLED

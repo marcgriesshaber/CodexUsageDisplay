@@ -215,11 +215,11 @@ static bool motion_activity_query(void *context)
 }
 #endif
 
-static bool save_display_settings(uint8_t brightness, bool night)
+static bool save_display_settings(meter_display_preferences_t prefs)
 {
     nvs_handle_t handle;
     if (nvs_open(DISPLAY_STORE, NVS_READWRITE, &handle) != ESP_OK) return false;
-    esp_err_t result = nvs_set_u16(handle, DISPLAY_PREFERENCES, brightness | (night ? 0x100 : 0));
+    esp_err_t result = nvs_set_u16(handle, DISPLAY_PREFERENCES, meter_display_preferences_encode(prefs));
     if (result == ESP_OK) result = nvs_commit(handle);
     nvs_close(handle);
     return result == ESP_OK;
@@ -233,7 +233,7 @@ static void load_display_settings(void)
         (void)nvs_get_u16(handle, DISPLAY_PREFERENCES, &value);
         nvs_close(handle);
     }
-    meter_ui_configure_display(value & 0xff, (value & 0x100) != 0,
+    meter_ui_configure_display(meter_display_preferences_decode(value),
                                save_display_settings, esp_app_get_description()->version);
 }
 

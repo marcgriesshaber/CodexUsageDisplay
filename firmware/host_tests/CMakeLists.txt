@@ -92,6 +92,11 @@ endif()
 add_test(NAME activity_policy COMMAND activity_policy_test)
 add_test(NAME motion_policy COMMAND motion_policy_test)
 
+add_executable(display_preferences_test display_preferences_test.c)
+target_include_directories(display_preferences_test PRIVATE ../main)
+target_compile_features(display_preferences_test PRIVATE c_std_11)
+add_test(NAME display_preferences COMMAND display_preferences_test)
+
 add_executable(
     account_selection_test
     account_selection_test.c
