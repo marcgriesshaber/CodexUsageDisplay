@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$expected = '90e80cf4e9588e4cc52ca603ab4e524a4868fea80c6994141cc8aa52e70796a2'
+$expected = 'd6ed8b1f3b0224372b15fd3ea337e6475dd93217ca65bc08da06885246481d1d'
 $raw = 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
 
 if ($expected -cnotmatch '^[0-9a-f]{64}$') {
@@ -77,7 +77,7 @@ try {
     $bootstrap = [IO.Path]::GetTempFileName()
     $verified = $false
     # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
-    foreach ($ref in 'main', '01e34adbad1a0a6acd1da7c9643f56eba3426796') {
+    foreach ($ref in 'main', 'b12c5d32438e4a27458881715d2230063aec7ceb') {
         Write-Host "CodexMeter: downloading the installer bootstrap ($ref, up to 30 seconds)..."
         try {
             $download = $client.GetByteArrayAsync("$raw/$ref/scripts/release-install.py")
