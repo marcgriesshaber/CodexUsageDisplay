@@ -1,10 +1,10 @@
 # Pair a display with its companion host
 
-## Windows: Wi-Fi setup on the display and phone
+## Windows and macOS: Wi-Fi setup on the display and phone
 
 Use the companion firmware built with `sdkconfig.defaults;sdkconfig.phone-setup`.
 This profile uses Wi-Fi for the companion connection. In the setup command, pass
-`--phone-setup --port COM3` (use the actual display port). Add
+`--phone-setup --port COM3` on Windows or `--phone-setup --port /dev/cu.usbmodem…` on macOS (replace the example with the actual USB port). New-display setup reuses the selected USB port automatically; no Host ID or token needs to be typed. Add
 `--bundle ZIP --sha256 HASH` to flash a trusted baseline package first, or
 `--skip-flash` when compatible firmware is already installed.
 

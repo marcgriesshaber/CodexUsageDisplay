@@ -190,11 +190,17 @@ export function hasFreshOwnerUsage(result, now = Date.now()) {
   });
 }
 
+function phoneSetupPort(platform, port) {
+  return platform === 'win32' ? /^COM[1-9][0-9]*$/i.test(port ?? '') : platform === 'darwin' &&
+    /^\/dev\/(cu|tty)\.usb(modem|serial)[A-Za-z0-9._-]*$/.test(port ?? '');
+}
+
 export async function setup(argv, { execute = run, prompt = ask, select = choose, log = console.log, local = getLocal,
   flash = flashUsb,
-  usbPair = (port, identity, env) => spawnSync(powershell, [
-    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script("pair-usb.ps1"), "-Port", port,
-  ], { env, input: JSON.stringify(identity), stdio: ["pipe", "inherit", "inherit"], timeout: 130_000, windowsHide: true }),
+  usbPair = (port, identity, env, python) => spawnSync(platform === 'darwin' ? python : powershell,
+    platform === 'darwin' ? ['-I', '-B', script('pair-usb-macos.py'), port] :
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script("pair-usb.ps1"), "-Port", port],
+    { env, input: JSON.stringify(identity), stdio: ["pipe", "inherit", "inherit"], timeout: 130_000, windowsHide: true }),
   resolveCodex = resolveCodexCommand, resolveClaude = findClaude, tty = process.stdin.isTTY && process.stderr.isTTY,
   pause = delay, platform = process.platform, uid = process.getuid?.() } = {}) {
   let opts;
@@ -208,7 +214,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     log("Usage: node scripts/setup.mjs [--dry-run] [--service-only | --skip-flash | --flash-only] [--skip-pairing] [--bundle ZIP --sha256 TRUSTED_HASH] [--port USB_PORT]");
     log("Use --flash-only on the USB computer and --skip-flash on the companion host or to resume without rewriting the display.");
     log("Use --skip-pairing to defer pairing or pair from another Wi-Fi computer. Exit 2 means setup verification is incomplete.");
-    log("On Windows, use --phone-setup --port COM3 to pair over USB and enter only Wi-Fi details on the phone.");
+    log("Windows and macOS: use --phone-setup --port USB_PORT to pair over USB and enter only Wi-Fi details on the phone.");
     return 0;
   }
   const phone = opts["phone-setup"];
@@ -217,8 +223,9 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     throw new Error("These options cannot be combined. Run the installer with --help for supported options.");
   }
   let phonePort = phone ? opts.port : undefined;
-  if (phone && (platform !== "win32" || !/^COM[1-9][0-9]*$/i.test(opts.port ?? "") || only || opts["skip-pairing"])) {
-    throw new Error("--phone-setup requires Windows and an explicit --port COM number.");
+  let pairPython = 'python3';
+  if (phone && (!phoneSetupPort(platform, opts.port) || only || opts["skip-pairing"])) {
+    throw new Error("--phone-setup requires the selected Windows COM or macOS USB serial port.");
   }
   if ((skip && (only || opts.bundle !== undefined || opts.sha256 !== undefined || (opts.port !== undefined && !phone)))
       || (opts.sha256 !== undefined && !opts.bundle) || (opts.bundle !== undefined && !opts.bundle)) {
@@ -238,7 +245,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     : execute(node, [serviceScript("host-service.mjs"), action, ...flags], { env, quiet });
   if (dry) log("Dry run: no USB access, service changes, sign-in, or pairing.");
 
-  if (!dry && !newDisplay && !skip && !only && opts.port === undefined && !(platform === "win32" && opts.bundle)) {
+  if (!dry && !newDisplay && !skip && !only && opts.port === undefined && !(['win32','darwin'].includes(platform) && opts.bundle)) {
     const choice = await select("How would you like to set up the display?", [
       ["wifi", "Continue with a display that is already flashed"],
       ["usb", "Install firmware over USB"], [null, "Cancel"],
@@ -271,6 +278,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
         if (probe.status === 0 && path.isAbsolute(probe.stdout?.trim() ?? "")) { exe = probe.stdout.trim(); break; }
       }
       if (!exe) throw new Error("Install Python 3.10+ and put it on PATH, then rerun setup.");
+      pairPython = exe;
       const args = ["-I", "-B", "-X", "utf8", script("install-display.py"), "--archive", path.resolve(zip), "--sha256", digest];
       requireOk(execute(exe, args, { env }), "ZIP validation failed. Nothing was flashed.");
       if (!dry) {
@@ -286,7 +294,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
         requireOk(flashed, "USB flash did not complete. See the diagnostic above before retrying.");
         if (newDisplay) log("Firmware write complete. If setup is interrupted, resume with --skip-flash.");
         const port = flashed.port ?? opts.port;
-        if (platform === "win32" && !only && !opts["skip-pairing"] && /^COM[1-9][0-9]*$/i.test(port ?? "")) {
+        if (!only && !opts["skip-pairing"] && phoneSetupPort(platform, port)) {
           phonePort = port;
         }
         if (!phonePort && !await confirm("Did the display start after flashing?", "Yes, the display started")) return 1;
@@ -384,7 +392,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
     const identity = await local("/api/host");
     if (!identity) throw new Error("Cannot read the local companion identity. Keep the service running and retry.");
     log("Leave USB connected until the display confirms pairing. Hold its touchscreen for five seconds to reopen Wi-Fi setup.");
-    requireOk(usbPair(phonePort, identity, env), "USB pairing did not complete. Retry with --skip-flash --phone-setup --port " + phonePort + ".");
+    requireOk(usbPair(phonePort, identity, env, pairPython), "USB pairing did not complete. Retry with --skip-flash --phone-setup --port " + phonePort + ".");
     const since = Date.now();
     log("USB pairing confirmed. Scan the QR code with your phone and choose your home Wi-Fi in the setup page.");
     log("Keep this computer on your home network and other paired displays turned off while setup verifies the connection...");

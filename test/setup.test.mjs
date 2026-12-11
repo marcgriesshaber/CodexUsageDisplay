@@ -163,17 +163,18 @@ test("phone setup installs the host, sends identity by USB and waits for fresh W
   assert.ok(output.every((line) => !line.includes(identity.pairingToken)));
 });
 
-test("Windows release setup reuses the selected USB port and the running owner service", async () => {
-  const { calls, questions, options } = harness({ platform: "win32", answers: [true] });
+for (const [platform, selected, python] of [['win32', 'COM3', 'py'], ['darwin', '/dev/cu.usbmodem123', 'python3']])
+test(`${platform} release setup reuses the selected USB port and the running owner service`, async () => {
+  const { calls, questions, options } = harness({ platform, answers: [true] });
   const identity = { hostId: "test-host", pairingToken: "secret".repeat(7) };
   let paired = false;
   options.flash = (_exe, args) => {
     assert.ok(args.includes("--structured-prompts"));
     assert.ok(!args.some((arg) => arg.startsWith("--port=")));
-    return { status: 0, port: "COM3" };
+    return { status: 0, port: selected };
   };
   options.usbPair = (port, candidate) => {
-    assert.equal(port, "COM3");
+    assert.equal(port, selected);
     assert.equal(candidate, identity);
     paired = true;
     return { status: 0 };
@@ -188,7 +189,7 @@ test("Windows release setup reuses the selected USB port and the running owner s
   };
   assert.equal(await setup(["--bundle", "bundle.zip", "--sha256", digest], options), 0);
   assert.equal(questions.length, 1);
-  assert.deepEqual(calls.map(([name]) => name), ["py", "install-display.py"]);
+  assert.deepEqual(calls.map(([name]) => name), [python, "install-display.py"]);
 });
 
 test("owner login is private, and the service runs before pairing without flashing again", async (t) => {

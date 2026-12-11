@@ -52,10 +52,10 @@
 #define METER_PIXEL_SHIFT_MS 60000
 #endif
 #define METER_FOOTER_Y 410
-#define METER_FOOTER_LEFT 82
+#define METER_FOOTER_LEFT 44
 #define METER_FOOTER_RIGHT 252
-#define METER_FOOTER_WIDTH 146
-#define METER_FOOTER_HEIGHT 52
+#define METER_FOOTER_WIDTH 184
+#define METER_FOOTER_HEIGHT 58
 
 _Static_assert(METER_HEADER_X + METER_HEADER_WIDTH ==
                    METER_SCREEN_WIDTH - METER_HEADER_RIGHT_MARGIN,
@@ -115,7 +115,7 @@ typedef enum {
 
 typedef struct {
     lv_obj_t *overview_page;
-    lv_obj_t *dual, *dual_value[2], *dual_meta[2], *dual_bar[2];
+    lv_obj_t *dual, *dual_value[2], *dual_meta[2], *dual_ring[2];
     lv_obj_t *details_page;
 
     lv_obj_t *header;
@@ -592,6 +592,21 @@ static void clear_quota_presentation(void)
     set_label_text(s_ui.extra_reset, "No data");
 }
 
+static void layout_header(bool show_status)
+{
+    bool hide_battery = s_applied_battery_state == METER_BATTERY_DISPLAY_EXTERNAL_POWER;
+    int reduction = !show_status ? METER_HEADER_WIDTH - METER_HEADER_SEPARATOR_X : hide_battery ? METER_HEADER_SEPARATOR_X : 0;
+    lv_obj_set_flag(s_ui.header, LV_OBJ_FLAG_HIDDEN, !show_status && hide_battery);
+    lv_obj_set_flag(s_ui.header_battery, LV_OBJ_FLAG_HIDDEN, hide_battery);
+    lv_obj_set_flag(s_ui.header_separator, LV_OBJ_FLAG_HIDDEN, hide_battery || !show_status);
+    lv_obj_set_flag(s_ui.header_status_dot, LV_OBJ_FLAG_HIDDEN, !show_status);
+    lv_obj_set_flag(s_ui.header_status, LV_OBJ_FLAG_HIDDEN, !show_status);
+    lv_obj_set_x(s_ui.header, METER_HEADER_X + reduction);
+    lv_obj_set_width(s_ui.header, METER_HEADER_WIDTH - reduction);
+    lv_obj_set_x(s_ui.header_status_dot, METER_HEADER_DOT_X - reduction);
+    lv_obj_set_x(s_ui.header_status, METER_HEADER_STATUS_X - reduction);
+}
+
 static void apply_link_state(meter_link_state_t state)
 {
     if (s_applied_link_state == (int)state) {
@@ -619,7 +634,6 @@ static void apply_link_state(meter_link_state_t state)
         color = lv_color_hex(COLOR_ATTENTION);
     }
 
-    set_label_text(s_ui.header_status, text);
     set_label_text(s_ui.link_state, text);
     lv_obj_set_style_bg_color(s_ui.header_status_dot, color, 0);
     lv_obj_set_style_text_color(s_ui.header_status, color, 0);
@@ -678,14 +692,6 @@ static void apply_battery_state(const meter_battery_snapshot_t *battery)
         return;
     }
 
-    bool hide_battery = presentation.state == METER_BATTERY_DISPLAY_EXTERNAL_POWER;
-    int reduction = hide_battery ? METER_HEADER_SEPARATOR_X : 0;
-    lv_obj_set_flag(s_ui.header_battery, LV_OBJ_FLAG_HIDDEN, hide_battery);
-    lv_obj_set_flag(s_ui.header_separator, LV_OBJ_FLAG_HIDDEN, hide_battery);
-    lv_obj_set_x(s_ui.header, METER_HEADER_X + reduction);
-    lv_obj_set_width(s_ui.header, METER_HEADER_WIDTH - reduction);
-    lv_obj_set_x(s_ui.header_status_dot, METER_HEADER_DOT_X - reduction);
-    lv_obj_set_x(s_ui.header_status, METER_HEADER_STATUS_X - reduction);
 
     lv_color_t color = lv_color_hex(COLOR_SECONDARY_TEXT);
     if (presentation.state == METER_BATTERY_DISPLAY_UNKNOWN) {
@@ -814,22 +820,32 @@ static void create_overview_page(lv_obj_t *screen)
 
     s_ui.dual = make_page(s_ui.overview_page);
     lv_obj_set_pos(s_ui.dual, 0, 62);
-    lv_obj_set_size(s_ui.dual, 480, 345);
+    lv_obj_set_size(s_ui.dual, 480, 408);
     lv_obj_remove_flag(s_ui.dual, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(s_ui.dual, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_ui.dual, LV_OPA_COVER, 0);
     lv_obj_set_flag(s_ui.dual, LV_OBJ_FLAG_HIDDEN, true);
     for (int i = 0; i < 2; i++) {
-        lv_obj_t *card = make_card(s_ui.dual, 38, 12 + i * 154, 404, 142);
-        lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_t *title = make_label(card, i ? "Claude" : "Codex", &lv_font_montserrat_28, lv_color_hex(COLOR_PRIMARY_TEXT));
-        lv_obj_set_pos(title, 24, 21);
-        s_ui.dual_value[i] = make_label(card, "--%", &lv_font_montserrat_48, lv_color_hex(COLOR_PRIMARY_TEXT));
-        lv_obj_align(s_ui.dual_value[i], LV_ALIGN_TOP_RIGHT, -24, 10);
-        s_ui.dual_bar[i] = make_bar(card, 24, 74, 356);
-        lv_obj_set_style_bg_color(s_ui.dual_bar[i], lv_color_hex(i ? 0xE7A47D : COLOR_BLUE), LV_PART_INDICATOR);
-        s_ui.dual_meta[i] = make_label(card, "", &lv_font_montserrat_16, lv_color_hex(COLOR_SECONDARY_TEXT));
-        lv_obj_set_pos(s_ui.dual_meta[i], 24, 100);
+        const lv_color_t accent = lv_color_hex(i ? 0xFFAE83 : 0x61ACFF);
+        int inset = i * 25;
+        lv_obj_t *ring = s_ui.dual_ring[i] = lv_arc_create(s_ui.dual);
+        lv_obj_set_pos(ring, 104 + inset, 3 + inset);
+        lv_obj_set_size(ring, 272 - 2 * inset, 272 - 2 * inset);
+        lv_arc_set_range(ring, 0, 100);
+        lv_arc_set_bg_angles(ring, 0, 360);
+        lv_arc_set_rotation(ring, 270);
+        lv_obj_set_style_arc_width(ring, 17, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(ring, 17, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(ring, lv_color_hex(i ? 0x49332B : 0x20354D), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(ring, accent, LV_PART_INDICATOR);
+        lv_obj_remove_style(ring, NULL, LV_PART_KNOB);
+        lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+        s_ui.dual_value[i] = make_label(s_ui.dual, "--%", &lv_font_montserrat_48, accent);
+        lv_obj_align(s_ui.dual_value[i], LV_ALIGN_TOP_MID, 0, 80 + i * 59);
+        lv_obj_t *key = make_label(s_ui.dual, i ? "Claude" : "Codex", &lv_font_montserrat_20, accent);
+        lv_obj_set_pos(key, 28, 301 + i * 42);
+        s_ui.dual_meta[i] = make_label(s_ui.dual, "", &lv_font_montserrat_20, lv_color_hex(COLOR_PRIMARY_TEXT));
+        lv_obj_set_pos(s_ui.dual_meta[i], 118, 301 + i * 42);
     }
 
 }
@@ -1036,7 +1052,7 @@ static void settings_click(lv_event_t *event)
     }
     if (action == SETTINGS_WIFI_NEXT) {
         if (*wifi_name) show_wifi_entry(true);
-        else set_label_text(wifi_input_error, "Enter a network name.");
+        else set_label_text(wifi_input_error, "Network name required.");
         return;
     }
     if (action == SETTINGS_WIFI_BACK) {
@@ -1109,7 +1125,7 @@ static lv_obj_t *settings_button(lv_obj_t *parent, int x, int y, int width, int 
     lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
     lv_obj_set_style_border_color(button, lv_color_hex(0x77777F), LV_PART_MAIN);
     lv_obj_set_style_bg_color(button, lv_color_hex(COLOR_TRACK), LV_STATE_PRESSED);
-    lv_obj_center(make_label(button, text, &lv_font_montserrat_18,
+    lv_obj_center(make_label(button, text, &lv_font_montserrat_24,
                              lv_color_hex(COLOR_PRIMARY_TEXT)));
     lv_obj_add_event_cb(button, page_event_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(button, page_event_cb, LV_EVENT_PRESS_LOST, NULL);
@@ -1246,12 +1262,12 @@ static void render_onboarding(const usage_snapshot_t *snapshot)
 
 static lv_obj_t *settings_text(const char *text, int y)
 {
-    lv_obj_t *label = make_label(settings_page, text, &lv_font_montserrat_18,
+    lv_obj_t *label = make_label(settings_page, text, &lv_font_montserrat_24,
                                  lv_color_hex(COLOR_PRIMARY_TEXT));
-    lv_obj_set_width(label, 368);
+    lv_obj_set_width(label, 420);
     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(label, 56, y);
+    lv_obj_set_pos(label, 30, y);
     return label;
 }
 
@@ -1259,11 +1275,11 @@ static lv_obj_t *settings_text(const char *text, int y)
 static const char * const wifi_keys[][48] = {
     {"1","2","3","4","5","6","7","8","9","0","\n",
      "q","w","e","r","t","y","u","i","o","p","\n","a","s","d","f","g","h","j","k","l","\n",
-     "z","x","c","v","b","n","m","\n","ABC/Symbols","Space","Delete",""},
+     "z","x","c","v","b","n","m","\n","ABC / #","Space","Delete",""},
     {"Q","W","E","R","T","Y","U","I","O","P","\n","A","S","D","F","G","H","J","K","L","\n",
-     "Z","X","C","V","B","N","M","\n","ABC/Symbols","Space","Delete",""},
+     "Z","X","C","V","B","N","M","\n","ABC / #","Space","Delete",""},
     {"!","\"","#","$","%","&","'","(",")","*","\n","+",",","-",".","/",":",";","<","=",">","\n",
-     "?","@","[","\\","]","^","_","`","{","|","\n","}","~","\n","ABC/Symbols","Space","Delete",""},
+     "?","@","[","\\","]","^","_","`","{","|","\n","}","~","\n","ABC / #","Space","Delete",""},
 };
 
 static void wifi_key(lv_event_t *event)
@@ -1271,7 +1287,7 @@ static void wifi_key(lv_event_t *event)
     lv_obj_t *matrix = lv_event_get_target_obj(event);
     const char *key = lv_buttonmatrix_get_button_text(matrix, lv_buttonmatrix_get_selected_button(matrix));
     if (!key) return;
-    if (strcmp(key, "ABC/Symbols") == 0) {
+    if (strcmp(key, "ABC / #") == 0) {
         wifi_keys_page = (wifi_keys_page + 1) % (sizeof(wifi_keys) / sizeof(wifi_keys[0]));
         lv_buttonmatrix_set_map(matrix, wifi_keys[wifi_keys_page]);
         return;
@@ -1299,7 +1315,7 @@ static void show_wifi_entry(bool password)
     lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
     wifi_input_label = settings_text(password ? "Password: 0 characters" : wifi_name, 80);
     lv_label_set_long_mode(wifi_input_label, LV_LABEL_LONG_DOT);
-    wifi_input_error = settings_text("", 382);
+    wifi_input_error = settings_text("", 376);
     lv_obj_t *matrix = lv_buttonmatrix_create(settings_page);
     lv_obj_set_pos(matrix, 9, 119);
     lv_obj_set_size(matrix, 462, 254);
@@ -1312,7 +1328,7 @@ static void show_wifi_entry(bool password)
     lv_obj_set_style_border_width(matrix, 1, LV_PART_ITEMS);
     lv_obj_set_style_border_color(matrix, lv_color_hex(0x77777F), LV_PART_ITEMS);
     lv_obj_set_style_text_color(matrix, lv_color_hex(COLOR_PRIMARY_TEXT), LV_PART_ITEMS);
-    lv_obj_set_style_text_font(matrix, &lv_font_montserrat_18, LV_PART_ITEMS);
+    lv_obj_set_style_text_font(matrix, &lv_font_montserrat_24, LV_PART_ITEMS);
     lv_buttonmatrix_set_map(matrix, wifi_keys[0]);
     lv_obj_add_event_cb(matrix, wifi_key, LV_EVENT_VALUE_CHANGED, NULL);
     settings_button(settings_page, METER_FOOTER_LEFT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
@@ -1346,8 +1362,8 @@ static void show_settings(int section)
 #endif
     lv_obj_clean(settings_page);
     lv_obj_remove_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_align(make_label(settings_page, titles[section], &lv_font_montserrat_24,
-                            lv_color_hex(COLOR_PRIMARY_TEXT)), LV_ALIGN_TOP_MID, 0, 57);
+    lv_obj_align(make_label(settings_page, titles[section], &lv_font_montserrat_28,
+                            lv_color_hex(COLOR_PRIMARY_TEXT)), LV_ALIGN_TOP_MID, 0, 25);
     if (section != SETTINGS_RESET && section != SETTINGS_OTA_CONFIRM
 #if CONFIG_METER_WIFI_STANDALONE
         && section != SETTINGS_WIFI_PHONE
@@ -1361,19 +1377,19 @@ static void show_settings(int section)
     switch (section) {
     case SETTINGS_HOME:
         for (int i = SETTINGS_WIFI; i <= SETTINGS_SYSTEM; ++i) {
-            settings_button(settings_page, 110, 101 + (i - 1) * 57, 260, 48, titles[i], i);
+            settings_button(settings_page, 44, 75 + (i - 1) * 66, 392, 59, titles[i], i);
         }
         break;
     case SETTINGS_WIFI:
 #if CONFIG_METER_WIFI_STANDALONE
         wifi_status = settings_text("", 111);
-        wifi_phone = settings_button(settings_page, 110, 192, 260, 52, titles[SETTINGS_WIFI_PHONE], SETTINGS_WIFI_PHONE);
-        wifi_edit = settings_button(settings_page, 110, 260, 260, 52, "Use device keyboard", SETTINGS_WIFI_EDIT);
+        wifi_phone = settings_button(settings_page, 44, 187, 392, 60, titles[SETTINGS_WIFI_PHONE], SETTINGS_WIFI_PHONE);
+        wifi_edit = settings_button(settings_page, 44, 258, 392, 60, "Use device keyboard", SETTINGS_WIFI_EDIT);
         refresh_wifi_status();
 #else
-        settings_text("This preview uses a paired PC. Its local setup portal configures the host connection, not a standalone Codex account.", 111);
+        settings_text("Connect this display to Wi-Fi and pair it with your computer.", 99);
         if (s_recovery_callback) {
-            settings_button(settings_page, 110, 217, 260, 52, "Open local setup", SETTINGS_SETUP);
+            settings_button(settings_page, 44, 218, 392, 64, "Open local setup", SETTINGS_SETUP);
         } else {
             settings_text("Local setup is unavailable in this build.", 220);
         }
@@ -1385,40 +1401,40 @@ static void show_settings(int section)
         wifi_phone_info = settings_text(wifi_phone_running ? "Starting the setup hotspot..." :
                                        "Could not start phone setup. Try again or use the on-device keyboard.", 116);
         lv_obj_set_style_text_line_space(wifi_phone_info, 5, 0);
-        wifi_phone_action = lv_obj_get_child(settings_button(settings_page, 167, METER_FOOTER_Y,
+        wifi_phone_action = lv_obj_get_child(settings_button(settings_page, (480 - METER_FOOTER_WIDTH)/2, METER_FOOTER_Y,
                                              METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
                                              wifi_phone_running ? "Cancel" : "Close", SETTINGS_WIFI), 0);
         refresh_wifi_phone();
         break;
 #endif
     case SETTINGS_ACCOUNT:
-        if (s_account_label[0]) settings_text(s_account_label, 111);
 #if CONFIG_METER_WIFI_STANDALONE
         settings_text("This firmware cannot sign in to Codex.", 111);
 #else
-        settings_text("Manage your login in Codex or Claude Code on the paired computer. The display never receives provider credentials.",
-                      s_account_label[0] ? 170 : 111);
+        if (s_account_label[0]) settings_text(s_account_label, 90);
+        settings_text("Sign in to Codex or Claude Code on your paired computer.\n\nYour login stays on that computer.",
+                      s_account_label[0] ? 176 : 102);
 #endif
         break;
     case SETTINGS_DISPLAY:
-        settings_value = settings_text("", 101);
+        settings_value = settings_text("", 76);
         show_brightness();
-        settings_button(settings_page, 95, 153, 137, 50, "Dimmer", SETTINGS_DIMMER);
-        settings_button(settings_page, 248, 153, 137, 50, "Brighter", SETTINGS_BRIGHTER);
-        settings_button(settings_page, 110, 217, 260, 52, "Toggle night mode", SETTINGS_NIGHT);
+        settings_button(settings_page, 44, 145, 188, 60, "Dimmer", SETTINGS_DIMMER);
+        settings_button(settings_page, 248, 145, 188, 60, "Brighter", SETTINGS_BRIGHTER);
+        settings_button(settings_page, 44, 212, 392, 60, "Toggle night mode", SETTINGS_NIGHT);
         if (CONFIG_METER_IDLE_DIM_SECONDS > 0) {
-            settings_button(settings_page, 110, 281, 260, 52, auto_dim ? "Auto-dim: On" : "Auto-dim: Off",
+            settings_button(settings_page, 44, 279, 392, 60, auto_dim ? "Auto-dim: On" : "Auto-dim: Off",
                             SETTINGS_AUTO_DIM);
-            settings_text("Auto-dim lowers brightness when idle.\nNight mode caps brightness at 20%.", 346);
+            settings_text("Dim when idle.\nNight mode: 20% maximum.", 342);
         } else {
             settings_text("Auto-dim is disabled in this build.\nNight mode caps brightness at 20%.", 292);
         }
         break;
     case SETTINGS_UPDATE:
 #if CONFIG_METER_OTA_ENABLED
-        ota_status_label = settings_text("", 111);
-        settings_button(settings_page, 110, 190, 260, 52, "Check now", SETTINGS_OTA_CHECK);
-        ota_install_button = settings_button(settings_page, 110, 261, 260, 52,
+        ota_status_label = settings_text("", 88);
+        settings_button(settings_page, 44, 187, 392, 60, "Check now", SETTINGS_OTA_CHECK);
+        ota_install_button = settings_button(settings_page, 44, 258, 392, 60,
                                              "Install and restart...", SETTINGS_OTA_CONFIRM);
         refresh_ota_controls();
 #else
@@ -1427,7 +1443,7 @@ static void show_settings(int section)
         break;
 #if CONFIG_METER_OTA_ENABLED
     case SETTINGS_OTA_CONFIRM:
-        settings_text("Install the offered update? The display will restart. Keep USB power connected.", 120);
+        settings_text("The display will restart.\nKeep USB plugged in.", 120);
         settings_button(settings_page, METER_FOOTER_LEFT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
                         "Cancel", SETTINGS_UPDATE);
         settings_button(settings_page, METER_FOOTER_RIGHT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
@@ -1435,21 +1451,21 @@ static void show_settings(int section)
         break;
 #endif
     case SETTINGS_SYSTEM:
-        settings_text("Waveshare ESP32-S3\nTouch AMOLED 2.16\nCodexUsageDisplay  |  480 x 480", 112);
-        lv_label_set_text_fmt(settings_text("", 184), "Firmware: %s", firmware_version);
-        if (reset_boot_error) settings_text(reset_boot_error, 236);
+        settings_text("Waveshare ESP32-S3\nTouch AMOLED 2.16", 85);
+        lv_label_set_text_fmt(settings_text("", 168), "Firmware: %s", firmware_version);
+        if (reset_boot_error) settings_text(reset_boot_error, 219);
         if (request_factory_reset) {
-            settings_button(settings_page, 124, 311, 232, 50, "Factory reset...", SETTINGS_RESET);
+            settings_button(settings_page, 44, 306, 392, 60, "Factory reset...", SETTINGS_RESET);
         }
         break;
     case SETTINGS_RESET:
 #if CONFIG_METER_WIFI_STANDALONE
-        settings_text("Clears this device's saved Wi-Fi and display settings. You will need to set up Wi-Fi again.", 118);
+        settings_text("Clears Wi-Fi and display settings. Set up Wi-Fi again after reset.", 92);
 #else
-        settings_text("Clears this device's saved Wi-Fi, host pairing and display settings. You will need to pair again.", 118);
+        settings_text("Clears Wi-Fi, pairing and display settings. You will need to pair again.", 92);
 #endif
-        settings_text("Firmware and other data are kept. This cannot be undone.", 210);
-        settings_value = settings_text("", 268);
+        settings_text("Your firmware stays installed.\nThis cannot be undone.", 214);
+        settings_value = settings_text("", 303);
         settings_button(settings_page, METER_FOOTER_LEFT, METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
                         "Cancel", SETTINGS_SYSTEM);
         lv_obj_t *confirm = settings_button(settings_page, METER_FOOTER_RIGHT, METER_FOOTER_Y,
@@ -1534,7 +1550,7 @@ void meter_ui_render(
     const bool dual = pair[0] && pair[1] && !reset_boot_error;
     lv_obj_set_flag(s_ui.dual, LV_OBJ_FLAG_HIDDEN, !dual);
     lv_obj_set_flag(s_ui.plan, LV_OBJ_FLAG_HIDDEN, dual);
-    set_label_text(s_ui.provider_title, dual ? "Usage left" : snapshot->no_providers ? "Usage" : claude ? "Claude" : "Codex");
+    set_label_text(s_ui.provider_title, dual || snapshot->no_providers ? "" : claude ? "Claude" : "Codex");
     if (dual) {
         int elapsed = (xTaskGetTickCount() - snapshot->received_tick) / configTICK_RATE_HZ;
         for (int i = 0; i < 2; i++) {
@@ -1545,15 +1561,23 @@ void meter_ui_render(
                 format_window(a->window_mins, window, sizeof(window));
                 format_duration(a->resets_in < 0 ? -1 : a->resets_in - elapsed, duration, sizeof(duration));
                 set_label_text_fmt(s_ui.dual_value[i], "%d%%", a->remaining);
-                set_label_text_fmt(s_ui.dual_meta[i], "%s  /  %s%s", window, a->link_state == METER_LINK_LIVE ? "Reset " : "Stale  /  Reset ", duration);
+                set_label_text_fmt(s_ui.dual_meta[i], "%s  /  %s%s", a->window_mins > 0 ? window : "LIMIT", a->link_state == METER_LINK_LIVE ? "Reset " : "Stale ", duration);
             } else {
                 set_label_text(s_ui.dual_value[i], "--%");
                 set_label_text(s_ui.dual_meta[i], "Awaiting verified quota");
             }
-            lv_bar_set_value(s_ui.dual_bar[i], valid ? a->remaining : 0, LV_ANIM_OFF);
+            lv_arc_set_value(s_ui.dual_ring[i], valid ? a->remaining : 0);
         }
     }
     apply_link_state(snapshot->link_state);
+    bool cached = snapshot->valid && snapshot->link_state != METER_LINK_LIVE;
+    if (dual) {
+        cached = false;
+        for (int i = 0; i < 2; i++)
+            if (pair[i]->valid && pair[i]->link_state != METER_LINK_LIVE) cached = true;
+    }
+    layout_header(cached || (!snapshot->valid && !dual));
+    set_label_text(s_ui.header_status, cached ? "CACHED" : snapshot->link_state == METER_LINK_LIVE ? "NO DATA" : lv_label_get_text(s_ui.link_state));
     lv_obj_set_flag(s_ui.sync, LV_OBJ_FLAG_HIDDEN, snapshot->valid && !reset_boot_error);
     if (reset_boot_error) {
         clear_quota_presentation();
