@@ -1584,6 +1584,7 @@ void meter_ui_render(
     const bool dual = pair[0] && pair[1] && !reset_boot_error;
     lv_obj_set_flag(s_ui.dual, LV_OBJ_FLAG_HIDDEN, !dual);
     show_single_provider(claude ? RING_CLAUDE : RING_CODEX);
+    meter_glow_ring_set_hidden(&s_ui.single[s_single_provider], dual);
     lv_obj_set_flag(s_ui.single_name, LV_OBJ_FLAG_HIDDEN, snapshot->no_providers);
     set_label_text(s_ui.provider_title, dual || snapshot->no_providers ? "" : claude ? "Claude" : "Codex");
     if (dual) {

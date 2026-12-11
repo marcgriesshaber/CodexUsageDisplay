@@ -204,3 +204,15 @@ test("glow ring uses only LVGL public API available in the firmware's LVGL 9.6",
   // lv_image_cache_drop is private in LVGL 9.6; the image cache is disabled (LV_CACHE_DEF_SIZE 0).
   assert.doesNotMatch(widget, /lv_image_cache_drop/);
 });
+
+test("hidden rings defer their texture work until they are shown", async () => {
+  const [widget, source] = await Promise.all([
+    read("firmware/main/meter_glow_ring.c"),
+    read("firmware/main/meter_ui.c"),
+  ]);
+
+  assert.match(widget, /if \(lv_obj_has_flag\(ring->arc, LV_OBJ_FLAG_HIDDEN\)\) \{\s*ring->texture_stale = true;/);
+  assert.match(widget, /if \(!hidden && ring->texture_stale\) refresh_texture\(ring\);/);
+  assert.match(widget, /ring->band_inner, ring->band_outer\)/);
+  assert.match(source, /meter_glow_ring_set_hidden\(&s_ui\.single\[s_single_provider\], dual\);/);
+});

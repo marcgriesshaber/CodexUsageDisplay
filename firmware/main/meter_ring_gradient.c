@@ -24,8 +24,11 @@ static uint16_t colour_at(const uint32_t stops[3], float t)
                                       : mix(stops[1], stops[2], (t - 0.5f) * 2.0f));
 }
 
+#define LUT_STEPS 720 /* half-degree colour table, built once per fill */
+
 void meter_ring_gradient_fill(uint16_t *rgb565, uint32_t side_px, uint32_t stride_px,
-                              const uint32_t stops[3], int32_t sweep_deg)
+                              const uint32_t stops[3], int32_t sweep_deg,
+                              uint32_t band_inner_px, uint32_t band_outer_px)
 {
     if (!rgb565 || !stops || side_px == 0 || stride_px < side_px) return;
     if (sweep_deg > 360) sweep_deg = 360;
@@ -34,23 +37,29 @@ void meter_ring_gradient_fill(uint16_t *rgb565, uint32_t side_px, uint32_t strid
     const uint16_t tip = meter_ring_rgb565(stops[2]);
     const float sweep = (float)sweep_deg;
     const float gap_middle = sweep + (360.0f - sweep) / 2.0f;
-    const float centre = ((float)side_px - 1.0f) / 2.0f;
+    uint16_t lut[LUT_STEPS];
+    for (int i = 0; i < LUT_STEPS; i++) {
+        const float degrees = ((float)i + 0.5f) * (360.0f / LUT_STEPS);
+        if (sweep_deg <= 0) lut[i] = start;
+        else if (degrees <= sweep) lut[i] = colour_at(stops, degrees / sweep);
+        else lut[i] = degrees < gap_middle ? tip : start;
+    }
 
+    const float centre = ((float)side_px - 1.0f) / 2.0f;
+    const float inner2 = (float)band_inner_px * (float)band_inner_px;
+    const float outer2 = (float)band_outer_px * (float)band_outer_px;
     for (uint32_t y = 0; y < side_px; y++) {
         uint16_t *row = rgb565 + y * stride_px;
+        const float dy = centre - (float)y;
         for (uint32_t x = 0; x < side_px; x++) {
-            if (sweep_deg <= 0) {
-                row[x] = start;
-                continue;
-            }
+            const float dx = (float)x - centre;
+            const float distance2 = dx * dx + dy * dy;
+            if (distance2 < inner2 || distance2 > outer2) continue;
             /* Clockwise from 12 o'clock, screen y grows downwards. */
-            float degrees = atan2f((float)x - centre, centre - (float)y) * (180.0f / 3.14159265f);
+            float degrees = atan2f(dx, dy) * (180.0f / 3.14159265f);
             if (degrees < 0.0f) degrees += 360.0f;
-            if (degrees <= sweep) {
-                row[x] = colour_at(stops, degrees / sweep);
-            } else {
-                row[x] = degrees < gap_middle ? tip : start;
-            }
+            int index = (int)(degrees * (LUT_STEPS / 360.0f));
+            row[x] = lut[index >= LUT_STEPS ? LUT_STEPS - 1 : index];
         }
     }
 }

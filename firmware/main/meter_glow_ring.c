@@ -39,9 +39,15 @@ static lv_obj_t *make_arc(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t size
 static void refresh_texture(meter_glow_ring_t *ring)
 {
     if (!ring->texture) return;
+    if (lv_obj_has_flag(ring->arc, LV_OBJ_FLAG_HIDDEN)) {
+        ring->texture_stale = true; /* fill when shown; hidden rings cost no CPU */
+        return;
+    }
+    ring->texture_stale = false;
     meter_ring_gradient_fill((uint16_t *)ring->texture->data, (uint32_t)ring->side,
                              ring->texture->header.stride / sizeof(uint16_t), ring->stops,
-                             ring->value == 100 ? ARC_FULL * 360 / ARC_SCALE : ring->value * 360 / 100);
+                             ring->value == 100 ? ARC_FULL * 360 / ARC_SCALE : ring->value * 360 / 100,
+                             ring->band_inner, ring->band_outer);
     /* The image cache is disabled (LV_CACHE_DEF_SIZE 0), so the arc reads the new pixels directly. */
     lv_obj_invalidate(ring->arc);
 }
@@ -67,7 +73,10 @@ void meter_glow_ring_create(meter_glow_ring_t *ring, lv_obj_t *parent, int32_t c
                             int32_t radius, int32_t width, const uint32_t stops[3])
 {
     const lv_color_t middle = lv_color_hex(stops[1]);
-    *ring = (meter_glow_ring_t){.side = 2 * radius + width, .value = -1};
+    *ring = (meter_glow_ring_t){.side = 2 * radius + width,
+                                .band_inner = (uint32_t)(radius - width / 2 - 2),
+                                .band_outer = (uint32_t)(radius + width / 2 + 2),
+                                .value = -1};
     for (int i = 0; i < 3; i++) ring->stops[i] = stops[i];
 
     for (int i = 0; i < 3; i++) {
@@ -122,4 +131,5 @@ void meter_glow_ring_set_hidden(meter_glow_ring_t *ring, bool hidden)
 {
     for (int i = 0; i < 3; i++) lv_obj_set_flag(ring->glow[i], LV_OBJ_FLAG_HIDDEN, hidden);
     lv_obj_set_flag(ring->arc, LV_OBJ_FLAG_HIDDEN, hidden);
+    if (!hidden && ring->texture_stale) refresh_texture(ring);
 }

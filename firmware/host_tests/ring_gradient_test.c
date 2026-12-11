@@ -38,7 +38,7 @@ static uint16_t *filled(uint32_t stride, int32_t sweep)
     uint16_t *pixels = malloc(sizeof(uint16_t) * stride * SIDE);
     assert(pixels);
     for (uint32_t i = 0; i < stride * SIDE; i++) pixels[i] = 0xABCD;
-    meter_ring_gradient_fill(pixels, SIDE, stride, CODEX, sweep);
+    meter_ring_gradient_fill(pixels, SIDE, stride, CODEX, sweep, 0, SIDE);
     return pixels;
 }
 
@@ -83,6 +83,19 @@ static void test_empty_sweep_is_the_start_colour(void)
     free(pixels);
 }
 
+static void test_only_the_ring_band_is_written(void)
+{
+    uint16_t *pixels = malloc(sizeof(uint16_t) * SIDE * SIDE);
+    assert(pixels);
+    for (uint32_t i = 0; i < SIDE * SIDE; i++) pixels[i] = 0xABCD;
+    meter_ring_gradient_fill(pixels, SIDE, SIDE, CODEX, 180, 40, 50);
+    assert(pixels[50 * SIDE + 50] == 0xABCD);   /* centre, inside the band */
+    assert(pixels[0] == 0xABCD);                /* corner, outside the band */
+    assert(pixels[50 * SIDE + 20] == 0xABCD);   /* radius 30 */
+    assert_close(sample(pixels, SIDE, 90), CODEX[1], "band middle");
+    free(pixels);
+}
+
 static void test_stride_padding_is_left_untouched(void)
 {
     const uint32_t stride = SIDE + 7;
@@ -102,6 +115,7 @@ int main(void)
     test_full_sweep_ends_bright_just_before_twelve();
     test_empty_sweep_is_the_start_colour();
     test_stride_padding_is_left_untouched();
+    test_only_the_ring_band_is_written();
     puts("ring gradient tests passed");
     return 0;
 }
