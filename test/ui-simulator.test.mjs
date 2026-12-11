@@ -197,3 +197,10 @@ test("a full ring stops just short of 360 degrees so LVGL still draws its caps",
   assert.match(widget, /#define ARC_SCALE 1000/);
   assert.match(widget, /#define ARC_FULL 997/);
 });
+
+test("glow ring uses only LVGL public API available in the firmware's LVGL 9.6", async () => {
+  const widget = await read("firmware/main/meter_glow_ring.c");
+
+  // lv_image_cache_drop is private in LVGL 9.6; the image cache is disabled (LV_CACHE_DEF_SIZE 0).
+  assert.doesNotMatch(widget, /lv_image_cache_drop/);
+});

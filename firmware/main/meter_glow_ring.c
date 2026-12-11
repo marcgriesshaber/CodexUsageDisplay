@@ -42,7 +42,7 @@ static void refresh_texture(meter_glow_ring_t *ring)
     meter_ring_gradient_fill((uint16_t *)ring->texture->data, (uint32_t)ring->side,
                              ring->texture->header.stride / sizeof(uint16_t), ring->stops,
                              ring->value == 100 ? ARC_FULL * 360 / ARC_SCALE : ring->value * 360 / 100);
-    lv_image_cache_drop(ring->texture);
+    /* The image cache is disabled (LV_CACHE_DEF_SIZE 0), so the arc reads the new pixels directly. */
     lv_obj_invalidate(ring->arc);
 }
 
