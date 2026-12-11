@@ -1,0 +1,11 @@
+# Generated fonts
+
+`meter_font_digits_84.c` holds only `0`–`9`, `%` and `-` for the large single-ring
+percentage. It is generated from LVGL's bundled `scripts/built_in_font/Montserrat-Medium.ttf`
+(the face of the built-in Montserrat fonts; SIL Open Font License 1.1):
+
+```sh
+npx --yes lv_font_conv@1.5.3 --font Montserrat-Medium.ttf --size 84 --bpp 4 \
+  --range 0x25,0x2D,0x30-0x39 --format lvgl --lv-include lvgl.h --no-compress \
+  -o firmware/main/fonts/meter_font_digits_84.c
+```
