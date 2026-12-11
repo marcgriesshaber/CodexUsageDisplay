@@ -2,12 +2,13 @@
 
 #include "meter_ring_gradient.h"
 
+#include <math.h>
+
 #define TRACK_OPA 41 /* 16 % */
 #define ANIMATION_MS 600
-/* Arcs run on a 0..1000 scale; a full ring stops at 359 degrees because LVGL drops the
-   rounded caps (and leaves gaps) for an exactly closed textured arc. */
+/* Arcs run on a 0..1000 scale. A full ring never closes exactly (LVGL leaves gaps in a closed
+   textured arc): it stops under the tip cap, whose front edge marks 12 o'clock. */
 #define ARC_SCALE 1000
-#define ARC_FULL 997
 /* The tip cap's shadow is pushed clockwise and shrunk so it falls only on the dark start
    ahead of the tip; behind the tip it stays hidden under the cap (offset + |spread| >= blur/2). */
 #define CAP_SHADOW 14
@@ -51,15 +52,18 @@ static void refresh_texture(meter_glow_ring_t *ring)
     ring->texture_stale = false;
     meter_ring_gradient_fill((uint16_t *)ring->texture->data, (uint32_t)ring->side,
                              ring->texture->header.stride / sizeof(uint16_t), ring->stops,
-                             ring->value * 360 / 100, /* 100 %: a seamless full turn under the cap */
+                             /* Full ring: reach the tip colour one cap width early so the cap
+                                sits on a flat stretch of its own colour. */
+                             ring->value == 100 ? 2 * ring->full_units * 360 / ARC_SCALE - 360
+                                                : ring->value * 360 / 100,
                              ring->band_inner, ring->band_outer);
     /* The image cache is disabled (LV_CACHE_DEF_SIZE 0), so the arc reads the new pixels directly. */
     lv_obj_invalidate(ring->arc);
 }
 
-static int32_t arc_units(int32_t value)
+static int32_t arc_units(const meter_glow_ring_t *ring, int32_t value)
 {
-    return value >= 100 ? ARC_FULL : value * (ARC_SCALE / 100);
+    return value >= 100 ? ring->full_units : value * (ARC_SCALE / 100);
 }
 
 /* value is in arc units (0..ARC_SCALE). */
@@ -67,7 +71,7 @@ static void apply_value(meter_glow_ring_t *ring, int32_t value)
 {
     /* A full ring overlaps itself like an activity ring: the arc runs all the way round with
        square ends and the bright tip cap lies on top of the dark start, lifted by a shadow. */
-    const bool full = value >= ARC_FULL;
+    const bool full = value == ring->full_units;
     for (int i = 0; i < 3; i++) lv_arc_set_value(ring->glow[i], value);
     lv_obj_set_style_arc_rounded(ring->arc, !full, LV_PART_INDICATOR);
     lv_arc_set_value(ring->arc, value);
@@ -103,7 +107,12 @@ void meter_glow_ring_create(meter_glow_ring_t *ring, lv_obj_t *parent, int32_t c
 
     ring->cap = lv_obj_create(parent);
     lv_obj_set_size(ring->cap, width, width);
-    lv_obj_set_pos(ring->cap, cx - width / 2, cy - radius - width / 2);
+    /* Centre the cap half a ring width before 12 o'clock so its front edge lands exactly there. */
+    const float cap_degrees = (float)width / 2.0f / (float)radius * 180.0f / 3.14159265f;
+    const float cap_radians = -cap_degrees * 3.14159265f / 180.0f;
+    ring->full_units = (int32_t)((360.0f - cap_degrees) * ARC_SCALE / 360.0f);
+    lv_obj_set_pos(ring->cap, cx + (int32_t)lroundf((float)radius * sinf(cap_radians)) - width / 2,
+                   cy - (int32_t)lroundf((float)radius * cosf(cap_radians)) - width / 2);
     lv_obj_set_style_radius(ring->cap, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(ring->cap, 0, 0);
     lv_obj_set_style_bg_color(ring->cap, lv_color_hex(stops[2]), 0);
@@ -138,7 +147,7 @@ void meter_glow_ring_set_value(meter_glow_ring_t *ring, int32_t value, bool anim
     const int32_t from = lv_arc_get_value(ring->arc);
     ring->value = value;
     refresh_texture(ring); /* gradient for the target sweep; the arc grows into it */
-    const int32_t to = arc_units(value);
+    const int32_t to = arc_units(ring, value);
     if (!animate || from == to) {
         apply_value(ring, to);
         return;
@@ -158,6 +167,6 @@ void meter_glow_ring_set_hidden(meter_glow_ring_t *ring, bool hidden)
 {
     for (int i = 0; i < 3; i++) lv_obj_set_flag(ring->glow[i], LV_OBJ_FLAG_HIDDEN, hidden);
     lv_obj_set_flag(ring->arc, LV_OBJ_FLAG_HIDDEN, hidden);
-    lv_obj_set_flag(ring->cap, LV_OBJ_FLAG_HIDDEN, hidden || lv_arc_get_value(ring->arc) < ARC_FULL);
+    lv_obj_set_flag(ring->cap, LV_OBJ_FLAG_HIDDEN, hidden || lv_arc_get_value(ring->arc) != ring->full_units);
     if (!hidden && ring->texture_stale) refresh_texture(ring);
 }

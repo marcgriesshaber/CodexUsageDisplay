@@ -190,12 +190,16 @@ test("screenshots wait for running animations, with a bounded wait", async () =>
   assert.match(source, /SCREENSHOT_ANIMATION_LIMIT_MS/);
 });
 
-test("a full ring stops just short of 360 degrees so LVGL still draws its caps", async () => {
+test("a full ring ends exactly at 12 o'clock: the tip cap's front edge, not its centre, sits there", async () => {
   const widget = await read("firmware/main/meter_glow_ring.c");
 
   assert.match(widget, /lv_arc_set_range\(arc, 0, ARC_SCALE\)/);
   assert.match(widget, /#define ARC_SCALE 1000/);
-  assert.match(widget, /#define ARC_FULL 997/);
+  // The cap centre sits half a ring width (as an angle) before 12 o'clock, and the full arc
+  // stops under that centre so its square end hides beneath the cap.
+  assert.match(widget, /const float cap_degrees = \(float\)width \/ 2\.0f \/ \(float\)radius \* 180\.0f \/ 3\.14159265f;/);
+  assert.match(widget, /ring->full_units = \(int32_t\)\(\(360\.0f - cap_degrees\) \* ARC_SCALE \/ 360\.0f\);/);
+  assert.match(widget, /const bool full = value == ring->full_units;/);
 });
 
 test("glow ring uses only LVGL public API available in the firmware's LVGL 9.6", async () => {
@@ -224,7 +228,6 @@ test("a full ring overlaps itself: the bright tip cap lies over the start with a
   assert.match(widget, /lv_obj_set_style_shadow_width\(ring->cap, /);
   assert.match(widget, /lv_obj_set_style_bg_color\(ring->cap, lv_color_hex\(stops\[2\]\), 0\)/);
   // Below a full ring the arc keeps its own round caps and the separate cap stays hidden.
-  assert.match(widget, /const bool full = value >= ARC_FULL;/);
   assert.match(widget, /lv_obj_set_style_arc_rounded\(ring->arc, !full, LV_PART_INDICATOR\)/);
   assert.match(widget, /lv_obj_set_flag\(ring->cap, LV_OBJ_FLAG_HIDDEN, !full \|\| lv_obj_has_flag\(ring->arc, LV_OBJ_FLAG_HIDDEN\)\)/);
 });
@@ -244,4 +247,22 @@ test("the tip cap's shadow falls only ahead onto the dark start, never onto the 
   assert.ok(value("CAP_SHADOW_SPREAD") < 0);
   assert.match(widget, /lv_obj_set_style_shadow_spread\(ring->cap, CAP_SHADOW_SPREAD, 0\)/);
   assert.match(widget, /lv_obj_set_style_shadow_offset_x\(ring->cap, CAP_SHADOW_OFFSET, 0\)/);
+});
+
+test("the flat tip cap matches the dithered ring: tip colours sit exactly on the RGB565 grid", async () => {
+  const [source, widget] = await Promise.all([
+    read("firmware/main/meter_ui.c"),
+    read("firmware/main/meter_glow_ring.c"),
+  ]);
+  const stops = source.match(/RING_STOPS\[2\]\[3\] = \{\{([^}]+)\}, \{([^}]+)\}\}/);
+  assert.ok(stops, "RING_STOPS not found");
+  for (const group of [stops[1], stops[2]]) {
+    const tip = Number(group.split(",")[2].trim());
+    const [r, g, b] = [(tip >> 16) & 0xff, (tip >> 8) & 0xff, tip & 0xff];
+    assert.equal(r % 8, 0, `red of ${tip.toString(16)}`);
+    assert.equal(g % 4, 0, `green of ${tip.toString(16)}`);
+    assert.equal(b % 8, 0, `blue of ${tip.toString(16)}`);
+  }
+  // A full ring reaches the tip colour before the cap, so the cap blends into a flat stretch.
+  assert.match(widget, /ring->value == 100 \? 2 \* ring->full_units \* 360 \/ ARC_SCALE - 360/);
 });

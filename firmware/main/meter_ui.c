@@ -110,7 +110,8 @@ LV_FONT_DECLARE(meter_font_digits_84);
 
 /* Ring colours per provider: dark start, middle, bright tip; then the dim text tone. */
 enum { RING_CODEX = 0, RING_CLAUDE = 1 };
-static const uint32_t RING_STOPS[2][3] = {{0x0b2f73, 0x0a84ff, 0x7fdcff}, {0x6e260d, 0xec6a36, 0xffc38f}};
+/* Tip colours sit exactly on the RGB565 grid so the flat tip cap matches the dithered ring. */
+static const uint32_t RING_STOPS[2][3] = {{0x0b2f73, 0x0a84ff, 0x78dcf8}, {0x6e260d, 0xec6a36, 0xf8c088}};
 static const uint32_t RING_DIM[2] = {0x5aa9e6, 0xd98a62};
 
 typedef enum {

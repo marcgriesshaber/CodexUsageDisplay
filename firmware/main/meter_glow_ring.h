@@ -17,6 +17,7 @@ typedef struct {
     lv_draw_buf_t *texture; /* NULL: solid fallback in the middle stop */
     uint32_t stops[3];
     int32_t side;
+    int32_t full_units; /* arc value of a full ring: ends under the tip cap centre */
     uint32_t band_inner, band_outer; /* texture pixels the arc can show */
     bool texture_stale;              /* value changed while hidden */
     int32_t value; /* last committed value 0..100, -1 before the first one */
