@@ -2,6 +2,16 @@
 
 Use USB only for initial setup. After pairing, power the display from a USB-C adapter. The companion computer needs internet access and must stay awake for fresh quota data. The phone and the computer used to flash the display can be off if another computer runs the companion.
 
+## Change device settings in the browser
+
+On the companion computer open `http://127.0.0.1:8787/` → **Device settings**. Use compatible companion **and** display firmware: 1.2.9 and earlier do not support this feature. A paired Wi-Fi display reports its settings and acknowledges changes on subsequent polls. Offline values are read-only; the dashboard never treats a queued action as applied. Select a display if more than one has connected.
+
+- **Display:** change normal brightness, night mode and idle dimming. The display saves these preferences just as it does after a touch change.
+- **Account:** step through accounts on the display. Provider login remains on the computer.
+- **Wi-Fi:** open the setup screen; physically activate setup on the display and enter credentials in its protected setup portal, not in this dashboard.
+- **Software update:** check for a signed update and review an offered installation on the display. Confirm installation there.
+- **System:** view the reported release or open the factory-reset confirmation on the display. Nothing is erased from the browser.
+
 ## Choose the host
 
 The simplest setup uses one computer. An always-on Linux computer with systemd or a Mac mini can also host the companion over Ethernet. The display needs **2.4 GHz Wi-Fi** and must be able to reach the host. Ethernet and Wi-Fi on the same router normally work. Avoid isolated guest networks and never expose the LAN endpoint to the internet or forward its port.

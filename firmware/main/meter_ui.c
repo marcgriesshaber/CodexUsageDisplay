@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -83,6 +84,9 @@ static const char *firmware_version = "Simulator";
 static bool (*request_factory_reset)(void);
 static const char *reset_boot_error;
 static bool reset_restarting;
+static int settings_section, account_index, account_total;
+static bool (*step_account)(int);
+void meter_ui_set_account_step(bool (*callback)(int)) { step_account = callback; }
 
 void meter_ui_configure_reset(bool (*request_reset)(void), const char *boot_error)
 {
@@ -204,6 +208,8 @@ static void remember_account(const usage_snapshot_t *snapshot)
     }
 
     snprintf(s_account_label, sizeof(s_account_label), "%s", label);
+    account_index = (int)selected;
+    account_total = (int)count;
     if (count > 1) set_label_text_fmt(s_ui.details_account, "%u/%u", selected, count);
     else set_label_text(s_ui.details_account, "");
 }
@@ -1029,6 +1035,67 @@ static void show_brightness(void)
     }
 }
 
+static bool set_preferences(uint8_t level, bool night, bool dim)
+{
+    meter_display_preferences_t old = {active_brightness, night_mode, auto_dim};
+    meter_display_preferences_t prefs = {level, night, dim};
+    active_brightness = level;
+    night_mode = night;
+    auto_dim = dim;
+    if (apply_brightness_action(METER_ACTIVITY_WAKE) && (!save_display || save_display(prefs))) return true;
+    active_brightness = old.brightness;
+    night_mode = old.night;
+    auto_dim = old.auto_dim;
+    (void)apply_brightness_action(METER_ACTIVITY_WAKE);
+    return false;
+}
+
+int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok)
+{
+    int flags = (CONFIG_METER_IDLE_DIM_SECONDS > 0) | (s_recovery_callback ? 2 : 0) | (request_factory_reset ? 16 : 0);
+    const char *ota = "Not available in this firmware.";
+#if CONFIG_METER_OTA_ENABLED
+    bool offered;
+    ota = meter_ota_status(&offered);
+    flags |= 4 | (offered ? 8 : 0);
+#endif
+    return snprintf(dst, size, "%u:%d:%d:%d:%d:%d:%s:%d:%s", (unsigned)active_brightness,
+                    night_mode, auto_dim, flags, account_index, account_total, ack, ok, ota);
+}
+
+bool meter_ui_remote_action(const char *action)
+{
+    if (!action || !settings_page || reset_restarting || reset_boot_error) return false;
+    // Navigate only: the physical buttons still authorize setup, install and erase.
+    if (!strcmp(action, "wifi") && s_recovery_callback) { show_settings(SETTINGS_WIFI); return true; }
+    if (!strcmp(action, "reset") && request_factory_reset) { show_settings(SETTINGS_RESET); return true; }
+#if CONFIG_METER_OTA_ENABLED
+    if (!strcmp(action, "check")) { meter_ota_request(false); return true; }
+    if (!strcmp(action, "install")) {
+        bool offered;
+        meter_ota_status(&offered);
+        if (offered) show_settings(SETTINGS_OTA_CONFIRM);
+        return offered;
+    }
+#endif
+    if (!strcmp(action, "previous") || !strcmp(action, "next"))
+        return step_account && step_account(!strcmp(action, "next") ? 1 : -1);
+    int level = active_brightness;
+    bool night = night_mode, dim = auto_dim;
+    if (!strncmp(action, "brightness-", 11)) {
+        const char *p = action + 11;
+        if (!*p || strlen(p) > 3 || strspn(p, "0123456789") != strlen(p)) return false;
+        level = atoi(p);
+        if (level < 5 || level > 100) return false;
+    } else if (!strcmp(action, "night-0") || !strcmp(action, "night-1")) night = action[6] == '1';
+    else if (CONFIG_METER_IDLE_DIM_SECONDS && (!strcmp(action, "dim-0") || !strcmp(action, "dim-1"))) dim = action[4] == '1';
+    else return false;
+    (void)meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
+    if (!set_preferences(level, night, dim)) return false;
+    if (settings_section == SETTINGS_DISPLAY && !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN)) show_settings(SETTINGS_DISPLAY);
+    return true;
+}
+
 static void settings_click(lv_event_t *event)
 {
     const int action = (int)(intptr_t)lv_event_get_user_data(event);
@@ -1091,21 +1158,10 @@ static void settings_click(lv_event_t *event)
         return;
     }
     if (action >= SETTINGS_DIMMER && action <= SETTINGS_AUTO_DIM) {
-        const uint8_t old_brightness = active_brightness;
-        const bool old_night = night_mode;
-        const bool old_auto_dim = auto_dim;
         int brightness = active_brightness + (action == SETTINGS_DIMMER ? -10 :
                                                action == SETTINGS_BRIGHTER ? 10 : 0);
-        active_brightness = brightness < 5 ? 5 : brightness > 100 ? 100 : brightness;
-        night_mode = old_night != (action == SETTINGS_NIGHT);
-        auto_dim = old_auto_dim != (action == SETTINGS_AUTO_DIM);
-        const meter_display_preferences_t prefs = {active_brightness, night_mode, auto_dim};
-        if (!apply_brightness_action(METER_ACTIVITY_WAKE) ||
-            (save_display && !save_display(prefs))) {
-            active_brightness = old_brightness;
-            night_mode = old_night;
-            auto_dim = old_auto_dim;
-            (void)apply_brightness_action(METER_ACTIVITY_WAKE);
+        if (!set_preferences(brightness < 5 ? 5 : brightness > 100 ? 100 : brightness,
+                             night_mode != (action == SETTINGS_NIGHT), auto_dim != (action == SETTINGS_AUTO_DIM))) {
             lv_label_set_text(settings_value, "Could not save. Previous setting kept.");
             return;
         }
@@ -1349,6 +1405,7 @@ static void show_settings(int section)
         "Install update?"
     };
     if (reset_restarting || section < SETTINGS_HOME || section > SETTINGS_OTA_CONFIRM) return;
+    settings_section = section;
 #if CONFIG_METER_WIFI_STANDALONE
     leave_wifi_phone();
     wifi_status = NULL;

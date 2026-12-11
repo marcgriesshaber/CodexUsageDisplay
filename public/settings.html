@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Device settings · CodexMeter</title><link rel="stylesheet" href="/styles.css"></head>
+<body><main class="device settings"><a class="back" href="/">← Usage dashboard</a>
+<header><div><p class="eyebrow">CodexMeter · Companion</p><h1>Device settings</h1></div><span class="status" id="link">Waiting</span></header>
+<label id="picker" hidden>Paired display <select id="panel"></select></label>
+<p id="feedback" class="settings-note" role="status">Waiting for a paired Wi-Fi display…</p>
+<section><p class="eyebrow">Appearance</p><h2>Display</h2>
+<div class="setting-row"><label for="brightness">Normal brightness</label><strong id="level">—</strong></div><div class="setting-row"><input type="range" id="brightness" min="5" max="100" disabled><button data-action="brightness" disabled>Apply</button></div>
+<div class="setting-row"><span>Night mode<small>Limit brightness to 20%.</small></span><button data-action="night" aria-label="Toggle night mode" disabled>—</button></div>
+<div class="setting-row"><span>Auto-dim<small>Dim the screen when idle.</small></span><button data-action="dim" aria-label="Toggle auto-dim" disabled>—</button></div></section>
+<section><p class="eyebrow">Connection</p><h2>Wi-Fi</h2><p id="address">No display connected.</p><button data-action="wifi" disabled>Open Wi-Fi setup on display</button><small>Confirm on the display before changing its network.</small></section>
+<section><p class="eyebrow">Quota source</p><h2>Account</h2><p id="account">No account reported.</p><div class="setting-actions"><button data-action="previous" disabled>← Previous</button><button data-action="next" disabled>Next →</button></div><small>Switches the account on the display. Sign in to Codex or Claude Code on this computer.</small></section>
+<section><p class="eyebrow">Firmware</p><h2>Software update</h2><p id="ota">No update status reported.</p><div class="setting-actions"><button data-action="check" disabled>Check now</button><button data-action="install" disabled>Review install on display</button></div></section>
+<section><p class="eyebrow">Device</p><h2>System</h2><p>Waveshare ESP32-S3 Touch AMOLED 2.16<br><span id="version">Firmware: —</span></p><button class="danger" data-action="reset" disabled>Review factory reset on display</button><small>Nothing is erased until you confirm on the device. Reset removes Wi-Fi, pairing and display preferences.</small></section>
+</main><script type="module" src="/settings.js"></script></body></html>

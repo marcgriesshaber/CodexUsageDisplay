@@ -521,6 +521,7 @@ int main(int argc, char **argv)
     const char *page_name = "overview";
     const char *screenshot_path = NULL;
     bool protocol_fixture = false;
+    bool settings_fixture = false;
     const char *account_id = "";
     for (int index = 1; index < argc; ++index) {
         if (strcmp(argv[index], "--scenario") == 0 && index + 1 < argc) {
@@ -533,6 +534,8 @@ int main(int argc, char **argv)
             protocol_fixture = true;
         } else if (strcmp(argv[index], "--account") == 0 && index + 1 < argc) {
             account_id = argv[++index];
+        } else if (strcmp(argv[index], "--settings-stdin") == 0) {
+            settings_fixture = true;
         } else if (strcmp(argv[index], "--reset-fails") == 0) {
             s_reset_fails = true;
         } else {
@@ -593,6 +596,18 @@ int main(int argc, char **argv)
 #if CONFIG_METER_WIFI_STANDALONE
     phone_fixture_screenshot = screenshot_path != NULL;
 #endif
+    if (settings_fixture) {
+        char action[64], report[200];
+        while (fgets(action, sizeof(action), stdin)) {
+            action[strcspn(action, "\r\n")] = 0;
+            bool ok = !strcmp(action, "read") || meter_ui_remote_action(action);
+            meter_ui_remote_state(report, sizeof(report), "-", ok);
+            puts(report);
+            fflush(stdout);
+        }
+        SDL_Quit();
+        return EXIT_SUCCESS;
+    }
     meter_ui_simulator_set_page(initial_page);
     lv_refr_now(display);
     SDL_AddEventWatch(event_watch, NULL);

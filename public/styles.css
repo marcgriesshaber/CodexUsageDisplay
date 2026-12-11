@@ -400,6 +400,23 @@ footer {
   box-shadow: 0 0 10px #37df8d;
 }
 
+.settings-link, .settings .back { color: #85e9b5; font-weight: 650; text-decoration: none; }
+.settings-link { display:flex; justify-content:space-between; margin:18px 0; padding:14px; border:1px solid #335243; border-radius:14px; }
+.settings .back { display:inline-block; margin-bottom:18px; }
+.settings section { border:1px solid #2b3831; border-radius:16px; background:#141b17; margin-top:12px; padding:16px; }
+.settings h2 { font-size:1.22rem; margin:.2em 0 .55em; }
+.settings p:not(.eyebrow), .settings small { color:#b8c5bd; line-height:1.45; }
+.settings small { display:block; font-size:.8rem; margin-top:4px; }
+.settings .setting-row,.settings .setting-actions { display:flex; align-items:center; gap:12px; }
+.settings .setting-row { justify-content:space-between; margin-top:12px; }
+.settings .setting-actions { flex-wrap:wrap; }
+.settings button,.settings select { background:#213c2e; border:1px solid #416451; color:#d5f7e4; border-radius:10px; padding:9px 13px; font:inherit; cursor:pointer; }
+.settings button:disabled { opacity:.48; cursor:not-allowed; }
+.settings button[aria-pressed=true] { color:#081c10; background:#78dfa6; }
+.settings button.danger { background:#302424; border-color:#795254; color:#f6cbcb; }
+.settings input[type=range] { accent-color:#70e7a3; min-width:0; flex:1; }
+.settings .settings-note { padding-left:12px; border-left:2px solid #4d9d70; }
+.settings :focus-visible,.settings-link:focus-visible { outline:2px solid #91f5ba; outline-offset:3px; }
 @media (max-height: 479px) {
   .device {
     border-radius: 0;

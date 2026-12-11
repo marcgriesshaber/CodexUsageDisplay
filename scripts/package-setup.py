@@ -21,6 +21,8 @@ docs/INSTALLATION.md
 docs/PAIR-DISPLAY.md
 package.json
 public/app.js
+public/settings.html
+public/settings.js
 public/index.html
 public/styles.css
 scripts/host-service.mjs
@@ -51,6 +53,7 @@ src/daemon.mjs
 src/daemon-worker.mjs
 src/device-payload.mjs
 src/device-response.mjs
+src/display-settings.mjs
 src/host-identity.mjs
 src/mdns-advertiser.mjs
 src/multi-account-meter.mjs

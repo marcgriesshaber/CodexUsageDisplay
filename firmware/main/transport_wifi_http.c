@@ -7,6 +7,8 @@
 #include <strings.h>
 
 #include "esp_app_desc.h"
+#include "bsp/esp-bsp.h"
+#include "meter_ui.h"
 #include "esp_check.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -39,6 +41,7 @@ static const char *TAG = "meter_wifi";
 typedef struct {
     char data[HTTP_BUFFER_SIZE];
     char response_signature[SHA256_HEX_LENGTH + 1];
+    char command[64], command_proof[65];
     size_t length;
     bool overflow;
     bool has_response_signature;
@@ -159,6 +162,48 @@ static bool constant_time_equal(const char *left, const char *right, size_t leng
     return difference == 0;
 }
 
+// Only the Wi-Fi polling task owns these. A restart invalidates all queued commands.
+static char panel_session[17], acknowledged[17] = "-";
+static bool accepted;
+
+static bool settings_mac(const char *kind, const char *nonce, const char *text, char mac[65])
+{
+    char canonical[288];
+    int n = snprintf(canonical, sizeof(canonical), METER_AUTH_DOMAIN "\nsettings-%s\n%s\n%s", kind, nonce, text);
+    return n > 0 && (size_t)n < sizeof(canonical) && hmac_sha256_hex(s_config.pairing_token, canonical, mac);
+}
+
+static void report_settings(esp_http_client_handle_t client, const char *nonce)
+{
+    if (!panel_session[0]) {
+        uint8_t bytes[8];
+        esp_fill_random(bytes, sizeof(bytes));
+        bytes_to_hex(bytes, sizeof(bytes), panel_session);
+    }
+    char report[200], proof[65];
+    memcpy(report, panel_session, 16);
+    report[16] = ':';
+    if (!bsp_display_lock(100)) return;
+    int n = meter_ui_remote_state(report + 17, sizeof(report) - 17, acknowledged, accepted);
+    bsp_display_unlock();
+    if (n <= 0 || (size_t)n >= sizeof(report) - 17 || !settings_mac("report", nonce, report, proof)) return;
+    esp_http_client_set_header(client, "X-Meter-Settings", report);
+    esp_http_client_set_header(client, "X-Meter-Settings-Proof", proof);
+}
+
+static void receive_settings(http_buffer_t *buffer, const char *nonce)
+{
+    char *cmd = buffer->command, proof[65];
+    if (strlen(cmd) <= 34 || cmd[16] != ':' || cmd[33] != ':' || memcmp(cmd, panel_session, 16) ||
+        !settings_mac("command", nonce, cmd, proof) || !constant_time_equal(buffer->command_proof, proof, 64)) return;
+    cmd[33] = 0;
+    const char *id = cmd + 17;
+    if (!is_lower_hex_string(id, 16) || !strcmp(acknowledged, id) || !bsp_display_lock(100)) return;
+    accepted = meter_ui_remote_action(cmd + 34);
+    bsp_display_unlock();
+    memcpy(acknowledged, id, sizeof(acknowledged));
+}
+
 static esp_err_t http_event_handler(esp_http_client_event_t *event)
 {
     http_buffer_t *buffer = (http_buffer_t *)event->user_data;
@@ -179,6 +224,12 @@ static esp_err_t http_event_handler(esp_http_client_event_t *event)
         return ESP_OK;
     }
 
+    if (event->event_id == HTTP_EVENT_ON_HEADER && event->header_key && event->header_value) {
+        if (!strcasecmp(event->header_key, "X-Meter-Command") && strlen(event->header_value) < sizeof(buffer->command))
+            strcpy(buffer->command, event->header_value);
+        if (!strcasecmp(event->header_key, "X-Meter-Command-Proof") && strlen(event->header_value) == 64)
+            memcpy(buffer->command_proof, event->header_value, 65);
+    }
     if (event->event_id != HTTP_EVENT_ON_DATA || event->data_len <= 0) {
         return ESP_OK;
     }
@@ -244,6 +295,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_
         .user_data = buffer,
         .timeout_ms = 8000,
         .buffer_size = 1024,
+        .buffer_size_tx = 1536,
         .disable_auto_redirect = true,
     };
 
@@ -254,6 +306,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_
 
     esp_err_t error = esp_http_client_set_header(client, "Accept", "application/json");
     if (error == ESP_OK) error = esp_http_client_set_header(client, "X-Meter-Capacity", "4095");
+    if (error == ESP_OK) report_settings(client, nonce);
     if (error == ESP_OK) {
         error = esp_http_client_set_header(client, "Authorization", authorization);
     }
@@ -335,6 +388,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_
         return FETCH_RESULT_RETRY;
     }
 
+    receive_settings(buffer, nonce);
     if (!meter_usage_payload_parse(buffer->data, result)) {
         ESP_LOGW(TAG, "Invalid usage JSON");
         return FETCH_RESULT_RETRY;

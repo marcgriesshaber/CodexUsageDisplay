@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import http from "node:http";
+import { displaySettings } from './display-settings.mjs';
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -328,7 +329,7 @@ async function sendStatic(response, fileName, contentType) {
     response.writeHead(200, {
       "Cache-Control": "no-store",
       "Content-Security-Policy":
-        "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'",
+        "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
       "Content-Type": contentType,
       "Content-Length": body.length,
       "Referrer-Policy": "no-referrer",
@@ -341,6 +342,7 @@ async function sendStatic(response, fileName, contentType) {
   }
 }
 
+const panels = displaySettings(identity.pairingToken);
 const server = http.createServer(async (request, response) => {
   let url;
   try {
@@ -374,6 +376,13 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  if (url.pathname === '/api/display-settings' && request.method === 'POST') {
+    // Buttons submit same-origin requests. A site on another loopback port is not the dashboard.
+    if (!isTrustedLocalRequest || request.headers.origin !== `http://${request.headers.host}` ||
+        request.headers['x-meter-dashboard'] !== '1') return sendLocalOnly(response);
+    const status = panels.enqueue(url.searchParams.get('id'), url.searchParams.get('action') ?? '');
+    return sendJson(response, status, {accepted:status === 202});
+  }
   if (request.method !== "GET") {
     response.writeHead(405, { Allow: "GET" });
     response.end();
@@ -399,10 +408,12 @@ const server = http.createServer(async (request, response) => {
       });
       return;
     }
+    let panelHeaders;
     if (!isLoopback && wifiTransportState.enabled) {
       const release = authenticatedDisplayRelease({ nonce, pairingToken: identity.pairingToken,
         release: request.headers['x-meter-release'], proof: request.headers['x-meter-release-proof'] });
       if (release && process.connected) process.send({ displayRelease: release }, () => {});
+      panelHeaders = panels.report(nonce, request.headers['x-meter-settings'], request.headers['x-meter-settings-proof'], remoteAddress, release);
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
       wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;
       authenticatedWifiPeers.delete(remoteAddress);
@@ -434,6 +445,7 @@ const server = http.createServer(async (request, response) => {
       sendDeviceJson(response, statusCode, payload, {
         nonce,
         remote: !isLoopback,
+        headers: panelHeaders,
       });
     }
     return;
@@ -498,6 +510,9 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  if (url.pathname === '/api/display-settings') return sendJson(response, 200, {devices:panels.list()});
+  if (url.pathname === '/settings') return sendStatic(response, 'settings.html', 'text/html; charset=utf-8');
+  if (url.pathname === '/settings.js') return sendStatic(response, 'settings.js', 'text/javascript; charset=utf-8');
   if (url.pathname === "/app.js") {
     await sendStatic(response, "app.js", "text/javascript; charset=utf-8");
     return;
