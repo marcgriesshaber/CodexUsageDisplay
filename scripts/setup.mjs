@@ -213,7 +213,7 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
   }
   const phone = opts["phone-setup"];
   if ((serviceOnly && (phone || newDisplay)) || (newDisplay && (skip || only || !opts.bundle))
-      || (keepService && (!(newDisplay || skip) || lanApproved)) || (lanApproved && dry)) {
+      || (keepService && (only || lanApproved)) || (lanApproved && dry)) {
     throw new Error("These options cannot be combined. Run the installer with --help for supported options.");
   }
   let phonePort = phone ? opts.port : undefined;
@@ -311,7 +311,8 @@ export async function setup(argv, { execute = run, prompt = ask, select = choose
   }
   if (keepService) {
     const health = await local('/healthz');
-    if (health?.v !== 1 || health.release !== keepService || health.transport?.wifi !== 'listening') {
+    const sameRelease = keepService === 'unversioned' ? health?.release == null : health?.release === keepService;
+    if (health?.v !== 1 || !sameRelease || health.transport?.wifi !== 'listening') {
       throw new Error('The verified companion service is no longer running. Resume with --skip-flash.');
     }
   }

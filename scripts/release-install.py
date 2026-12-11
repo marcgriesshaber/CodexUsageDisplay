@@ -6,6 +6,7 @@ import base64
 from contextlib import contextmanager, nullcontext
 import time
 import hashlib
+import hmac
 import http.client
 import json
 import os
@@ -519,6 +520,55 @@ def check_health(tag, seconds=15, port=8787):
         time.sleep(.25)
 
 
+def external_companion(home, port):
+    """Recognize an owner's already configured companion for read-only reuse, never adoption."""
+    def get(route, statuses=(200,), limit=4096):
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=1)
+        try:
+            connection.request('GET', route)
+            response = connection.getresponse()
+            if response.status not in statuses:
+                raise ValueError('Unexpected response')
+            data = response.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError('Response too large')
+            return json.loads(data)
+        finally:
+            connection.close()
+
+    # Match the daemon's defaultStateDirectory. Never send the saved secret to a listener.
+    env = os.environ
+    if env.get('METER_STATE_DIR'):
+        directory = Path(env['METER_STATE_DIR'])
+    elif env.get('LOCALAPPDATA'):
+        directory = Path(env['LOCALAPPDATA']) / 'CodexUsageMeter'
+    else:
+        directory = Path(env.get('XDG_STATE_HOME') or home.parent / '.local/state') / 'codex-usage-meter'
+    try:
+        if not directory.is_absolute():
+            return None
+        with (directory / 'host.json').open('rb') as stream:
+            owner = json.loads(stream.read(4097))
+        if owner.get('v') != 1 or not re.fullmatch(r'[A-Za-z0-9_-]{32,64}', owner['pairingToken']):
+            return None
+        peer = get('/api/host')
+        if (peer.get('v') != 2 or peer.get('auth') != 'hmac-sha256' or peer.get('devicePath') != '/api/device'
+                or not re.fullmatch(r'[A-Za-z0-9_-]{8,64}', owner['hostId']) or peer.get('hostId') != owner['hostId']
+                or not hmac.compare_digest(peer['pairingToken'], owner['pairingToken'])):
+            return None
+        health = get('/healthz', (200, 503))
+        service = get('/api/usage', (200, 503), 256 * 1024)['service']
+        if (health.get('v') != 1 or health.get('transport') != dict(mode='wifi', wifi='listening', ble='disabled')
+                or service.get('ownerAuthOnly') is not True or service['transports']['wifi']['bind'] != '0.0.0.0'):
+            return None
+        tag = health.get('release')
+        if tag is None:
+            return 'unversioned'
+        return tag if isinstance(tag, str) and semver(tag) else None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, http.client.HTTPException):
+        return None
+
+
 def check_new_host(home, port=8787):
     state = read_state(home)
     # A running legacy host may already be paired. Never let the wizard adopt or replace it.
@@ -547,7 +597,10 @@ def check_new_host(home, port=8787):
         return True
     if state:
         raise ValueError('A previous update was interrupted. Run --update-companion again first.')
-    raise ValueError('Port 8787 is already in use and no signed installation is registered. '
+    external = external_companion(home, port)
+    if external:
+        return external
+    raise ValueError(f'Port {port} is already in use by an unverified listener. '
                      'The existing service and pairing are untouched. For a legacy installation, save its native '
                      'service definition first; follow the README legacy migration before retrying --skip-flash.')
 
@@ -807,6 +860,11 @@ def run(args, token=None):
         pending = state and 'trial' in state
         running = False if default_service and pending else check_new_host(owner)
         installed = state if running else None
+        if isinstance(running, str) and intent == 'service':
+            if args.version and args.version != running:
+                raise ValueError('A separately installed companion is running. Update it using its original installation method.')
+            print('Your companion is already running at http://127.0.0.1:8787/. No installation or pairing changes.')
+            return 0
         if state and default_service:
             tag = state['tag']
             if running:
@@ -860,8 +918,8 @@ def run(args, token=None):
                     raise ValueError('Another version is installed. To change it, use --update-companion --version TAG.')
                 print(f'The companion service is already running ({tag}).')
                 return 0
-            if installed:
-                wizard_args.append(f"--keep-service={installed['tag']}")
+            if installed or isinstance(running, str):
+                wizard_args.append(f"--keep-service={installed['tag'] if installed else running}")
                 managed = False  # The display wizard may pair, but must never modify the existing service.
             else:
                 approved = terminal_choice(
@@ -873,12 +931,12 @@ def run(args, token=None):
                     return 1
         if managed and not args.update_companion and not intent:
             owner = owner_directory(create=False)
-            if check_new_host(owner) and args.skip_flash:
+            running = check_new_host(owner)
+            if running:
                 installed = read_state(owner)
-                if not installed or installed['tag'] != tag or installed['digest'] != runtime[0][1]:
-                    raise ValueError('To pair with the running service, use its version with '
-                                     '--skip-flash --version TAG.')
-                wizard_args.append(f'--keep-service={tag}')
+                if installed and args.skip_flash and (installed['tag'] != tag or installed['digest'] != runtime[0][1]):
+                    raise ValueError('To pair with the running service, use its version with --skip-flash --version TAG.')
+                wizard_args.append(f"--keep-service={installed['tag'] if installed else running}")
                 managed = False
         home = owner_directory() if managed else temp
         with owner_lock(home) if managed else nullcontext():

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,22 +10,22 @@
     <main class="device" aria-live="polite">
       <header>
         <div>
-          <p class="eyebrow">OPENAI · CODEX</p>
-          <h1 id="plan-title">Codex 额度</h1>
+          <p class="eyebrow">CodexMeter · Companion</p>
+          <h1 id="plan-title">Usage</h1>
         </div>
-        <span id="status" class="status">连接中</span>
+        <span id="status" class="status">Connecting</span>
       </header>
 
-      <section class="account-switcher" aria-label="账号切换">
-        <button id="account-prev" type="button" aria-label="上一个账号">←</button>
+      <section class="account-switcher" aria-label="Switch accounts">
+        <button id="account-prev" type="button" aria-label="Previous account">←</button>
         <div id="account-identity" class="account-identity">
-          <strong id="account-label">当前账号</strong>
+          <strong id="account-label">Current account</strong>
           <span>
             <code id="account-id">--</code>
             <b id="account-position" hidden></b>
           </span>
         </div>
-        <button id="account-next" type="button" aria-label="下一个账号">→</button>
+        <button id="account-next" type="button" aria-label="Next account">→</button>
       </section>
       <p id="account-message" class="account-message" role="status" hidden></p>
 
@@ -33,54 +33,54 @@
         <div class="ring" id="ring">
           <div class="ring-inner">
             <strong id="remaining">--</strong>
-            <span>% 剩余</span>
+            <span>% remaining</span>
           </div>
         </div>
         <div class="hero-copy">
-          <p id="window">-- 天窗口</p>
-          <strong id="used">已使用 --%</strong>
-          <span id="reset">重置时间 --</span>
+          <p id="window">Quota window</p>
+          <strong id="used">--% used</strong>
+          <span id="reset">Resets: --</span>
         </div>
       </section>
 
       <section class="bar-card">
         <div class="bar-label">
-          <span>本周期</span>
-          <span id="captured">尚未同步</span>
+          <span>This period</span>
+          <span id="captured">Not synced yet</span>
         </div>
         <div class="bar"><i id="bar"></i></div>
       </section>
 
       <section class="extra-card">
         <div>
-          <p id="extra-name">附加额度</p>
+          <p id="extra-name">Additional quota</p>
           <strong id="extra-remaining">--%</strong>
         </div>
-        <span id="extra-reset">等待数据</span>
+        <span id="extra-reset">Waiting for data</span>
       </section>
 
       <section class="pairing-card" aria-labelledby="pairing-title">
         <div class="pairing-heading">
           <div>
-            <p class="eyebrow" id="pairing-title">设备配对</p>
-            <span>仅在本机页面显示</span>
+            <p class="eyebrow" id="pairing-title">Device pairing</p>
+            <span>Enter these two values in the display setup.</span>
           </div>
-          <button id="copy-token" type="button">复制令牌</button>
+          <button id="copy-token" type="button" disabled>Copy token</button>
         </div>
         <dl>
           <div>
-            <dt>主机 ID</dt>
-            <dd><code id="host-id">加载中</code></dd>
+            <dt>Host ID</dt>
+            <dd><code id="host-id">Loading</code></dd>
           </div>
           <div>
-            <dt>配对令牌</dt>
-            <dd><code id="pairing-token">加载中</code></dd>
+            <dt>Pairing token</dt>
+            <dd><code id="pairing-token">Loading</code></dd>
           </div>
         </dl>
       </section>
 
       <footer>
-        <span id="next-poll">每分钟自动刷新</span>
+        <span id="next-poll">Refreshes automatically</span>
         <span class="live-dot"></span>
       </footer>
     </main>

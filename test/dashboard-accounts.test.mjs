@@ -144,9 +144,13 @@ test("dashboard switches selected usage, preserves it on refresh, and clears fai
   });
   assert.equal(elements.get("account-id").textContent, "b");
   assert.equal(elements.get("remaining").textContent, "--");
-  assert.equal(elements.get("used").textContent, "已使用 --%");
+  assert.equal(elements.get("used").textContent, "--% used");
   assert.equal(elements.get("extra-remaining").textContent, "--%");
-  assert.match(elements.get("account-message").textContent, /账号读取失败/);
+  assert.match(elements.get("account-message").textContent, /Could not read account usage/);
+  dashboard.render({accounts: [{id: '@claude', label: 'Claude Code', status: 'error'}]});
+  assert.equal(elements.get('plan-title').textContent, 'Claude usage');
+  assert.equal(elements.get('status').textContent, 'Unavailable');
+  assert.equal(elements.get('account-message').textContent, 'No usage data is available for this account yet.');
 
   dashboard.render({
     service: { status: "ok", nextPollAt: null },
@@ -164,8 +168,12 @@ test("dashboard markup exposes accessible account controls", async () => {
     readFile(new URL("../public/index.html", import.meta.url), "utf8"),
     readFile(new URL("../public/styles.css", import.meta.url), "utf8"),
   ]);
-  assert.match(html, /id="account-prev"[^>]+aria-label="上一个账号"/);
-  assert.match(html, /id="account-next"[^>]+aria-label="下一个账号"/);
+  assert.match(html, /<html lang="en">/);
+  assert.match(html, />Host ID</);
+  assert.match(html, />Pairing token</);
+  assert.match(html, />Copy token</);
+  assert.match(html, /id="account-prev"[^>]+aria-label="Previous account"/);
+  assert.match(html, /id="account-next"[^>]+aria-label="Next account"/);
   assert.match(html, /id="account-label"/);
   assert.match(html, /id="account-identity"/);
   assert.match(html, /id="account-id"/);

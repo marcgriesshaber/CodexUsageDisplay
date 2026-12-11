@@ -1,6 +1,7 @@
 import contextlib
 from email.message import Message
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import io
 import json
@@ -11,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -54,6 +56,43 @@ def zip_bytes(*entries):
 
 
 class ReleaseInstallTest(unittest.TestCase):
+    def test_existing_owner_companion_without_install_record_is_reused_without_quota(self):
+        identity = dict(v=1, hostId='fixture-owner', pairingToken='fixture_' * 6)
+        peer = dict(identity, v=2, auth='hmac-sha256', devicePath='/api/device')
+        health: dict = dict(v=1, release=None, transport=dict(mode='wifi', wifi='listening', ble='disabled'))
+        usage = dict(service=dict(ownerAuthOnly=True, transports=dict(wifi=dict(bind='0.0.0.0'))), accounts=[])
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args): pass
+            def do_GET(self):
+                status, payload = {'/api/host': (200, peer), '/healthz': (503, health), '/api/usage': (503, usage)}[self.path]
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode())
+        with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                record = Path(tmp) / 'host.json'
+                saved = json.dumps(identity).encode()
+                record.write_bytes(saved)
+                home = Path(tmp) / 'unmanaged'
+                check = installer.check_new_host
+                with (patch.dict(os.environ, METER_STATE_DIR=tmp), patch.object(installer, 'owner_directory', return_value=home),
+                      patch.object(installer, 'check_new_host', side_effect=lambda h: check(h, server.server_port)),
+                      patch.object(installer, 'select_release', side_effect=AssertionError('unexpected download')),
+                      patch.object(sys.stdin, 'isatty', return_value=True), patch.object(sys.stdout, 'isatty', return_value=True),
+                      patch.object(sys.stderr, 'isatty', return_value=True), patch.object(os, 'getuid', return_value=1000, create=True)):
+                    self.assertEqual(installer.main(['--service-only']), 0)
+                    for version in [None, '1.2.7']:
+                        health['release'] = version
+                        self.assertEqual(check(home, server.server_port), version or 'unversioned')
+                    peer['pairingToken'] = 'another_' * 6
+                    with self.assertRaisesRegex(ValueError, 'unverified listener'):
+                        check(home, server.server_port)
+                    self.assertEqual(record.read_bytes(), saved)
+                    self.assertFalse(home.exists())
+            finally:
+                server.shutdown()
+
     def test_windows_loopback_timeout_requires_exclusive_bind_before_installation(self):
         with (patch.object(installer, 'WINDOWS', True),
               patch.object(installer, 'read_state', return_value=None),
