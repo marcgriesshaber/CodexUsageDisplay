@@ -8,6 +8,8 @@ The simplest setup uses one computer. An always-on Linux computer with systemd o
 
 ## Use the release launcher
 
+Run the normal launcher and choose **Install the companion service only**. For a managed installation, it compares the installed version with the latest stable companion and offers **Update OLD to NEW** only when a newer version is available. Keeping the current service does not download the package or restart anything. A stopped service can still be started when GitHub is unreachable.
+
 If the companion is already running under your user account, leave it running. The installer can reuse a separately installed Wi-Fi companion after checking its pairing identity, even when no quota is available yet. This does not migrate that installation or change its pairing token. An unrelated listener on port 8787 is not stopped or reused.
 
 For manual pairing, open `http://127.0.0.1:8787/` on the companion computer. In **Device pairing**, copy **Host ID** and **Pairing token** into the matching fields on the display's setup page. These are companion values, not Claude or OpenAI credentials.
