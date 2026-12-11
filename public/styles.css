@@ -412,7 +412,11 @@ footer {
 .settings .setting-actions { flex-wrap:wrap; }
 .settings button,.settings select { background:#213c2e; border:1px solid #416451; color:#d5f7e4; border-radius:10px; padding:9px 13px; font:inherit; cursor:pointer; }
 .settings button:disabled { opacity:.48; cursor:not-allowed; }
-.settings button[aria-pressed=true] { color:#081c10; background:#78dfa6; }
+.settings button[role=switch] { position:relative; flex:0 0 52px; height:44px; padding:0; border:0; background:transparent; }
+.settings button[role=switch]::before { content:''; position:absolute; inset:8px 0; border:1px solid #789084; border-radius:20px; background:#303e36; }
+.settings button[role=switch]::after { content:''; position:absolute; top:12px; left:4px; width:20px; height:20px; border-radius:50%; background:#e9f4ed; }
+.settings button[role=switch][aria-checked=true]::before { background:#78dfa6; border-color:#78dfa6; }
+.settings button[role=switch][aria-checked=true]::after { transform:translateX(24px); background:#103823; }
 .settings button.danger { background:#302424; border-color:#795254; color:#f6cbcb; }
 .settings input[type=range] { accent-color:#70e7a3; min-width:0; flex:1; }
 .settings .settings-note { padding-left:12px; border-left:2px solid #4d9d70; }

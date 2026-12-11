@@ -20,7 +20,8 @@ function render() {
     b.disabled = !ready || (flag[a] && !(d.flags & flag[a])) || (['next','previous'].includes(a) && d.count < 2);
     if (a === 'night' || a === 'dim') {
       const on = d && (a === 'night' ? d.night : d.autoDim);
-      b.textContent = d ? on ? 'On' : 'Off' : '—'; b.setAttribute('aria-pressed',String(!!on));
+      b.hidden = !d;
+      b.setAttribute('aria-checked', String(!!on));
     }
   }
 }
