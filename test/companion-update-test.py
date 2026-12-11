@@ -29,10 +29,12 @@ const server=http.createServer((req,res)=>{res.statusCode=503;res.end(JSON.strin
 server.listen(0,'127.0.0.1',()=>console.log(server.address().port));'''
 
 
-def bundle(tag, reported='process.env.METER_COMPANION_RELEASE'):
+def bundle(tag, reported='process.env.METER_COMPANION_RELEASE', setup_exit=0):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf,'w') as archive:
-        archive.writestr('scripts/setup.mjs', "import {activateInstall} from './activate-install.mjs'; activateInstall();")
+        # setup_exit simulates a wizard that fails after registering the service (e.g. while pairing).
+        archive.writestr('scripts/setup.mjs', "import {activateInstall} from './activate-install.mjs'; activateInstall();"
+                         + (f" process.exitCode={setup_exit};" if setup_exit else ''))
         archive.write(ROOT / 'scripts/activate-install.mjs', 'scripts/activate-install.mjs')
         archive.write(ROOT / 'scripts/companion-entry.mjs', 'scripts/companion-entry.mjs')
         archive.writestr('scripts/claude-statusline.mjs', "import fs from 'node:fs';process.stdout.write('" + tag + ":'+fs.readFileSync(0,'utf8'));")
@@ -151,6 +153,48 @@ class CompanionTest(unittest.TestCase):
             self.assertEqual(i.read_state(self.home)['tag'],'2.0.1')
         self.assertIn('strictly newer',self.run_release('2.0.0',bundle('2.0.0'),*flags)[1])
         self.assertEqual((self.home/'pairing-fixture').read_bytes(),b'owner-state')
+
+    def test_first_install_is_recorded_when_wizard_fails_after_service_start(self):
+        tag='2.0.0'
+        self.assertEqual(self.run_release(tag,bundle(tag,setup_exit=1),'--version',tag,'--skip-flash')[0],1)
+        state=i.read_state(self.home)
+        self.assertEqual(state['tag'],tag)
+        self.assertFalse(list(self.home.glob('slot-*/.starting-install.json')))
+        hook=[NODE,str(self.home/'statusline.cjs')]
+        self.assertEqual(subprocess.check_output(hook,input=b'event'),b'2.0.0:event')
+        self.assertEqual(self.run_release('2.0.1',bundle('2.0.1'),'--update-companion'),(0,''))
+        self.assertEqual(i.read_state(self.home)['tag'],'2.0.1')
+
+    def test_update_recovers_running_install_that_was_never_recorded(self):
+        tag='2.0.0'
+        self.assertEqual(self.run_release(tag,bundle(tag),'--version',tag,'--skip-flash'),(0,''))
+        state=i.read_state(self.home)
+        anchor=self.home/state['anchor']
+        self.restart(NODE,anchor)
+        # Reproduce installs from releases that dropped the record when the wizard failed late.
+        (anchor/'.starting-install.json').write_bytes((self.home/'current.json').read_bytes())
+        (self.home/'current.json').unlink(); (self.home/'statusline.cjs').unlink()
+        self.restart(NODE,anchor)  # companion-entry falls back to .starting-install.json
+        code,msg=self.run_release('2.0.1',bundle('2.0.1'),'--update-companion')
+        self.assertEqual(code,0,msg)
+        self.assertEqual(i.read_state(self.home)['tag'],'2.0.1')
+        self.assertFalse((anchor/'.starting-install.json').exists())
+        hook=[NODE,str(self.home/'statusline.cjs')]
+        self.assertEqual(subprocess.check_output(hook,input=b'event'),b'2.0.1:event')
+
+    def test_update_does_not_adopt_an_unhealthy_unrecorded_slot(self):
+        tag='2.0.0'
+        self.assertEqual(self.run_release(tag,bundle(tag),'--version',tag,'--skip-flash'),(0,''))
+        anchor=self.home/i.read_state(self.home)['anchor']
+        (anchor/'.starting-install.json').write_bytes((self.home/'current.json').read_bytes())
+        (self.home/'current.json').unlink()
+        self.stop(); self.port=None
+        with patch.object(i,'check_health',side_effect=ValueError('not listening')):
+            code,msg=self.run_release('2.0.1',bundle('2.0.1'),'--update-companion')
+        self.assertEqual(code,1)
+        self.assertIn('No signed managed installation',msg)
+        self.assertFalse((self.home/'current.json').exists())
+        self.assertTrue((anchor/'.starting-install.json').exists())
 
     def test_service_only_starts_stopped_signed_installation_without_selecting_a_release(self):
         tag = '2.0.0'

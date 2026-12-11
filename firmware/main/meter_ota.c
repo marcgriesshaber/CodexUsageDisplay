@@ -86,7 +86,7 @@ void meter_ota_on_network_ready(void)
     static int64_t next_check_us;
     const int64_t now = esp_timer_get_time();
     if (now < next_check_us) return;
-    next_check_us = now + INT64_C(86400000000);
+    next_check_us = now + (int64_t)CONFIG_METER_OTA_CHECK_INTERVAL_HOURS * 3600 * 1000000;
     request(false, true);
 }
 
