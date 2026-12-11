@@ -49,11 +49,12 @@ esp_err_t meter_ota_stage(const char *u,const meter_ota_offer_t *o) {(void)u;(vo
 static void run(void) {assert(pending);void (*fn)(void *)=pending;pending=NULL;fn(NULL);}
 int main(void) {
     meter_ota_on_network_ready();meter_ota_on_network_ready();assert(calls==1);run();
-    clock_us=INT64_C(86399999999);meter_ota_on_network_ready();assert(!pending);
+    clock_us=CONFIG_METER_OTA_CHECK_INTERVAL_HOURS * INT64_C(3600000000) - 1;
+    meter_ota_on_network_ready();assert(!pending);
     ++clock_us;meter_ota_on_network_ready();run();assert(checks==2 && !installs);
     clock_us*=2;meter_ota_on_network_ready();assert(!pending && calls==2);
     meter_ota_request(true);run();assert(installs==1);
-    puts("PASS: first connection, daily limit, retain offer, install only after confirmation");
+    printf("PASS: first connection, %d-hour limit, retain offer, install only after confirmation\n", CONFIG_METER_OTA_CHECK_INTERVAL_HOURS);
     meter_ota_begin_boot(); meter_ota_confirm_boot(false); assert(!boot_timer && !valid_calls && !invalid_calls && !restarts);
     image_state_result=ESP_OK;
     meter_ota_begin_boot(); meter_ota_confirm_boot(false); assert(!boot_timer && !valid_calls && !invalid_calls && !restarts);

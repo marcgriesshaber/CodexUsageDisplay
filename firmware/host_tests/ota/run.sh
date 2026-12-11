@@ -34,5 +34,7 @@ gcc -Wall -Wextra -Werror -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH
 ./test-core
 mkdir stubs/freertos
 touch stubs/{esp_system,esp_netif_sntp}.h stubs/freertos/{FreeRTOS,task}.h
-gcc -Wall -Wextra -Werror -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH/components/esp_common/include" "$here/discovery_test.c" -o test-discovery
-./test-discovery
+for hours in 6 24; do
+    gcc -Wall -Wextra -Werror -DCONFIG_METER_OTA_CHECK_INTERVAL_HOURS="$hours" -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH/components/esp_common/include" "$here/discovery_test.c" -o test-discovery
+    ./test-discovery
+done
