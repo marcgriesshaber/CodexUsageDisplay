@@ -148,3 +148,28 @@ test("simulator offers two-account and Claude-only scenarios", async () => {
   }
   assert.match(source, /METER_CLAUDE_ID/);
 });
+
+test("glow ring textures one arc over three translucent glow arcs and animates", async () => {
+  const widget = await read("firmware/main/meter_glow_ring.c");
+
+  assert.match(widget, /lv_obj_set_style_arc_image_src\(ring->arc, ring->texture, LV_PART_INDICATOR\)/);
+  assert.match(widget, /meter_ring_gradient_fill\(/);
+  assert.match(widget, /lv_anim_set_path_cb\(&animation, lv_anim_path_ease_out\)/);
+  assert.match(widget, /lv_anim_set_completed_cb\(/);
+  assert.match(widget, /\{26, 18\}, \{16, 28\}, \{8, 41\}/);
+  assert.match(widget, /if \(!ring->texture\)/);
+});
+
+test("overview rings use the glow ring widget", async () => {
+  const [source, cmake, simulator] = await Promise.all([
+    read("firmware/main/meter_ui.c"),
+    read("firmware/main/CMakeLists.txt"),
+    read("ui-simulator/CMakeLists.txt"),
+  ]);
+
+  assert.equal(source.match(/meter_glow_ring_create\(/g)?.length, 3);
+  for (const file of [cmake, simulator]) {
+    assert.match(file, /meter_glow_ring\.c/);
+    assert.match(file, /meter_ring_gradient\.c/);
+  }
+});

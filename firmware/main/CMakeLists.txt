@@ -41,6 +41,8 @@ idf_component_register(
         "meter_provisioning.c"
         "meter_setup_dns.c"
         "meter_ui.c"
+        "meter_glow_ring.c"
+        "meter_ring_gradient.c"
         "meter_usb_setup.c"
         "meter_wifi_standalone.c"
         ${ble_source}
