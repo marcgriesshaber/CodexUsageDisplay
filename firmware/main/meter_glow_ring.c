@@ -8,6 +8,7 @@
    rounded caps (and leaves gaps) for an exactly closed textured arc. */
 #define ARC_SCALE 1000
 #define ARC_FULL 997
+#define CAP_SHADOW 16
 
 /* Extra width and opacity of each glow arc, widest and faintest first. */
 static const struct {
@@ -46,7 +47,7 @@ static void refresh_texture(meter_glow_ring_t *ring)
     ring->texture_stale = false;
     meter_ring_gradient_fill((uint16_t *)ring->texture->data, (uint32_t)ring->side,
                              ring->texture->header.stride / sizeof(uint16_t), ring->stops,
-                             ring->value == 100 ? ARC_FULL * 360 / ARC_SCALE : ring->value * 360 / 100,
+                             ring->value * 360 / 100, /* 100 %: a seamless full turn under the cap */
                              ring->band_inner, ring->band_outer);
     /* The image cache is disabled (LV_CACHE_DEF_SIZE 0), so the arc reads the new pixels directly. */
     lv_obj_invalidate(ring->arc);
@@ -60,8 +61,13 @@ static int32_t arc_units(int32_t value)
 /* value is in arc units (0..ARC_SCALE). */
 static void apply_value(meter_glow_ring_t *ring, int32_t value)
 {
+    /* A full ring overlaps itself like an activity ring: the arc runs all the way round with
+       square ends and the bright tip cap lies on top of the dark start, lifted by a shadow. */
+    const bool full = value >= ARC_FULL;
     for (int i = 0; i < 3; i++) lv_arc_set_value(ring->glow[i], value);
+    lv_obj_set_style_arc_rounded(ring->arc, !full, LV_PART_INDICATOR);
     lv_arc_set_value(ring->arc, value);
+    lv_obj_set_flag(ring->cap, LV_OBJ_FLAG_HIDDEN, !full || lv_obj_has_flag(ring->arc, LV_OBJ_FLAG_HIDDEN));
 }
 
 static void animate_value(void *var, int32_t value)
@@ -90,6 +96,22 @@ void meter_glow_ring_create(meter_glow_ring_t *ring, lv_obj_t *parent, int32_t c
     lv_obj_set_style_arc_color(ring->arc, middle, LV_PART_MAIN);
     lv_obj_set_style_arc_opa(ring->arc, TRACK_OPA, LV_PART_MAIN);
     lv_obj_set_style_arc_color(ring->arc, middle, LV_PART_INDICATOR);
+
+    ring->cap = lv_obj_create(parent);
+    lv_obj_set_size(ring->cap, width, width);
+    lv_obj_set_pos(ring->cap, cx - width / 2, cy - radius - width / 2);
+    lv_obj_set_style_radius(ring->cap, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_width(ring->cap, 0, 0);
+    lv_obj_set_style_bg_color(ring->cap, lv_color_hex(stops[2]), 0);
+    lv_obj_set_style_bg_opa(ring->cap, LV_OPA_COVER, 0);
+    lv_obj_set_style_shadow_width(ring->cap, CAP_SHADOW, 0);
+    lv_obj_set_style_shadow_color(ring->cap, lv_color_black(), 0);
+    lv_obj_set_style_shadow_opa(ring->cap, LV_OPA_70, 0);
+    lv_obj_set_style_shadow_offset_x(ring->cap, 4, 0);
+    lv_obj_remove_flag(ring->cap, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(ring->cap, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(ring->cap, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_add_flag(ring->cap, LV_OBJ_FLAG_HIDDEN);
 
     ring->texture = lv_draw_buf_create((uint32_t)ring->side, (uint32_t)ring->side, LV_COLOR_FORMAT_RGB565,
                                        LV_STRIDE_AUTO);
@@ -131,5 +153,6 @@ void meter_glow_ring_set_hidden(meter_glow_ring_t *ring, bool hidden)
 {
     for (int i = 0; i < 3; i++) lv_obj_set_flag(ring->glow[i], LV_OBJ_FLAG_HIDDEN, hidden);
     lv_obj_set_flag(ring->arc, LV_OBJ_FLAG_HIDDEN, hidden);
+    lv_obj_set_flag(ring->cap, LV_OBJ_FLAG_HIDDEN, hidden || lv_arc_get_value(ring->arc) < ARC_FULL);
     if (!hidden && ring->texture_stale) refresh_texture(ring);
 }

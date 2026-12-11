@@ -66,7 +66,7 @@ test("overview keeps one ring per provider and shows the dual rings only for bot
   assert.match(source, /&meter_font_digits_84/);
   assert.match(source, /"Reset %s"/);
   assert.match(source, /"Stale %s"/);
-  assert.match(source, /"Awaiting data"/);
+  assert.match(source, /set_label_text\(s_ui\.dual_meta\[i\], "No data"\)/);
   assert.match(source, /lv_obj_move_foreground\(s_ui\.header\)/);
   assert.match(source, /const bool dual = pair\[0\] && pair\[1\]/);
   assert.match(source, /lv_obj_set_flag\(s_ui\.dual, LV_OBJ_FLAG_HIDDEN, !dual\)/);
@@ -215,4 +215,22 @@ test("hidden rings defer their texture work until they are shown", async () => {
   assert.match(widget, /if \(!hidden && ring->texture_stale\) refresh_texture\(ring\);/);
   assert.match(widget, /ring->band_inner, ring->band_outer\)/);
   assert.match(source, /meter_glow_ring_set_hidden\(&s_ui\.single\[s_single_provider\], dual\);/);
+});
+
+test("a full ring overlaps itself: the bright tip cap lies over the start with a shadow", async () => {
+  const widget = await read("firmware/main/meter_glow_ring.c");
+
+  assert.match(widget, /ring->cap = lv_obj_create\(parent\)/);
+  assert.match(widget, /lv_obj_set_style_shadow_width\(ring->cap, /);
+  assert.match(widget, /lv_obj_set_style_bg_color\(ring->cap, lv_color_hex\(stops\[2\]\), 0\)/);
+  // Below a full ring the arc keeps its own round caps and the separate cap stays hidden.
+  assert.match(widget, /const bool full = value >= ARC_FULL;/);
+  assert.match(widget, /lv_obj_set_style_arc_rounded\(ring->arc, !full, LV_PART_INDICATOR\)/);
+  assert.match(widget, /lv_obj_set_flag\(ring->cap, LV_OBJ_FLAG_HIDDEN, !full \|\| lv_obj_has_flag\(ring->arc, LV_OBJ_FLAG_HIDDEN\)\)/);
+});
+
+test("dual reset times are large enough to read across a desk", async () => {
+  const source = await read("firmware/main/meter_ui.c");
+
+  assert.match(source, /s_ui\.dual_meta\[i\] = make_label\(s_ui\.dual, "", &lv_font_montserrat_18,/);
 });

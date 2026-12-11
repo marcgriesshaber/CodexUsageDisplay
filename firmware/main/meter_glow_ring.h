@@ -13,6 +13,7 @@ extern "C" {
 typedef struct {
     lv_obj_t *glow[3];
     lv_obj_t *arc;
+    lv_obj_t *cap; /* tip cap drawn over the start of a full ring */
     lv_draw_buf_t *texture; /* NULL: solid fallback in the middle stop */
     uint32_t stops[3];
     int32_t side;

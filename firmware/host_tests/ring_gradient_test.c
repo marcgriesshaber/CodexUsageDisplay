@@ -61,8 +61,8 @@ static void test_half_sweep_runs_dark_to_bright_along_the_arc(void)
 static void test_caps_take_the_end_colours_outside_the_sweep(void)
 {
     uint16_t *pixels = filled(SIDE, 180);
-    assert(sample(pixels, SIDE, 200) == meter_ring_rgb565(CODEX[2]));
-    assert(sample(pixels, SIDE, 350) == meter_ring_rgb565(CODEX[0]));
+    assert_close(sample(pixels, SIDE, 200), CODEX[2], "past tip");
+    assert_close(sample(pixels, SIDE, 350), CODEX[0], "before start");
     free(pixels);
 }
 
@@ -78,7 +78,7 @@ static void test_empty_sweep_is_the_start_colour(void)
 {
     uint16_t *pixels = filled(SIDE, 0);
     for (int degrees = 0; degrees < 360; degrees += 15) {
-        assert(sample(pixels, SIDE, degrees) == meter_ring_rgb565(CODEX[0]));
+        assert_close(sample(pixels, SIDE, degrees), CODEX[0], "empty");
     }
     free(pixels);
 }
@@ -93,6 +93,28 @@ static void test_only_the_ring_band_is_written(void)
     assert(pixels[0] == 0xABCD);                /* corner, outside the band */
     assert(pixels[50 * SIDE + 20] == 0xABCD);   /* radius 30 */
     assert_close(sample(pixels, SIDE, 90), CODEX[1], "band middle");
+    free(pixels);
+}
+
+static void test_in_between_colours_are_dithered_not_banded(void)
+{
+    /* Red 0x84 = 132 sits halfway between the RGB565 levels 16 (128) and 17 (136). */
+    static const uint32_t GREY[3] = {0x848484, 0x848484, 0x848484};
+    uint16_t *pixels = malloc(sizeof(uint16_t) * SIDE * SIDE);
+    assert(pixels);
+    meter_ring_gradient_fill(pixels, SIDE, SIDE, GREY, 360, 0, SIDE);
+    int low = 0, high = 0, sum = 0;
+    for (int y = 10; y < 14; y++) {
+        for (int x = 48; x < 52; x++) {
+            const int red = pixels[y * SIDE + x] >> 11;
+            assert(red == 16 || red == 17);
+            low += red == 16;
+            high += red == 17;
+            sum += red;
+        }
+    }
+    assert(low > 0 && high > 0);           /* both neighbouring levels are used */
+    assert(sum >= 16 * 16 + 6 && sum <= 16 * 16 + 10); /* mean stays near 16.5 */
     free(pixels);
 }
 
@@ -116,6 +138,7 @@ int main(void)
     test_empty_sweep_is_the_start_colour();
     test_stride_padding_is_left_untouched();
     test_only_the_ring_band_is_written();
+    test_in_between_colours_are_dithered_not_banded();
     puts("ring gradient tests passed");
     return 0;
 }

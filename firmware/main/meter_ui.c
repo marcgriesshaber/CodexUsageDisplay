@@ -846,8 +846,8 @@ static void create_overview_page(lv_obj_t *screen)
         s_ui.dual_name[i] = make_label(s_ui.dual, i ? "CLAUDE" : "CODEX", &lv_font_montserrat_14, bright);
         lv_obj_set_style_text_letter_space(s_ui.dual_name[i], 2, 0);
         s_ui.dual_value[i] = make_label(s_ui.dual, "--%", &lv_font_montserrat_48, bright);
-        s_ui.dual_meta[i] = make_label(s_ui.dual, "", &lv_font_montserrat_14, lv_color_hex(RING_DIM[i]));
-        const int32_t tops[3] = {186, 206, 268};
+        s_ui.dual_meta[i] = make_label(s_ui.dual, "", &lv_font_montserrat_18, lv_color_hex(RING_DIM[i]));
+        const int32_t tops[3] = {180, 200, 262};
         lv_obj_t *labels[3] = {s_ui.dual_name[i], s_ui.dual_value[i], s_ui.dual_meta[i]};
         for (int row = 0; row < 3; row++) {
             lv_obj_set_width(labels[row], 132);
@@ -1600,7 +1600,7 @@ void meter_ui_render(
                                    duration);
             } else {
                 set_label_text(s_ui.dual_value[i], "--%");
-                set_label_text(s_ui.dual_meta[i], "Awaiting data");
+                set_label_text(s_ui.dual_meta[i], "No data");
             }
             lv_obj_set_style_text_color(s_ui.dual_value[i],
                                         valid ? lv_color_hex(RING_STOPS[i][2]) : lv_color_hex(COLOR_TERTIARY_TEXT), 0);
