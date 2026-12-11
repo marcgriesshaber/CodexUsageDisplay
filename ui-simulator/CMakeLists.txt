@@ -32,6 +32,9 @@ add_executable(
     ../firmware/main/usage_payload.c
     ../firmware/main/meter_account_selection.c
     ../firmware/main/meter_ui.c
+    ../firmware/main/meter_glow_ring.c
+    ../firmware/main/meter_ring_gradient.c
+    ../firmware/main/fonts/meter_font_digits_84.c
     ../firmware/main/meter_activity_policy.c
     ../firmware/main/meter_battery_policy.c
 )

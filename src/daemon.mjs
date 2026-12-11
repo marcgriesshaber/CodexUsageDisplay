@@ -1,5 +1,5 @@
 // An older installed entry can load this launcher without changing its native definition or hook.
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +17,10 @@ if (process.platform === 'win32' && process.argv[2] === '--windows-service') {
   }
   process.env.METER_NATIVE_WINDOWS_SERVICE = '1';
   process.argv.splice(2, 2);
+} else if (process.platform === 'darwin' && path.isAbsolute(process.env.METER_STATE_DIR ?? '')) {
+  // launchd discards stdout/stderr of the LaunchAgent; keep supervisor and update output.
+  mkdirSync(process.env.METER_STATE_DIR, { recursive: true, mode: 0o700 });
+  serviceLog = path.join(process.env.METER_STATE_DIR, 'service.log');
 }
 
 const home = fileURLToPath(new URL('../../', import.meta.url));

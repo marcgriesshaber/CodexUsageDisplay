@@ -27,6 +27,8 @@
 #define SIMULATOR_WIDTH 480
 #define SIMULATOR_HEIGHT 480
 #define SCREENSHOT_SETTLE_MS 250
+/* Ring animations run 600 ms; never wait for looping animations longer than this. */
+#define SCREENSHOT_ANIMATION_LIMIT_MS 3000
 
 void meter_ui_simulator_set_page(uint8_t page);
 
@@ -51,6 +53,9 @@ typedef enum {
     ACTION_PRIMARY_EXPIRED,
     ACTION_EXTRA_EXPIRED,
     ACTION_LONG_LABELS,
+    ACTION_PARALLEL,
+    ACTION_PARALLEL_EDGE,
+    ACTION_CLAUDE_ONLY,
     ACTION_PAGE_OVERVIEW,
     ACTION_PAGE_DETAILS,
 } simulator_action_t;
@@ -200,6 +205,39 @@ static simulator_state_t healthy_state(void)
     return state;
 }
 
+static void set_account(usage_account_t *account, const char *id, const char *label, bool valid,
+                        int remaining, int window_mins, int resets_in)
+{
+    memset(account, 0, sizeof(*account));
+    account->valid = valid;
+    account->link_state = METER_LINK_LIVE;
+    account->remaining = valid ? remaining : -1;
+    account->used = valid ? 100 - remaining : -1;
+    account->window_mins = window_mins;
+    account->resets_in = valid ? resets_in : -1;
+    account->extra_remaining = -1;
+    account->extra_resets_in = -1;
+    snprintf(account->id, sizeof(account->id), "%s", id);
+    snprintf(account->label, sizeof(account->label), "%s", label);
+}
+
+/* Codex (selected) plus Claude, as sent by a companion with both providers signed in. */
+static void parallel_state(simulator_state_t *state, int codex, bool claude_valid, int claude)
+{
+    *state = healthy_state();
+    state->usage.account_count = 2;
+    state->usage.selected_account = 0;
+    set_account(&state->usage.accounts[0], "default", "Codex", true, codex, 300, 2 * 3600 + 14 * 60);
+    set_account(&state->usage.accounts[1], METER_CLAUDE_ID, "Claude Code", claude_valid, claude, 10080,
+                3 * 86400 + 6 * 3600);
+    state->usage.remaining = codex;
+    state->usage.used = 100 - codex;
+    state->usage.window_mins = 300;
+    state->usage.resets_in = 2 * 3600 + 14 * 60;
+    state->usage.extra_remaining = -1;
+    state->usage.extra_resets_in = -1;
+}
+
 static void apply_action(simulator_action_t action, simulator_state_t *state)
 {
     if (!state) {
@@ -314,6 +352,26 @@ static void apply_action(simulator_action_t action, simulator_state_t *state)
         break;
     case ACTION_LONG_LABELS:
         memset(state->usage.accounts[0].label, 'W', sizeof(state->usage.accounts[0].label) - 1);
+        break;
+    case ACTION_PARALLEL:
+        parallel_state(state, 68, true, 41);
+        break;
+    case ACTION_PARALLEL_EDGE:
+        parallel_state(state, 100, false, 0);
+        break;
+    case ACTION_CLAUDE_ONLY:
+        *state = healthy_state();
+        state->usage.account_count = 1;
+        state->usage.selected_account = 0;
+        set_account(&state->usage.accounts[0], METER_CLAUDE_ID, "Claude Code", true, 75, 10080,
+                    5 * 86400 + 15 * 3600);
+        state->usage.remaining = 75;
+        state->usage.used = 25;
+        state->usage.window_mins = 10080;
+        state->usage.resets_in = 5 * 86400 + 15 * 3600;
+        state->usage.extra_remaining = -1;
+        state->usage.extra_resets_in = -1;
+        state->usage.plan[0] = '\0';
         break;
     case ACTION_PAGE_OVERVIEW:
         meter_ui_simulator_set_page(0);
@@ -442,6 +500,9 @@ static simulator_action_t action_from_name(const char *name)
     if (strcmp(name, "primary-expired") == 0) return ACTION_PRIMARY_EXPIRED;
     if (strcmp(name, "extra-expired") == 0) return ACTION_EXTRA_EXPIRED;
     if (strcmp(name, "long-labels") == 0) return ACTION_LONG_LABELS;
+    if (strcmp(name, "parallel") == 0) return ACTION_PARALLEL;
+    if (strcmp(name, "parallel-edge") == 0) return ACTION_PARALLEL_EDGE;
+    if (strcmp(name, "claude") == 0) return ACTION_CLAUDE_ONLY;
     return ACTION_NONE;
 }
 
@@ -639,7 +700,9 @@ int main(int argc, char **argv)
             next_render_ms = SDL_GetTicks() + 1000;
         }
 
-        if (screenshot_path && SDL_TICKS_PASSED(SDL_GetTicks(), screenshot_deadline)) {
+        if (screenshot_path && SDL_TICKS_PASSED(SDL_GetTicks(), screenshot_deadline) &&
+            (lv_anim_count_running() == 0 ||
+             SDL_TICKS_PASSED(SDL_GetTicks(), screenshot_deadline + SCREENSHOT_ANIMATION_LIMIT_MS))) {
             lv_refr_now(display);
             return save_screenshot(display, screenshot_path)
                        ? EXIT_SUCCESS

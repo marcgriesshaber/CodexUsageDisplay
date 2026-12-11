@@ -58,11 +58,16 @@ test("simulator exposes every baseline scenario and both pages", async () => {
   );
 });
 
-test("overview retains the single quota ring and shows the dual-ring overlay only for both providers", async () => {
+test("overview keeps one ring per provider and shows the dual rings only for both providers", async () => {
   const source = await read("firmware/main/meter_ui.c");
 
-  assert.match(source, /s_ui\.ring = lv_arc_create\(s_ui\.overview_page\)/);
-  assert.match(source, /s_ui\.dual_ring\[i\] = lv_arc_create\(s_ui\.dual\)/);
+  assert.match(source, /meter_glow_ring_create\(&s_ui\.single\[i\], s_ui\.overview_page/);
+  assert.match(source, /meter_glow_ring_create\(&s_ui\.dual_ring\[i\], s_ui\.dual/);
+  assert.match(source, /&meter_font_digits_84/);
+  assert.match(source, /"Reset %s"/);
+  assert.match(source, /"Stale %s"/);
+  assert.match(source, /set_label_text\(s_ui\.dual_meta\[i\], "No data"\)/);
+  assert.match(source, /lv_obj_move_foreground\(s_ui\.header\)/);
   assert.match(source, /const bool dual = pair\[0\] && pair\[1\]/);
   assert.match(source, /lv_obj_set_flag\(s_ui\.dual, LV_OBJ_FLAG_HIDDEN, !dual\)/);
   assert.match(source, /set_label_text_fmt\(s_ui\.remaining, "%d%%"/);
@@ -138,4 +143,126 @@ test("obsolete duplicate shared view and browser simulator are not active", asyn
   ]) {
     await assert.rejects(access(path.join(root, file)));
   }
+});
+
+test("simulator offers two-account and Claude-only scenarios", async () => {
+  const source = await read("ui-simulator/main.c");
+
+  for (const scenario of ["parallel", "parallel-edge", "claude"]) {
+    assert.match(source, new RegExp(`strcmp\\(name, "${scenario}"\\) == 0`));
+  }
+  assert.match(source, /METER_CLAUDE_ID/);
+});
+
+test("glow ring textures one arc over three translucent glow arcs and animates", async () => {
+  const widget = await read("firmware/main/meter_glow_ring.c");
+
+  assert.match(widget, /lv_obj_set_style_arc_image_src\(ring->arc, ring->texture, LV_PART_INDICATOR\)/);
+  assert.match(widget, /meter_ring_gradient_fill\(/);
+  assert.match(widget, /lv_anim_set_path_cb\(&animation, lv_anim_path_ease_out\)/);
+  // The texture is built for the target value before the animation starts, so a growing ring
+  // reveals the final gradient instead of a flat colour that only turns into a gradient at the end.
+  const setValue = widget.slice(widget.indexOf("void meter_glow_ring_set_value("));
+  assert.ok(setValue.indexOf("refresh_texture(ring);") < setValue.indexOf("lv_anim_start(&animation);"));
+  assert.doesNotMatch(widget, /lv_anim_set_completed_cb\(/);
+  assert.match(widget, /\{26, 18\}, \{16, 28\}, \{8, 41\}/);
+  assert.match(widget, /if \(!ring->texture\)/);
+});
+
+test("overview rings use the glow ring widget", async () => {
+  const [source, cmake, simulator] = await Promise.all([
+    read("firmware/main/meter_ui.c"),
+    read("firmware/main/CMakeLists.txt"),
+    read("ui-simulator/CMakeLists.txt"),
+  ]);
+
+  assert.equal(source.match(/meter_glow_ring_create\(/g)?.length, 2); // one loop per layout, both providers
+  for (const file of [cmake, simulator]) {
+    assert.match(file, /meter_glow_ring\.c/);
+    assert.match(file, /meter_ring_gradient\.c/);
+  }
+});
+
+test("screenshots wait for running animations, with a bounded wait", async () => {
+  const source = await read("ui-simulator/main.c");
+
+  assert.match(source, /lv_anim_count_running\(\) == 0/);
+  assert.match(source, /SCREENSHOT_ANIMATION_LIMIT_MS/);
+});
+
+test("a full ring ends exactly at 12 o'clock: the tip cap's front edge, not its centre, sits there", async () => {
+  const widget = await read("firmware/main/meter_glow_ring.c");
+
+  assert.match(widget, /lv_arc_set_range\(arc, 0, ARC_SCALE\)/);
+  assert.match(widget, /#define ARC_SCALE 1000/);
+  // The cap centre sits half a ring width (as an angle) before 12 o'clock, and the full arc
+  // stops under that centre so its square end hides beneath the cap.
+  assert.match(widget, /const float cap_degrees = \(float\)width \/ 2\.0f \/ \(float\)radius \* 180\.0f \/ 3\.14159265f;/);
+  assert.match(widget, /ring->full_units = \(int32_t\)\(\(360\.0f - cap_degrees\) \* ARC_SCALE \/ 360\.0f\);/);
+  assert.match(widget, /const bool full = value == ring->full_units;/);
+});
+
+test("glow ring uses only LVGL public API available in the firmware's LVGL 9.6", async () => {
+  const widget = await read("firmware/main/meter_glow_ring.c");
+
+  // lv_image_cache_drop is private in LVGL 9.6; the image cache is disabled (LV_CACHE_DEF_SIZE 0).
+  assert.doesNotMatch(widget, /lv_image_cache_drop/);
+});
+
+test("hidden rings defer their texture work until they are shown", async () => {
+  const [widget, source] = await Promise.all([
+    read("firmware/main/meter_glow_ring.c"),
+    read("firmware/main/meter_ui.c"),
+  ]);
+
+  assert.match(widget, /if \(lv_obj_has_flag\(ring->arc, LV_OBJ_FLAG_HIDDEN\)\) \{\s*ring->texture_stale = true;/);
+  assert.match(widget, /if \(!hidden && ring->texture_stale\) refresh_texture\(ring\);/);
+  assert.match(widget, /ring->band_inner, ring->band_outer\)/);
+  assert.match(source, /meter_glow_ring_set_hidden\(&s_ui\.single\[s_single_provider\], dual\);/);
+});
+
+test("a full ring overlaps itself: the bright tip cap lies over the start with a shadow", async () => {
+  const widget = await read("firmware/main/meter_glow_ring.c");
+
+  assert.match(widget, /ring->cap = lv_obj_create\(parent\)/);
+  assert.match(widget, /lv_obj_set_style_shadow_width\(ring->cap, /);
+  assert.match(widget, /lv_obj_set_style_bg_color\(ring->cap, lv_color_hex\(stops\[2\]\), 0\)/);
+  // Below a full ring the arc keeps its own round caps and the separate cap stays hidden.
+  assert.match(widget, /lv_obj_set_style_arc_rounded\(ring->arc, !full, LV_PART_INDICATOR\)/);
+  assert.match(widget, /lv_obj_set_flag\(ring->cap, LV_OBJ_FLAG_HIDDEN, !full \|\| lv_obj_has_flag\(ring->arc, LV_OBJ_FLAG_HIDDEN\)\)/);
+});
+
+test("dual reset times are large enough to read across a desk", async () => {
+  const source = await read("firmware/main/meter_ui.c");
+
+  assert.match(source, /s_ui\.dual_meta\[i\] = make_label\(s_ui\.dual, "", &lv_font_montserrat_18,/);
+});
+
+test("the tip cap's shadow falls only ahead onto the dark start, never onto the bright arc behind it", async () => {
+  const widget = await read("firmware/main/meter_glow_ring.c");
+  const value = (name) => Number(widget.match(new RegExp(`#define ${name} (-?\\d+)`))?.[1]);
+
+  // Shadow left edge = offset - |spread| ... blurred by width/2; it must stay under the cap.
+  assert.ok(value("CAP_SHADOW_OFFSET") + Math.abs(value("CAP_SHADOW_SPREAD")) - value("CAP_SHADOW") / 2 >= 0);
+  assert.ok(value("CAP_SHADOW_SPREAD") < 0);
+  assert.match(widget, /lv_obj_set_style_shadow_spread\(ring->cap, CAP_SHADOW_SPREAD, 0\)/);
+  assert.match(widget, /lv_obj_set_style_shadow_offset_x\(ring->cap, CAP_SHADOW_OFFSET, 0\)/);
+});
+
+test("the flat tip cap matches the dithered ring: tip colours sit exactly on the RGB565 grid", async () => {
+  const [source, widget] = await Promise.all([
+    read("firmware/main/meter_ui.c"),
+    read("firmware/main/meter_glow_ring.c"),
+  ]);
+  const stops = source.match(/RING_STOPS\[2\]\[3\] = \{\{([^}]+)\}, \{([^}]+)\}\}/);
+  assert.ok(stops, "RING_STOPS not found");
+  for (const group of [stops[1], stops[2]]) {
+    const tip = Number(group.split(",")[2].trim());
+    const [r, g, b] = [(tip >> 16) & 0xff, (tip >> 8) & 0xff, tip & 0xff];
+    assert.equal(r % 8, 0, `red of ${tip.toString(16)}`);
+    assert.equal(g % 4, 0, `green of ${tip.toString(16)}`);
+    assert.equal(b % 8, 0, `blue of ${tip.toString(16)}`);
+  }
+  // A full ring reaches the tip colour before the cap, so the cap blends into a flat stretch.
+  assert.match(widget, /ring->value == 100 \? 2 \* ring->full_units \* 360 \/ ARC_SCALE - 360/);
 });

@@ -15,6 +15,16 @@ config METER_OTA_RELEASE_URL
     depends on METER_OTA_ENABLED
     default ""
 
+config METER_OTA_CHECK_INTERVAL_HOURS
+    int "Hours between automatic update checks"
+    depends on METER_OTA_ENABLED
+    range 1 168
+    default 6
+    help
+        The display checks the signed release manifest when Wi-Fi first connects
+        after boot and then at most once per interval of uptime. Owners can always
+        check immediately in Settings.
+
 menu "Network and host"
 
 choice METER_TRANSPORT_MODE

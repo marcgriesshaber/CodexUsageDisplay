@@ -492,6 +492,43 @@ def read_state(home):
     return state
 
 
+def commit_first_install(home, root):
+    """Record a first installation whose service is registered and verified healthy."""
+    starting = root / '.starting-install.json'
+    hook = home / 'statusline.cjs'
+    if not hook.exists():
+        with hook.open('x', encoding='ascii') as handle:
+            handle.write(f"import('./{root.name}/scripts/companion-entry.mjs');\n")
+    state = json.loads(starting.read_bytes())
+    save_state(home, state)
+    starting.unlink()
+    return state
+
+
+def adopt_running_first_install(home):
+    """Recover a first install whose wizard failed after the service had started.
+
+    Such a service runs from its slot's .starting-install.json, but without
+    current.json every signed update was refused. Adopt it only when exactly one
+    activated slot exists and the running service reports that slot's release.
+    """
+    candidates = [path for path in home.glob('slot-*/.starting-install.json')
+                  if (path.parent / '.managed').is_file()]
+    if len(candidates) != 1:
+        return None
+    root = candidates[0].parent
+    state = json.loads(candidates[0].read_bytes())
+    if (state.get('slot') != root.name or state.get('anchor') != root.name or not semver(state.get('tag', ''))
+            or 'trial' in state):
+        return None
+    try:
+        check_health(state['tag'], seconds=2)
+    except ValueError:
+        return None
+    print(f"Recovering the running companion {state['tag']} whose first installation was not recorded ...", flush=True)
+    return commit_first_install(home, root)
+
+
 def check_health(tag, seconds=15, port=8787):
     deadline = time.monotonic() + seconds
     reason = 'not listening'
@@ -740,6 +777,8 @@ def start_installed_service(home, state):
 
 
 def update(home, state, candidate, node, tag, digest, supervised=False):
+    if not state:
+        state = adopt_running_first_install(home)
     if not state:
         raise ValueError('No signed managed installation. Install once with --skip-flash first.')
     anchor = home / state['anchor']
@@ -1025,16 +1064,22 @@ def install_runtime(args, node, tag, runtime, runtime_zip, wizard_args, home, ma
         # Only this invocation's unactivated slot. Never uninstall or undo an existing service.
         if managed and not state and (root / '.pending-install.json').is_file():
             shutil.rmtree(root)
+    starting = root / '.starting-install.json'
     if managed and result.returncode in (0, 2):
-        starting = root / '.starting-install.json'
         if not state and not starting.is_file():
             raise ValueError('First installation did not reach service registration')
         check_health(tag)
         if not state:
-            with (home / 'statusline.cjs').open('x', encoding='ascii') as hook:
-                hook.write(f"import('./{root.name}/scripts/companion-entry.mjs');\n")
-            save_state(home, json.loads(starting.read_bytes()))
-            starting.unlink()
+            commit_first_install(home, root)
+    elif managed and not state and starting.is_file():
+        # The wizard failed after the service was registered (for example while pairing).
+        # A healthy service must still be recorded, or every later signed update is refused.
+        try:
+            check_health(tag)
+        except ValueError:
+            return result.returncode
+        commit_first_install(home, root)
+        print(f'Companion {tag} is installed and running; finish pairing with scripts/pair-display.mjs.', file=sys.stderr)
     return result.returncode
 
 

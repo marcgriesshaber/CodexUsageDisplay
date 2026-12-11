@@ -112,3 +112,20 @@ else()
 endif()
 
 add_test(NAME account_selection COMMAND account_selection_test)
+
+add_executable(
+    ring_gradient_test
+    ring_gradient_test.c
+    ../main/meter_ring_gradient.c
+)
+target_include_directories(ring_gradient_test PRIVATE ../main)
+target_compile_features(ring_gradient_test PRIVATE c_std_11)
+
+if(MSVC)
+    target_compile_options(ring_gradient_test PRIVATE /W4 /WX)
+else()
+    target_compile_options(ring_gradient_test PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(ring_gradient_test PRIVATE m)
+endif()
+
+add_test(NAME ring_gradient COMMAND ring_gradient_test)
