@@ -209,15 +209,14 @@ class CompanionTest(unittest.TestCase):
         def choose(question, options):
             self.assertIn(f'Companion {tag} is installed but not listening', question)
             self.assertIn('existing local network settings', question)
-            self.assertEqual(options, [(None, 'Cancel'), ('start', 'Start the installed service'),
-                                       ('update', 'Check for and install an update')])
+            self.assertEqual(options, [(None, 'Cancel'), ('start', 'Start the installed service')])
             return action
         def still_installed():
             self.assertEqual(state.read_bytes(), before)
             self.assertEqual(identity.read_bytes(), b'owner-state')
             self.assertEqual((self.home/'statusline.cjs').read_bytes(), hook)
             self.assertEqual(set(self.home.glob('slot-*')), slots)
-        with (patch.object(i,'api_json') as api, patch.object(i,'terminal_choice',side_effect=choose),
+        with (patch.object(i,'api_json',side_effect=OSError('offline')) as api, patch.object(i,'terminal_choice',side_effect=choose),
               contextlib.redirect_stderr(io.StringIO()) as err, patch.object(err,'isatty',return_value=True)):
             action = None
             self.assertEqual(i.main(['--service-only']),1)
@@ -235,9 +234,23 @@ class CompanionTest(unittest.TestCase):
                 restart.assert_not_called()
                 still_installed()
             self.assertEqual(i.main(['--service-only']),0)
-            api.assert_not_called()
+            self.assertTrue(all(c.args == ('/latest',) for c in api.call_args_list))
         self.real_health(tag,1,self.port)
         still_installed()
+
+    def test_running_service_offers_only_newer_without_downloading_on_decline(self):
+        tag = '2.0.9'
+        self.assertEqual(self.run_release(tag,bundle(tag),'--version',tag,'--skip-flash'),(0,''))
+        before = (self.home/'current.json').read_bytes()
+        for latest, newer in [('2.0.10', True), (tag, False), ('2.0.8', False)]:
+            with self.subTest(latest=latest), patch.object(i,'terminal_choice',side_effect=['service','keep']) as menu, patch.object(i,'verify_runtime') as download:
+                self.assertEqual(self.run_release(latest,bundle(latest),latest=True),(0,''))
+                self.assertEqual(menu.call_count, 2 if newer else 1)
+                if newer:
+                    self.assertIn(('update', f'Update {tag} to {latest}'), menu.call_args.args[1])
+                download.assert_not_called()
+                self.assertEqual((self.home/'current.json').read_bytes(), before)
+                self.real_health(tag,1,self.port)
 
     def test_service_menu_updates_stopped_installation_and_preserves_pairing(self):
         old, new = '1.2.3', '1.2.4'
@@ -249,7 +262,7 @@ class CompanionTest(unittest.TestCase):
         identity.write_bytes(b'owner-state')
         with patch.object(i,'terminal_choice',side_effect=['service','update']) as menu:
             self.assertEqual(self.run_release(new,bundle(new),latest=True),(0,''))
-            self.assertIn(('update','Check for and install an update'),menu.call_args.args[1])
+            self.assertIn(('update',f'Update {old} to {new}'),menu.call_args.args[1])
             self.assertEqual(menu.call_count,2)
         state = i.read_state(self.home)
         self.assertEqual(state['anchor'],old_state['anchor'])
@@ -325,9 +338,9 @@ process.exitCode=await setup(process.argv.slice(2),{platform:'linux',uid:1000,tt
             self.assertIsNone(self.proc.poll()); real_health(target,1,port)
             before=(self.home/'current.json').read_bytes(); pid=self.proc.pid
             self.port = port
-            with patch.object(i,'api_json') as api, patch.object(i,'terminal_choice',return_value='keep') as prompt, patch.object(sys.stderr,'isatty',return_value=True):
+            with patch.object(i,'api_json',side_effect=OSError('offline')) as api, patch.object(i,'terminal_choice') as prompt, patch.object(sys.stderr,'isatty',return_value=True):
                 self.assertEqual(i.main(['--service-only']),0)
-                api.assert_not_called(); prompt.assert_called_once()
+                api.assert_called_once_with('/latest'); prompt.assert_not_called()
             self.assertEqual(install(target,'decline'),(0,''))  # exact tag also works, after signature verification
             self.assertEqual(gates,['LAN','LAN'])
             self.assertEqual((self.home/'current.json').read_bytes(),before); self.assertEqual(self.proc.pid,pid)
