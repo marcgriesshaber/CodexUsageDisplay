@@ -851,6 +851,7 @@ def run(args, token=None):
     if managed and os.name != 'nt' and os.getuid() == 0:
         raise ValueError('Run the installer as the signed-in user, without sudo.')
     running, installed = False, None
+    offered = None
     if intent and managed:
         print('Checking for a companion service on port 8787 ...', flush=True)
         owner = owner_directory(create=False)
@@ -864,19 +865,42 @@ def run(args, token=None):
             if args.version and args.version != running:
                 raise ValueError('A separately installed companion is running. Update it using its original installation method.')
             print('Your companion is already running at http://127.0.0.1:8787/. No installation or pairing changes.')
+            print('This service is not managed by this installer. Use its original installation method to update it.')
             return 0
         if state and default_service:
             tag = state['tag']
+            if not pending:
+                print(f'Installed companion: {tag}. Checking for a newer stable release ...', flush=True)
+                try:
+                    latest, _ = api_json('/latest')
+                    candidate = release_assets(latest, args)
+                    version = semver(candidate[0])
+                    if not version[3]:
+                        raise ValueError('Latest is not a stable version')
+                    if version > semver(tag):
+                        offered = candidate
+                    else:
+                        print(f'No newer stable release (latest: {candidate[0]}).')
+                except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException) as error:
+                    print(f'Update check unavailable: {error}. The installed service is unchanged.', file=sys.stderr)
+            options: list[tuple[str | None, str]]
             if running:
-                action = terminal_choice(f'The companion service is already running ({tag}).',
-                                         [('keep', 'Keep it running'), ('update', 'Check for and install an update')])
+                if not offered:
+                    print(f'The companion service is already running ({tag}).')
+                    return 0
+                question = f'The companion service is already running ({tag}).'
+                options = [('keep', 'Keep it running')]
             else:
                 status = 'has an interrupted update' if pending else 'is installed but not listening'
-                options: list[tuple[str | None, str]] = [(None, 'Cancel')]
+                question = f'Companion {tag} {status}. Starting or updating uses the existing local network settings.'
+                options = [(None, 'Cancel')]
                 if not pending:
                     options.append(('start', 'Start the installed service'))
-                options.append(('update', 'Check for and install an update'))
-                action = terminal_choice(f'Companion {tag} {status}. Starting or updating uses the existing local network settings.', options)
+                else:
+                    options.append(('update', 'Recover interrupted update'))
+            if offered:
+                options.append(('update', f'Update {tag} to {offered[0]}'))
+            action = terminal_choice(question, options)
             if action is None:
                 print('Installation cancelled. No changes were made.')
                 return 1
@@ -887,7 +911,9 @@ def run(args, token=None):
             args.update_companion = True
             intent = None  # The update path must not run the setup wizard or touch USB.
     print('Checking GitHub for a compatible release ...', flush=True)
-    if args.update_companion and not args.version:
+    if offered:
+        tag, runtime, firmware = offered  # Use exactly the release the user approved.
+    elif args.update_companion and not args.version:
         metadata, _ = api_json('/latest')
         tag, runtime, firmware = release_assets(metadata, args)
     else:
