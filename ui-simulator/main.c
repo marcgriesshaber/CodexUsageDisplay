@@ -27,6 +27,8 @@
 #define SIMULATOR_WIDTH 480
 #define SIMULATOR_HEIGHT 480
 #define SCREENSHOT_SETTLE_MS 250
+/* Ring animations run 600 ms; never wait for looping animations longer than this. */
+#define SCREENSHOT_ANIMATION_LIMIT_MS 3000
 
 void meter_ui_simulator_set_page(uint8_t page);
 
@@ -683,7 +685,9 @@ int main(int argc, char **argv)
             next_render_ms = SDL_GetTicks() + 1000;
         }
 
-        if (screenshot_path && SDL_TICKS_PASSED(SDL_GetTicks(), screenshot_deadline)) {
+        if (screenshot_path && SDL_TICKS_PASSED(SDL_GetTicks(), screenshot_deadline) &&
+            (lv_anim_count_running() == 0 ||
+             SDL_TICKS_PASSED(SDL_GetTicks(), screenshot_deadline + SCREENSHOT_ANIMATION_LIMIT_MS))) {
             lv_refr_now(display);
             return save_screenshot(display, screenshot_path)
                        ? EXIT_SUCCESS

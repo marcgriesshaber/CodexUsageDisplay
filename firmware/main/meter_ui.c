@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 #include "meter_activity_policy.h"
 #include "meter_battery_policy.h"
+#include "meter_glow_ring.h"
 #if CONFIG_METER_WIFI_STANDALONE
 #include "meter_wifi_phone.h"
 #include "meter_wifi_setup.h"
@@ -105,6 +106,13 @@ int meter_ui_initial_brightness(void)
     return night_mode && active_brightness > 20 ? 20 : active_brightness;
 }
 
+LV_FONT_DECLARE(meter_font_digits_84);
+
+/* Ring colours per provider: dark start, middle, bright tip; then the dim text tone. */
+enum { RING_CODEX = 0, RING_CLAUDE = 1 };
+static const uint32_t RING_STOPS[2][3] = {{0x0b2f73, 0x0a84ff, 0x7fdcff}, {0x6e260d, 0xec6a36, 0xffc38f}};
+static const uint32_t RING_DIM[2] = {0x5aa9e6, 0xd98a62};
+
 typedef enum {
     QUOTA_LEVEL_UNKNOWN = -1,
     QUOTA_LEVEL_PLENTY = 0,
@@ -115,7 +123,9 @@ typedef enum {
 
 typedef struct {
     lv_obj_t *overview_page;
-    lv_obj_t *dual, *dual_value[2], *dual_meta[2], *dual_ring[2];
+    lv_obj_t *dual, *dual_name[2], *dual_value[2], *dual_meta[2];
+    meter_glow_ring_t dual_ring[2], single[2];
+    lv_obj_t *single_name;
     lv_obj_t *details_page;
 
     lv_obj_t *header;
@@ -125,7 +135,6 @@ typedef struct {
     lv_obj_t *header_status;
 
     lv_obj_t *plan;
-    lv_obj_t *ring;
     lv_obj_t *remaining;
     lv_obj_t *window;
     lv_obj_t *reset;
@@ -161,6 +170,7 @@ static char s_account_label[METER_ACCOUNT_LABEL_SIZE];
 static quota_level_t s_primary_level = QUOTA_LEVEL_UNKNOWN;
 static quota_level_t s_extra_level = QUOTA_LEVEL_UNKNOWN;
 static int s_applied_primary_level = -2;
+static int s_single_provider = RING_CODEX;
 static int s_applied_extra_level = -2;
 static int s_applied_link_state = -1;
 static int s_applied_battery_state = -1;
@@ -546,8 +556,10 @@ static void apply_primary_level(quota_level_t level)
 
     lv_color_t accent = quota_color(level);
     lv_color_t value_color = quota_value_color(level);
-    lv_obj_set_style_arc_color(s_ui.ring, accent, LV_PART_INDICATOR);
-    lv_obj_set_style_text_color(s_ui.remaining, value_color, 0);
+    lv_obj_set_style_text_color(s_ui.remaining,
+                                level == QUOTA_LEVEL_UNKNOWN ? value_color
+                                                             : lv_color_hex(RING_STOPS[s_single_provider][2]),
+                                0);
     lv_obj_set_style_text_color(s_ui.detail_remaining, value_color, 0);
     lv_obj_set_style_bg_color(s_ui.detail_bar, accent, LV_PART_INDICATOR);
     s_applied_primary_level = (int)level;
@@ -572,9 +584,7 @@ static void clear_quota_presentation(void)
     apply_primary_level(s_primary_level);
     apply_extra_level(s_extra_level);
 
-    if (lv_arc_get_value(s_ui.ring) != 0) {
-        lv_arc_set_value(s_ui.ring, 0);
-    }
+    meter_glow_ring_set_value(&s_ui.single[s_single_provider], 0, false);
     lv_obj_add_flag(s_ui.detail_bar, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_ui.extra_bar, LV_OBJ_FLAG_HIDDEN);
 
@@ -776,78 +786,101 @@ static void create_overview_page(lv_obj_t *screen)
     lv_obj_set_width(s_ui.plan, 122);
     lv_label_set_long_mode(s_ui.plan, LV_LABEL_LONG_DOT);
 
-    s_ui.ring = lv_arc_create(s_ui.overview_page);
-    lv_obj_set_pos(s_ui.ring, 108, 76);
-    lv_obj_set_size(s_ui.ring, 264, 264);
-    lv_arc_set_range(s_ui.ring, 0, 100);
-    lv_arc_set_bg_angles(s_ui.ring, 0, 360);
-    lv_arc_set_rotation(s_ui.ring, 270);
-    lv_arc_set_value(s_ui.ring, 0);
-    lv_obj_set_style_arc_width(s_ui.ring, 20, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(s_ui.ring, lv_color_hex(COLOR_TRACK), LV_PART_MAIN);
-    lv_obj_set_style_arc_width(s_ui.ring, 20, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(s_ui.ring, lv_color_hex(COLOR_BLUE), LV_PART_INDICATOR);
-    lv_obj_remove_style(s_ui.ring, NULL, LV_PART_KNOB);
-    lv_obj_remove_flag(s_ui.ring, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_ui.provider_title, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_ui.plan, LV_OBJ_FLAG_HIDDEN);
 
-    s_ui.remaining = make_label(s_ui.overview_page, "--%", &lv_font_montserrat_48,
-                                lv_color_hex(COLOR_PRIMARY_TEXT));
-    lv_obj_set_width(s_ui.remaining, 220);
+    /* One full-screen ring per provider; only the selected provider's ring is shown. */
+    for (int i = 0; i < 2; i++) {
+        meter_glow_ring_create(&s_ui.single[i], s_ui.overview_page, 240, 240, 196, 52, RING_STOPS[i]);
+        meter_glow_ring_set_hidden(&s_ui.single[i], i != RING_CODEX);
+    }
+
+    s_ui.single_name = make_label(s_ui.overview_page, "CODEX", &lv_font_montserrat_18,
+                                  lv_color_hex(RING_STOPS[RING_CODEX][2]));
+    lv_obj_set_style_text_letter_space(s_ui.single_name, 3, 0);
+    lv_obj_set_width(s_ui.single_name, 300);
+    lv_obj_set_style_text_align(s_ui.single_name, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(s_ui.single_name, 90, 152);
+
+    s_ui.remaining = make_label(s_ui.overview_page, "--%", &meter_font_digits_84,
+                                lv_color_hex(COLOR_TERTIARY_TEXT));
+    lv_obj_set_width(s_ui.remaining, 300);
     lv_obj_set_style_text_align(s_ui.remaining, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align_to(s_ui.remaining, s_ui.ring, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_set_style_transform_pivot_x(s_ui.remaining, lv_pct(50), 0);
-    lv_obj_set_style_transform_pivot_y(s_ui.remaining, lv_pct(50), 0);
-    lv_obj_set_style_transform_scale(s_ui.remaining, 384, 0);
+    lv_obj_set_pos(s_ui.remaining, 90, 196);
 
-    s_ui.window = make_label(s_ui.overview_page, "CODEX LIMIT", &lv_font_montserrat_14,
-                             lv_color_hex(COLOR_SECONDARY_TEXT));
-    lv_obj_set_width(s_ui.window, 200);
+    s_ui.window = make_label(s_ui.overview_page, "CODEX LIMIT", &lv_font_montserrat_16,
+                             lv_color_hex(RING_DIM[RING_CODEX]));
+    lv_obj_set_style_text_letter_space(s_ui.window, 2, 0);
+    lv_obj_set_width(s_ui.window, 300);
     lv_obj_set_style_text_align(s_ui.window, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(s_ui.window, 140, 278);
+    lv_obj_set_pos(s_ui.window, 90, 284);
 
     s_ui.reset = make_label(s_ui.overview_page, "Waiting for usage data",
-                            &lv_font_montserrat_24, lv_color_hex(COLOR_PRIMARY_TEXT));
-    lv_obj_set_width(s_ui.reset, 392);
+                            &lv_font_montserrat_18, lv_color_hex(RING_DIM[RING_CODEX]));
+    lv_obj_set_width(s_ui.reset, 300);
     lv_label_set_long_mode(s_ui.reset, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(s_ui.reset, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(s_ui.reset, 44, 350);
+    lv_obj_set_pos(s_ui.reset, 90, 312);
 
     s_ui.sync = make_label(s_ui.overview_page, "Connecting to host",
                            &lv_font_montserrat_16, lv_color_hex(COLOR_SECONDARY_TEXT));
-    lv_obj_set_width(s_ui.sync, 392);
+    lv_obj_set_width(s_ui.sync, 290);
+    lv_label_set_long_mode(s_ui.sync, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(s_ui.sync, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(s_ui.sync, 44, 381);
+    lv_obj_set_pos(s_ui.sync, 95, 340);
 
     s_ui.dual = make_page(s_ui.overview_page);
-    lv_obj_set_pos(s_ui.dual, 0, 62);
-    lv_obj_set_size(s_ui.dual, 480, 408);
+    lv_obj_set_pos(s_ui.dual, 0, 0);
+    lv_obj_set_size(s_ui.dual, 480, 480);
     lv_obj_remove_flag(s_ui.dual, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_ui.dual, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_set_style_bg_color(s_ui.dual, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_ui.dual, LV_OPA_COVER, 0);
     lv_obj_set_flag(s_ui.dual, LV_OBJ_FLAG_HIDDEN, true);
+    /* C2: Codex outside, Claude inside; one column each, split by a thin line. */
     for (int i = 0; i < 2; i++) {
-        const lv_color_t accent = lv_color_hex(i ? 0xFFAE83 : 0x61ACFF);
-        int inset = i * 25;
-        lv_obj_t *ring = s_ui.dual_ring[i] = lv_arc_create(s_ui.dual);
-        lv_obj_set_pos(ring, 104 + inset, 3 + inset);
-        lv_obj_set_size(ring, 272 - 2 * inset, 272 - 2 * inset);
-        lv_arc_set_range(ring, 0, 100);
-        lv_arc_set_bg_angles(ring, 0, 360);
-        lv_arc_set_rotation(ring, 270);
-        lv_obj_set_style_arc_width(ring, 17, LV_PART_MAIN);
-        lv_obj_set_style_arc_width(ring, 17, LV_PART_INDICATOR);
-        lv_obj_set_style_arc_color(ring, lv_color_hex(i ? 0x49332B : 0x20354D), LV_PART_MAIN);
-        lv_obj_set_style_arc_color(ring, accent, LV_PART_INDICATOR);
-        lv_obj_remove_style(ring, NULL, LV_PART_KNOB);
-        lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
-        s_ui.dual_value[i] = make_label(s_ui.dual, "--%", &lv_font_montserrat_48, accent);
-        lv_obj_align(s_ui.dual_value[i], LV_ALIGN_TOP_MID, 0, 80 + i * 59);
-        lv_obj_t *key = make_label(s_ui.dual, i ? "Claude" : "Codex", &lv_font_montserrat_20, accent);
-        lv_obj_set_pos(key, 28, 301 + i * 42);
-        s_ui.dual_meta[i] = make_label(s_ui.dual, "", &lv_font_montserrat_20, lv_color_hex(COLOR_PRIMARY_TEXT));
-        lv_obj_set_pos(s_ui.dual_meta[i], 118, 301 + i * 42);
-    }
+        const lv_color_t bright = lv_color_hex(RING_STOPS[i][2]);
+        const int32_t column = i ? 306 : 174;
+        meter_glow_ring_create(&s_ui.dual_ring[i], s_ui.dual, 240, 240, i ? 154 : 204, 40, RING_STOPS[i]);
 
+        s_ui.dual_name[i] = make_label(s_ui.dual, i ? "CLAUDE" : "CODEX", &lv_font_montserrat_14, bright);
+        lv_obj_set_style_text_letter_space(s_ui.dual_name[i], 2, 0);
+        s_ui.dual_value[i] = make_label(s_ui.dual, "--%", &lv_font_montserrat_48, bright);
+        s_ui.dual_meta[i] = make_label(s_ui.dual, "", &lv_font_montserrat_14, lv_color_hex(RING_DIM[i]));
+        const int32_t tops[3] = {186, 206, 268};
+        lv_obj_t *labels[3] = {s_ui.dual_name[i], s_ui.dual_value[i], s_ui.dual_meta[i]};
+        for (int row = 0; row < 3; row++) {
+            lv_obj_set_width(labels[row], 132);
+            lv_obj_set_style_text_align(labels[row], LV_TEXT_ALIGN_CENTER, 0);
+            lv_label_set_long_mode(labels[row], LV_LABEL_LONG_DOT);
+            lv_obj_set_pos(labels[row], column - 66, tops[row]);
+        }
+    }
+    lv_obj_t *divider = lv_obj_create(s_ui.dual);
+    lv_obj_set_pos(divider, 239, 186);
+    lv_obj_set_size(divider, 2, 104);
+    lv_obj_set_style_radius(divider, 1, 0);
+    lv_obj_set_style_bg_color(divider, lv_color_hex(COLOR_TRACK), 0);
+    lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(divider, 0, 0);
+    lv_obj_remove_flag(divider, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(divider, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+/* Shows the ring, name and colours of the provider the single-ring layout represents. */
+static void show_single_provider(int provider)
+{
+    if (provider == s_single_provider) return;
+    meter_glow_ring_set_value(&s_ui.single[s_single_provider], 0, false);
+    meter_glow_ring_set_hidden(&s_ui.single[s_single_provider], true);
+    meter_glow_ring_set_hidden(&s_ui.single[provider], false);
+    s_single_provider = provider;
+    set_label_text(s_ui.single_name, provider == RING_CLAUDE ? "CLAUDE" : "CODEX");
+    lv_obj_set_style_text_color(s_ui.single_name, lv_color_hex(RING_STOPS[provider][2]), 0);
+    lv_obj_set_style_text_color(s_ui.window, lv_color_hex(RING_DIM[provider]), 0);
+    lv_obj_set_style_text_color(s_ui.reset, lv_color_hex(RING_DIM[provider]), 0);
+    s_applied_primary_level = -2; /* recolour the percentage on the next apply */
+    apply_primary_level(s_primary_level);
 }
 
 static void create_details_page(lv_obj_t *screen)
@@ -1487,6 +1520,7 @@ void meter_ui_create(lv_display_t *display)
     create_overview_page(layer);
     create_details_page(layer);
     create_header(layer);
+    lv_obj_move_foreground(s_ui.header);
     s_ui.view_button = settings_button(s_ui.details_page, METER_FOOTER_LEFT, METER_FOOTER_Y,
                                        METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT, "Overview", 0);
     settings_button(s_ui.details_page, METER_FOOTER_RIGHT, METER_FOOTER_Y, METER_FOOTER_WIDTH,
@@ -1549,7 +1583,8 @@ void meter_ui_render(
     }
     const bool dual = pair[0] && pair[1] && !reset_boot_error;
     lv_obj_set_flag(s_ui.dual, LV_OBJ_FLAG_HIDDEN, !dual);
-    lv_obj_set_flag(s_ui.plan, LV_OBJ_FLAG_HIDDEN, dual);
+    show_single_provider(claude ? RING_CLAUDE : RING_CODEX);
+    lv_obj_set_flag(s_ui.single_name, LV_OBJ_FLAG_HIDDEN, snapshot->no_providers);
     set_label_text(s_ui.provider_title, dual || snapshot->no_providers ? "" : claude ? "Claude" : "Codex");
     if (dual) {
         int elapsed = (xTaskGetTickCount() - snapshot->received_tick) / configTICK_RATE_HZ;
@@ -1557,16 +1592,18 @@ void meter_ui_render(
             const usage_account_t *a = pair[i];
             bool valid = a->valid && (a->resets_in < 0 || a->resets_in > elapsed);
             if (valid) {
-                char window[32], duration[24];
-                format_window(a->window_mins, window, sizeof(window));
+                char duration[24];
                 format_duration(a->resets_in < 0 ? -1 : a->resets_in - elapsed, duration, sizeof(duration));
                 set_label_text_fmt(s_ui.dual_value[i], "%d%%", a->remaining);
-                set_label_text_fmt(s_ui.dual_meta[i], "%s  /  %s%s", a->window_mins > 0 ? window : "LIMIT", a->link_state == METER_LINK_LIVE ? "Reset " : "Stale ", duration);
+                set_label_text_fmt(s_ui.dual_meta[i], a->link_state == METER_LINK_LIVE ? "Reset %s" : "Stale %s",
+                                   duration);
             } else {
                 set_label_text(s_ui.dual_value[i], "--%");
-                set_label_text(s_ui.dual_meta[i], "Awaiting verified quota");
+                set_label_text(s_ui.dual_meta[i], "Awaiting data");
             }
-            lv_arc_set_value(s_ui.dual_ring[i], valid ? a->remaining : 0);
+            lv_obj_set_style_text_color(s_ui.dual_value[i],
+                                        valid ? lv_color_hex(RING_STOPS[i][2]) : lv_color_hex(COLOR_TERTIARY_TEXT), 0);
+            meter_glow_ring_set_value(&s_ui.dual_ring[i], valid ? a->remaining : 0, true);
         }
     }
     apply_link_state(snapshot->link_state);
@@ -1678,7 +1715,7 @@ void meter_ui_render(
     if (reset_seconds == 0) {
         s_primary_level = QUOTA_LEVEL_UNKNOWN;
         apply_primary_level(s_primary_level);
-        lv_arc_set_value(s_ui.ring, 0);
+        meter_glow_ring_set_value(&s_ui.single[s_single_provider], 0, true);
         lv_obj_add_flag(s_ui.detail_bar, LV_OBJ_FLAG_HIDDEN);
         set_label_text(s_ui.remaining, "--%");
         set_label_text(s_ui.detail_remaining, "--%");
@@ -1688,9 +1725,7 @@ void meter_ui_render(
     } else {
         s_primary_level = stable_quota_level(s_primary_level, snapshot->remaining);
         apply_primary_level(s_primary_level);
-        if (lv_arc_get_value(s_ui.ring) != snapshot->remaining) {
-            lv_arc_set_value(s_ui.ring, snapshot->remaining);
-        }
+        meter_glow_ring_set_value(&s_ui.single[s_single_provider], snapshot->remaining, true);
         lv_obj_remove_flag(s_ui.detail_bar, LV_OBJ_FLAG_HIDDEN);
         if (lv_bar_get_value(s_ui.detail_bar) != snapshot->remaining) {
             lv_bar_set_value(s_ui.detail_bar, snapshot->remaining, LV_ANIM_OFF);
@@ -1699,7 +1734,7 @@ void meter_ui_render(
         set_label_text_fmt(s_ui.detail_remaining, "%d%%", snapshot->remaining);
         set_label_text_fmt(s_ui.detail_used, "%d%% used", snapshot->used);
         format_duration(reset_seconds, duration, sizeof(duration));
-        set_label_text_fmt(s_ui.reset, "Resets in %s", duration);
+        set_label_text_fmt(s_ui.reset, "Reset %s", duration);
         set_label_text_fmt(s_ui.detail_reset, "Resets in %s", duration);
     }
 

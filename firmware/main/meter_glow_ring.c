@@ -4,6 +4,10 @@
 
 #define TRACK_OPA 41 /* 16 % */
 #define ANIMATION_MS 600
+/* Arcs run on a 0..1000 scale; a full ring stops at 359 degrees because LVGL drops the
+   rounded caps (and leaves gaps) for an exactly closed textured arc. */
+#define ARC_SCALE 1000
+#define ARC_FULL 997
 
 /* Extra width and opacity of each glow arc, widest and faintest first. */
 static const struct {
@@ -16,7 +20,7 @@ static lv_obj_t *make_arc(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t size
     lv_obj_t *arc = lv_arc_create(parent);
     lv_obj_set_size(arc, size, size);
     lv_obj_set_pos(arc, cx - size / 2, cy - size / 2);
-    lv_arc_set_range(arc, 0, 100);
+    lv_arc_set_range(arc, 0, ARC_SCALE);
     lv_arc_set_bg_angles(arc, 0, 360);
     lv_arc_set_rotation(arc, 270);
     lv_arc_set_value(arc, 0);
@@ -37,11 +41,17 @@ static void refresh_texture(meter_glow_ring_t *ring)
     if (!ring->texture) return;
     meter_ring_gradient_fill((uint16_t *)ring->texture->data, (uint32_t)ring->side,
                              ring->texture->header.stride / sizeof(uint16_t), ring->stops,
-                             ring->value * 360 / 100);
+                             ring->value == 100 ? ARC_FULL * 360 / ARC_SCALE : ring->value * 360 / 100);
     lv_image_cache_drop(ring->texture);
     lv_obj_invalidate(ring->arc);
 }
 
+static int32_t arc_units(int32_t value)
+{
+    return value >= 100 ? ARC_FULL : value * (ARC_SCALE / 100);
+}
+
+/* value is in arc units (0..ARC_SCALE). */
 static void apply_value(meter_glow_ring_t *ring, int32_t value)
 {
     for (int i = 0; i < 3; i++) lv_arc_set_value(ring->glow[i], value);
@@ -51,11 +61,6 @@ static void apply_value(meter_glow_ring_t *ring, int32_t value)
 static void animate_value(void *var, int32_t value)
 {
     apply_value((meter_glow_ring_t *)var, value);
-}
-
-static void animation_done(lv_anim_t *animation)
-{
-    refresh_texture((meter_glow_ring_t *)animation->var);
 }
 
 void meter_glow_ring_create(meter_glow_ring_t *ring, lv_obj_t *parent, int32_t cx, int32_t cy,
@@ -96,9 +101,10 @@ void meter_glow_ring_set_value(meter_glow_ring_t *ring, int32_t value, bool anim
     lv_anim_delete(ring, animate_value);
     const int32_t from = lv_arc_get_value(ring->arc);
     ring->value = value;
-    if (!animate || from == value) {
-        apply_value(ring, value);
-        refresh_texture(ring);
+    refresh_texture(ring); /* gradient for the target sweep; the arc grows into it */
+    const int32_t to = arc_units(value);
+    if (!animate || from == to) {
+        apply_value(ring, to);
         return;
     }
 
@@ -106,10 +112,9 @@ void meter_glow_ring_set_value(meter_glow_ring_t *ring, int32_t value, bool anim
     lv_anim_init(&animation);
     lv_anim_set_var(&animation, ring);
     lv_anim_set_exec_cb(&animation, animate_value);
-    lv_anim_set_values(&animation, from, value);
+    lv_anim_set_values(&animation, from, to);
     lv_anim_set_duration(&animation, ANIMATION_MS);
     lv_anim_set_path_cb(&animation, lv_anim_path_ease_out);
-    lv_anim_set_completed_cb(&animation, animation_done);
     lv_anim_start(&animation);
 }
 

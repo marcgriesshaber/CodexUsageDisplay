@@ -58,11 +58,16 @@ test("simulator exposes every baseline scenario and both pages", async () => {
   );
 });
 
-test("overview retains the single quota ring and shows the dual-ring overlay only for both providers", async () => {
+test("overview keeps one ring per provider and shows the dual rings only for both providers", async () => {
   const source = await read("firmware/main/meter_ui.c");
 
-  assert.match(source, /s_ui\.ring = lv_arc_create\(s_ui\.overview_page\)/);
-  assert.match(source, /s_ui\.dual_ring\[i\] = lv_arc_create\(s_ui\.dual\)/);
+  assert.match(source, /meter_glow_ring_create\(&s_ui\.single\[i\], s_ui\.overview_page/);
+  assert.match(source, /meter_glow_ring_create\(&s_ui\.dual_ring\[i\], s_ui\.dual/);
+  assert.match(source, /&meter_font_digits_84/);
+  assert.match(source, /"Reset %s"/);
+  assert.match(source, /"Stale %s"/);
+  assert.match(source, /"Awaiting data"/);
+  assert.match(source, /lv_obj_move_foreground\(s_ui\.header\)/);
   assert.match(source, /const bool dual = pair\[0\] && pair\[1\]/);
   assert.match(source, /lv_obj_set_flag\(s_ui\.dual, LV_OBJ_FLAG_HIDDEN, !dual\)/);
   assert.match(source, /set_label_text_fmt\(s_ui\.remaining, "%d%%"/);
@@ -155,7 +160,11 @@ test("glow ring textures one arc over three translucent glow arcs and animates",
   assert.match(widget, /lv_obj_set_style_arc_image_src\(ring->arc, ring->texture, LV_PART_INDICATOR\)/);
   assert.match(widget, /meter_ring_gradient_fill\(/);
   assert.match(widget, /lv_anim_set_path_cb\(&animation, lv_anim_path_ease_out\)/);
-  assert.match(widget, /lv_anim_set_completed_cb\(/);
+  // The texture is built for the target value before the animation starts, so a growing ring
+  // reveals the final gradient instead of a flat colour that only turns into a gradient at the end.
+  const setValue = widget.slice(widget.indexOf("void meter_glow_ring_set_value("));
+  assert.ok(setValue.indexOf("refresh_texture(ring);") < setValue.indexOf("lv_anim_start(&animation);"));
+  assert.doesNotMatch(widget, /lv_anim_set_completed_cb\(/);
   assert.match(widget, /\{26, 18\}, \{16, 28\}, \{8, 41\}/);
   assert.match(widget, /if \(!ring->texture\)/);
 });
@@ -167,9 +176,24 @@ test("overview rings use the glow ring widget", async () => {
     read("ui-simulator/CMakeLists.txt"),
   ]);
 
-  assert.equal(source.match(/meter_glow_ring_create\(/g)?.length, 3);
+  assert.equal(source.match(/meter_glow_ring_create\(/g)?.length, 2); // one loop per layout, both providers
   for (const file of [cmake, simulator]) {
     assert.match(file, /meter_glow_ring\.c/);
     assert.match(file, /meter_ring_gradient\.c/);
   }
+});
+
+test("screenshots wait for running animations, with a bounded wait", async () => {
+  const source = await read("ui-simulator/main.c");
+
+  assert.match(source, /lv_anim_count_running\(\) == 0/);
+  assert.match(source, /SCREENSHOT_ANIMATION_LIMIT_MS/);
+});
+
+test("a full ring stops just short of 360 degrees so LVGL still draws its caps", async () => {
+  const widget = await read("firmware/main/meter_glow_ring.c");
+
+  assert.match(widget, /lv_arc_set_range\(arc, 0, ARC_SCALE\)/);
+  assert.match(widget, /#define ARC_SCALE 1000/);
+  assert.match(widget, /#define ARC_FULL 997/);
 });
