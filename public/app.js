@@ -35,7 +35,7 @@ export function accountsFromPayload(payload) {
       usage?.account?.label,
       nonEmptyText(
         usage?.account?.email,
-        id === LEGACY_ACCOUNT_ID ? "当前账号" : id,
+        id === LEGACY_ACCOUNT_ID ? "Current account" : id,
       ),
     ),
     status: nonEmptyText(payload?.service?.status, usage ? "ok" : "error"),
@@ -64,7 +64,7 @@ export function accountPosition(accounts, selectedId) {
 
 function timeText(epochSeconds) {
   if (!epochSeconds) return "--";
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat("en", {
     month: "numeric",
     day: "numeric",
     hour: "2-digit",
@@ -73,25 +73,25 @@ function timeText(epochSeconds) {
 }
 
 function ageText(isoText) {
-  if (!isoText) return "尚未同步";
+  if (!isoText) return "Not synced yet";
   const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(isoText)) / 1000));
-  if (seconds < 5) return "刚刚同步";
-  if (seconds < 60) return `${seconds} 秒前同步`;
-  return `${Math.floor(seconds / 60)} 分钟前同步`;
+  if (seconds < 5) return "Synced just now";
+  if (seconds < 60) return `Synced ${seconds}s ago`;
+  return `Synced ${Math.floor(seconds / 60)} min ago`;
 }
 
 function statusPresentation(status) {
   switch (status) {
     case "ok":
-      return { text: "实时", className: "status ok" };
+      return { text: "Live", className: "status ok" };
     case "refreshing":
-      return { text: "更新中", className: "status pending" };
+      return { text: "Refreshing", className: "status pending" };
     case "stale":
-      return { text: "缓存", className: "status stale" };
+      return { text: "Cached", className: "status stale" };
     case "starting":
-      return { text: "等待中", className: "status pending" };
+      return { text: "Starting", className: "status pending" };
     default:
-      return { text: "异常", className: "status error" };
+      return { text: "Unavailable", className: "status error" };
   }
 }
 
@@ -133,17 +133,17 @@ export function initializeDashboard() {
   }
 
   function clearUsage() {
-    elements.planTitle.textContent = "Codex 额度";
+    elements.planTitle.textContent = "Usage";
     elements.remaining.textContent = "--";
-    elements.used.textContent = "已使用 --%";
-    elements.window.textContent = "额度窗口";
-    elements.reset.textContent = "重置时间 --";
+    elements.used.textContent = "--% used";
+    elements.window.textContent = "Quota window";
+    elements.reset.textContent = "Resets: --";
     elements.ring.style.setProperty("--used", "0deg");
     elements.bar.style.width = "0%";
-    elements.captured.textContent = "尚未同步";
-    elements.extraName.textContent = "附加额度";
+    elements.captured.textContent = "Not synced yet";
+    elements.extraName.textContent = "Additional quota";
     elements.extraRemaining.textContent = "--%";
-    elements.extraReset.textContent = "等待数据";
+    elements.extraReset.textContent = "Waiting for data";
   }
 
   function renderSelectedAccount() {
@@ -161,24 +161,25 @@ export function initializeDashboard() {
     elements.accountPosition.textContent = multiple && position
       ? `${position.index}/${position.total}`
       : "";
-    elements.accountLabel.textContent = selected?.label ?? "未找到账号";
+    elements.accountLabel.textContent = selected?.label ?? "No account found";
     elements.accountId.textContent = selected?.id ?? "--";
 
     const presentation = statusPresentation(selected?.status ?? "error");
     elements.status.textContent = presentation.text;
     elements.status.className = presentation.className;
     clearUsage();
-    if (selected?.id === '@claude') elements.planTitle.textContent = 'Claude 额度';
+    const title = selected?.id === '@claude' ? 'Claude usage' : 'Codex usage';
+    if (selected) elements.planTitle.textContent = title;
 
     const usage = selected?.usage;
     if (!selected) {
-      setMessage("没有可显示的账号，请先注册账号或检查主机服务。");
+      setMessage("No account to display. Check your CLI sign-in and the companion service.");
       return;
     }
     if (!usage) {
       setMessage(selected.lastError
-        ? `账号读取失败：${selected.lastError}`
-        : "该账号尚无可显示的额度数据。");
+        ? `Could not read account usage: ${selected.lastError}`
+        : "No usage data is available for this account yet.");
       return;
     }
 
@@ -188,8 +189,7 @@ export function initializeDashboard() {
     );
     const plan = usage.account?.planType;
     elements.planTitle.textContent = plan
-      ? `${String(plan).toUpperCase()} · Codex 额度`
-      : selected.id === '@claude' ? 'Claude 额度' : "Codex 额度";
+      ? `${String(plan).toUpperCase()} · ${title}` : title;
     elements.captured.textContent = ageText(usage.capturedAt);
 
     if (primary) {
@@ -199,30 +199,30 @@ export function initializeDashboard() {
       const safeUsed = Number.isFinite(used) ? Math.min(100, Math.max(0, used)) : null;
       elements.remaining.textContent = safeRemaining == null ? "--" : Math.round(safeRemaining);
       elements.used.textContent = safeUsed == null
-        ? "已使用 --%"
-        : `已使用 ${Math.round(safeUsed)}%`;
+        ? "--% used"
+        : `${Math.round(safeUsed)}% used`;
       elements.window.textContent = primary.windowDurationMins
-        ? `${primary.windowDurationMins / 1440} 天窗口`
-        : "额度窗口";
-      elements.reset.textContent = `重置于 ${timeText(primary.resetsAt)}`;
+        ? `${primary.windowDurationMins % 1440 === 0 ? `${primary.windowDurationMins / 1440}-day` : `${primary.windowDurationMins / 60}-hour`} window`
+        : "Quota window";
+      elements.reset.textContent = `Resets: ${timeText(primary.resetsAt)}`;
       elements.ring.style.setProperty("--used", `${(safeUsed ?? 0) * 3.6}deg`);
       elements.bar.style.width = `${safeUsed ?? 0}%`;
     }
 
-    elements.extraName.textContent = extra?.limitName ?? extra?.limitId ?? "附加额度";
+    elements.extraName.textContent = extra?.limitName ?? extra?.limitId ?? "Additional quota";
     elements.extraRemaining.textContent = extra?.primary
       ? `${Math.round(extra.primary.remainingPercent)}%`
       : "--%";
     elements.extraReset.textContent = extra?.primary?.resetsAt
-      ? `重置于 ${timeText(extra.primary.resetsAt)}`
-      : "暂无独立窗口";
+      ? `Resets: ${timeText(extra.primary.resetsAt)}`
+      : "No separate window";
 
     if (selected.status === "stale") {
       setMessage(selected.lastError
-        ? `当前显示缓存数据：${selected.lastError}`
-        : "当前显示该账号的缓存数据。");
+        ? `Showing cached usage: ${selected.lastError}`
+        : "Showing cached usage for this account.");
     } else if (!primary) {
-      setMessage("该账号没有可显示的主要额度窗口。");
+      setMessage("No primary quota window is available for this account.");
     } else {
       setMessage(null);
     }
@@ -247,10 +247,10 @@ export function initializeDashboard() {
       latest = null;
       const selected = accounts.find((account) => account.id === selectedAccountId);
       accounts = selected
-        ? [{ ...selected, status: "error", usage: null, lastError: "主机服务离线" }]
+        ? [{ ...selected, status: "error", usage: null, lastError: "Companion offline" }]
         : [];
       renderSelectedAccount();
-      elements.status.textContent = "离线";
+      elements.status.textContent = "Offline";
       elements.status.className = "status error";
     }
   }
@@ -259,10 +259,10 @@ export function initializeDashboard() {
     const selected = accounts.find((account) => account.id === selectedAccountId);
     elements.captured.textContent = ageText(selected?.usage?.capturedAt);
     const next = Date.parse(latest?.service?.nextPollAt);
-    elements.nextPoll.textContent = "每分钟自动刷新";
+    elements.nextPoll.textContent = "Refreshes automatically";
     if (Number.isFinite(next)) {
       const seconds = Math.max(0, Math.ceil((next - Date.now()) / 1000));
-      elements.nextPoll.textContent = `${seconds} 秒后刷新`;
+      elements.nextPoll.textContent = `Refreshing in ${seconds}s`;
     }
   }
 
@@ -276,8 +276,8 @@ export function initializeDashboard() {
       elements.pairingToken.textContent = identity.pairingToken;
       elements.copyToken.disabled = false;
     } catch {
-      elements.hostId.textContent = "不可用";
-      elements.pairingToken.textContent = "不可用";
+      elements.hostId.textContent = "Unavailable";
+      elements.pairingToken.textContent = "Unavailable";
       elements.copyToken.disabled = true;
     }
   }
@@ -294,12 +294,12 @@ export function initializeDashboard() {
     if (!pairingToken) return;
     try {
       await navigator.clipboard.writeText(pairingToken);
-      elements.copyToken.textContent = "已复制";
+      elements.copyToken.textContent = "Copied";
       setTimeout(() => {
-        elements.copyToken.textContent = "复制令牌";
+        elements.copyToken.textContent = "Copy token";
       }, 1_500);
     } catch {
-      elements.copyToken.textContent = "复制失败";
+      elements.copyToken.textContent = "Copy failed";
     }
   });
 

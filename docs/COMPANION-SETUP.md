@@ -8,6 +8,10 @@ The simplest setup uses one computer. An always-on Linux computer with systemd o
 
 ## Use the release launcher
 
+If the companion is already running under your user account, leave it running. The installer can reuse a separately installed Wi-Fi companion after checking its pairing identity, even when no quota is available yet. This does not migrate that installation or change its pairing token. An unrelated listener on port 8787 is not stopped or reused.
+
+For manual pairing, open `http://127.0.0.1:8787/` on the companion computer. In **Device pairing**, copy **Host ID** and **Pairing token** into the matching fields on the display's setup page. These are companion values, not Claude or OpenAI credentials.
+
 Start with the [installation guide on GitHub](https://github.com/marcgriesshaber/CodexUsageDisplay/blob/main/docs/GETTING-STARTED.md). No GitHub login is needed for public releases. The launcher checks the signed companion manifest and release checksums; it does not install a ZIP from a source branch.
 
 If you prefer to inspect the official launcher before running it, download `install.sh` or `install.ps1` and start with a dry run. On a remote Linux host, open an interactive terminal as the user who runs the companion, for example `ssh -t owner@companion`; replace the username and host and do not use `sudo`.

@@ -253,6 +253,21 @@ test('service only never invokes USB, pairing or login; an existing display host
   assert.deepEqual(device.calls, [['pair-display.mjs']]);
 });
 
+test('explicit USB setup keeps a verified unversioned companion even without provider quota', async () => {
+  const { calls, output, options } = harness({ platform: 'win32', answers: [true] });
+  options.flash = () => ({status: 0, port: 'COM3'});
+  options.local = async route => ({'/healthz': {v: 1, release: null, transport: {wifi: 'listening'}},
+    '/api/host': {hostId: 'fixture-owner', pairingToken: 'fixture-token'},
+    '/api/transports': {v: 1, wifi: {enabled: true, lastAuthenticatedRemoteAddress: '192.168.1.10', lastAuthenticatedAt: new Date(Date.now()+100).toISOString()}}
+  })[route];
+  let paired = false;
+  options.usbPair = (port) => { assert.equal(port, 'COM3'); paired = true; return {status: 0}; };
+  assert.equal(await setup(['--bundle', 'bundle.zip', '--sha256', digest, '--port', 'COM3', '--keep-service=unversioned'], options), 2);
+  assert.equal(paired, true);
+  assert.ok(calls.every(call => !call.includes('windows-service.ps1')));
+  assert.match(output.join('\n'), /display is connected.*usage data is still pending/);
+});
+
 test("fresh quota requires actual LAN owner-auth mode, ChatGPT identity, and a valid primary window", () => {
   assert.equal(hasFreshOwnerUsage(fresh()), true);
   for (const change of [
