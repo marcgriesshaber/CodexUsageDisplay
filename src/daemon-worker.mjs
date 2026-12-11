@@ -413,7 +413,8 @@ const server = http.createServer(async (request, response) => {
       const release = authenticatedDisplayRelease({ nonce, pairingToken: identity.pairingToken,
         release: request.headers['x-meter-release'], proof: request.headers['x-meter-release-proof'] });
       if (release && process.connected) process.send({ displayRelease: release }, () => {});
-      panelHeaders = panels.report(nonce, request.headers['x-meter-settings'], request.headers['x-meter-settings-proof'], remoteAddress, release);
+      const reportHeader = Object.hasOwn(request.headers, 'x-meter-settings-v2') ? 'x-meter-settings-v2' : 'x-meter-settings';
+      panelHeaders = panels.report(nonce, request.headers[reportHeader], request.headers[`${reportHeader}-proof`], remoteAddress, release);
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
       wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;
       authenticatedWifiPeers.delete(remoteAddress);

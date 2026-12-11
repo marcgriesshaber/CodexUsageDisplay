@@ -185,7 +185,7 @@ with no PIN or other secret. Type the four ASCII digits shown beside the QR into
 the phone form. A successful claim opens settings immediately; there is no
 comparison, display approval button, or browser status polling.
 It works with SDL's dummy driver without X11. The simulator's
-`--interaction-script FILE` accepts timed lines `MILLISECONDS down X,Y`, `up X,Y`,
+`--interaction-script FILE` accepts timed lines `MILLISECONDS down X,Y`, `move X,Y`, `up X,Y`,
 `shot PATH`, `remote ACTION`, `page NUMBER`, and `end done` for repeatable fixture
 interactions. Phone status is polled every 500 ms independently of usage updates.
 Leaving Phone settings explicitly ends its server session, including after a phone connects.

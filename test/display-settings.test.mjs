@@ -29,3 +29,47 @@ test('shared production UI applies remote preferences and rejects invalid values
   assert.equal(r.status,0,r.stderr);const rows=r.stdout.split('\n').filter(l=>/^\d+:/.test(l)).map(l=>l.split(':'));
   assert.equal(rows.length,6);assert.deepEqual(rows[2].slice(0,3),['55','1','0']);assert.equal(rows[3][7],'0');assert.equal(rows[4][7],'1');assert.deepEqual(rows[5].slice(0,3),['55','1','0']);
 });
+
+test('page layouts require signed capability reports and authenticated acknowledgements', () => {
+  const s = displaySettings(key);
+  const poll = text => s.report(nonce, text, settingsProof(key, 'report', nonce, text), '192.0.2.1', 'fixture');
+  poll(report());
+  assert.equal(s.list()[0].pages, undefined);
+  assert.equal(s.enqueue(id, 'pages-rb'), 400);
+  for (const pages of ['rb', 'br', 'r', 'b']) {
+    poll(`${report()}:${pages}`);
+    assert.equal(s.list()[0].pages, pages);
+    assert.equal(s.list()[0].ota, 'Verified update available. Install and restart?');
+    for (const invalid of ['', 'rr', 'bb', 'RB', 'rb:r', 'rb ', 'none', 'rb\n'])
+      assert.equal(s.enqueue(id, `pages-${invalid}`), 400);
+    assert.equal(s.enqueue(id, `pages-${pages}`), 202);
+    const command = poll(`${report()}:${pages}`)['X-Meter-Command'];
+    const token = command.split(':')[1];
+    assert.equal(command.split(':')[2], `pages-${pages}`);
+    assert.equal(s.enqueue(id, 'pages-br'), 409);
+    const text = `${report(id, token)}:${pages}`;
+    s.report(nonce, text, '0'.repeat(64), 'other', null);
+    assert.equal(s.list()[0].pending, `pages-${pages}`);
+    for (const invalid of ['', 'rr', 'bb', 'RB', 'rb:r', 'rb ', 'none', 'rb\n']) {
+      poll(`${report(id, token)}:${invalid}`);
+      assert.equal(s.list()[0].pending, `pages-${pages}`);
+      assert.equal(s.list()[0].pages, pages);
+    }
+    poll(text);
+    assert.equal(s.list()[0].pending, null);
+    assert.equal(s.list()[0].result, 'Display acknowledged');
+  }
+  for (const prefix of ['4:0:1:0:1:1', '65:2:1:0:1:1', '65:0:1:32:1:1', '65:0:1:0:2:1', '65:0:1:0:0:1']) {
+    poll(`${id}:${prefix}:-:1:idle:rb`);
+    assert.equal(s.list()[0].pages, 'b');
+  }
+  assert.equal(s.enqueue(id, 'pages-rb'), 202);
+  const token = poll(`${report()}:b`)['X-Meter-Command'].split(':')[1];
+  poll(`${report(id, token).replace(':1:Verified', ':0:Verified')}:b`);
+  assert.equal(s.list()[0].pages, 'b');
+  assert.equal(s.list()[0].result, 'Display could not apply the request');
+  poll(report());
+  assert.equal(s.list()[0].pages, undefined);
+  assert.equal(s.enqueue(id, 'pages-r'), 400);
+  assert.equal(s.enqueue(id, 'night-1'), 202);
+});

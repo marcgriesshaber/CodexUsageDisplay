@@ -18,7 +18,7 @@ if(CONFIG_METER_WIFI_STANDALONE)
 endif()
 
 if(CONFIG_METER_PHONE_SETTINGS)
-    list(APPEND ota_sources meter_phone_access.c meter_phone_server.c meter_phone_trust.c)
+    list(APPEND ota_sources meter_phone_access.c meter_phone_server.c)
 endif()
 
 if(NOT CONFIG_METER_TRANSPORT_WIFI)
@@ -41,6 +41,7 @@ idf_component_register(
         "meter_orientation.c"
         "meter_motion_policy.c"
         "meter_orientation_policy.c"
+        "meter_phone_trust.c" # Every firmware variant must revoke remembered phones on factory reset.
         "meter_rotation.c"
         "meter_provisioning.c"
         "meter_setup_dns.c"

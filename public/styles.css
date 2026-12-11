@@ -438,3 +438,20 @@ footer {
   .settings { border-radius:0; padding:24px 18px; }
   .settings button { min-height:44px; }
 }
+
+.settings { width:min(640px, 100%); font-size:16px; line-height:1.5; }
+.settings header { align-items:center; }
+.settings #picker { display:block; margin-top:18px; }
+.settings #panel { display:block; width:100%; margin-top:6px; }
+.settings h3 { font-size:1rem; margin:22px 0 10px; }
+.settings .widget-choice { border-top:1px solid #2b4034; padding:13px 0; }
+.settings .widget-choice label { display:flex; align-items:center; gap:14px; cursor:pointer; min-height:48px; }
+.settings .widget-choice input { width:24px; height:24px; accent-color:#79e5ad; flex-shrink:0; }
+.settings .widget-choice small { margin:0; font-size:.875rem; }
+.settings #widget-order { padding-left:25px; margin:0; }
+.settings #widget-order li { padding:10px 0 10px 4px; border-bottom:1px solid #2b4034; }
+.settings #widget-order button { display:block; margin-top:8px; min-height:44px; font-size:.9rem; }
+.settings #widget-order small { font-size:.875rem; }
+.settings .widget-state { font-size:.9rem; margin-bottom:0; }
+.settings button:disabled { opacity:.62; }
+@media (min-width:540px) { .settings #widget-order li { min-height:65px; } .settings #widget-order button { float:right; margin:0; } }

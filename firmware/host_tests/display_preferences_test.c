@@ -8,7 +8,7 @@ int main(void)
     for (unsigned night = 0; night < 2; ++night) {
         const uint16_t legacy = 65 | (night ? 0x100 : 0);
         meter_display_preferences_t prefs = meter_display_preferences_decode(legacy);
-        if (prefs.brightness != 65 || prefs.night != (bool)night || !prefs.auto_dim ||
+        if (prefs.pages != 0 || prefs.brightness != 65 || prefs.night != (bool)night || !prefs.auto_dim ||
             meter_display_preferences_encode(prefs) != legacy) return 1;
 
         prefs.auto_dim = false;
@@ -20,6 +20,26 @@ int main(void)
         prefs.auto_dim = true;
         if (meter_display_preferences_encode(prefs) != legacy) return 3;
     }
-    puts("Legacy display preferences, saved Auto-dim Off and re-enable verified.");
+    for (unsigned layout = 0; layout < 4; ++layout) {
+        for (unsigned flags = 0; flags < 4; ++flags) {
+            meter_display_preferences_t prefs = {75, flags & 1, flags & 2, layout};
+            uint16_t encoded = meter_display_preferences_encode(prefs);
+            meter_display_preferences_t decoded = meter_display_preferences_decode(encoded);
+            if (decoded.pages != layout || decoded.brightness != 75 ||
+                decoded.night != prefs.night || decoded.auto_dim != prefs.auto_dim) return 4;
+            decoded.brightness = 55;
+            decoded.night = !decoded.night;
+            decoded.auto_dim = !decoded.auto_dim;
+            decoded = meter_display_preferences_decode(meter_display_preferences_encode(decoded));
+            if (decoded.pages != layout) return 5;
+        }
+        unsigned count = layout < 2 ? 3 : 2;
+        if (meter_display_page(layout, count - 1) != 2) return 6;
+        for (unsigned i = 0; i < count - 1; ++i) {
+            uint8_t page = meter_display_page(layout, i);
+            if (page > 1 || (layout == 2 && page != 0) || (layout == 3 && page != 1)) return 7;
+        }
+    }
+    puts("All four page layouts, legacy preferences and independent setting preservation verified.");
     return 0;
 }

@@ -5,6 +5,13 @@
 <header><div><p id="settings-source" class="eyebrow">CodexMeter · Companion</p><h1>Device settings</h1></div><span class="status" id="link">Waiting</span></header>
 <label id="picker" hidden>Paired display <select id="panel"></select></label>
 <p id="feedback" class="settings-note" role="status">Waiting for a paired Wi-Fi display…</p>
+<section id="widgets" aria-labelledby="widgets-title"><p class="eyebrow">Your display</p><h2 id="widgets-title">Widget pages</h2>
+<p id="widgets-hint">Choose your usage views. Keep at least one enabled.</p>
+<div class="widget-choice"><label><input id="widget-r" type="checkbox" disabled> <span>Usage rings<small>Quota at a glance</small></span></label></div>
+<div class="widget-choice"><label><input id="widget-b" type="checkbox" disabled> <span>Usage bars<small>Compare usage windows</small></span></label></div>
+<h3>Page order</h3><ol id="widget-order" aria-label="Display page order"></ol>
+<p id="widgets-state" class="widget-state" role="status">Waiting for display settings.</p>
+</section>
 <section><p class="eyebrow">Appearance</p><h2>Display</h2>
 <div class="setting-row"><label for="brightness">Normal brightness</label><strong id="level">—</strong></div><div class="setting-row"><input type="range" id="brightness" min="5" max="100" disabled><button data-action="brightness" disabled>Apply</button></div>
 <div class="setting-row"><label for="night-switch">Night mode<small id="night-hint">Limit brightness to 20%.</small></label><button id="night-switch" type="button" role="switch" aria-label="Night mode" aria-describedby="night-hint" aria-checked="false" data-action="night" disabled hidden></button></div>

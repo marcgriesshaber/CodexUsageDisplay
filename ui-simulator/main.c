@@ -11,6 +11,7 @@
 
 #include "lvgl.h"
 #include "src/drivers/sdl/lv_sdl_mouse.h"
+#include "src/drivers/sdl/lv_sdl_private.h"
 #include "src/drivers/sdl/lv_sdl_window.h"
 #include "meter_battery_model.h"
 #include "meter_ui.h"
@@ -726,19 +727,21 @@ int main(int argc, char **argv)
     const uint32_t interaction_start = SDL_GetTicks();
     while (true) {
         if (interaction_pending && SDL_GetTicks() - interaction_start >= interaction_at) {
-            if (!strcmp(interaction_op, "down") || !strcmp(interaction_op, "up")) {
+            if (!strcmp(interaction_op, "down") || !strcmp(interaction_op, "move") || !strcmp(interaction_op, "up")) {
                 if (sscanf(interaction_arg, "%d,%d", &interaction_x, &interaction_y) != 2) return EXIT_FAILURE;
                 SDL_Event motion = {.type = SDL_MOUSEMOTION};
                 motion.motion.windowID = SDL_GetWindowID(simulator_window);
                 motion.motion.x = interaction_x;
                 motion.motion.y = interaction_y;
                 lv_sdl_mouse_handler(&motion);
-                SDL_Event button = {.type = !strcmp(interaction_op, "down") ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP};
-                button.button.windowID = SDL_GetWindowID(simulator_window);
-                button.button.button = SDL_BUTTON_LEFT;
-                button.button.x = interaction_x;
-                button.button.y = interaction_y;
-                lv_sdl_mouse_handler(&button);
+                if (strcmp(interaction_op, "move")) {
+                    SDL_Event button = {.type = !strcmp(interaction_op, "down") ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP};
+                    button.button.windowID = motion.motion.windowID;
+                    button.button.button = SDL_BUTTON_LEFT;
+                    button.button.x = interaction_x;
+                    button.button.y = interaction_y;
+                    lv_sdl_mouse_handler(&button);
+                }
             } else if (!strcmp(interaction_op, "shot")) {
                 lv_refr_now(display);
                 if (!save_screenshot(display, interaction_arg)) return EXIT_FAILURE;

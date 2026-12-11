@@ -84,6 +84,7 @@ static lv_obj_t *settings_page, *settings_value;
 static uint8_t active_brightness = CONFIG_METER_BRIGHTNESS;
 static bool night_mode;
 static bool auto_dim = true;
+static uint8_t page_layout;
 static meter_ui_save_display_t save_display;
 static const char *firmware_version = "Simulator";
 static bool (*request_factory_reset)(void);
@@ -105,6 +106,7 @@ void meter_ui_configure_display(meter_display_preferences_t prefs,
     if (prefs.brightness >= 5 && prefs.brightness <= 100) active_brightness = prefs.brightness;
     night_mode = prefs.night;
     auto_dim = prefs.auto_dim;
+    page_layout = prefs.pages & 3;
     save_display = save;
     if (version) firmware_version = version;
 }
@@ -391,6 +393,7 @@ static lv_color_t quota_value_color(quota_level_t level)
 
 static void set_active_page(uint8_t page)
 {
+    if (s_ui.view_button) lv_obj_set_flag(s_ui.view_button, LV_OBJ_FLAG_HIDDEN, !strchr(meter_display_layout(page_layout), 'r'));
     s_active_page = page > 0 ? 1 : 0;
     if (s_active_page == 0) {
         lv_obj_remove_flag(s_ui.overview_page, LV_OBJ_FLAG_HIDDEN);
@@ -443,6 +446,8 @@ static void apply_pending_motion_activity(void)
 }
 
 static void settings_click(lv_event_t *event);
+static void cycle_page(int direction);
+static lv_point_t press_origin;
 
 static void page_event_cb(lv_event_t *event)
 {
@@ -454,8 +459,23 @@ static void page_event_cb(lv_event_t *event)
         s_press_action =
             meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
         s_press_tracked = true;
+        if (lv_indev_active()) lv_indev_get_point(lv_indev_active(), &press_origin);
         if (s_press_action == METER_ACTIVITY_WAKE) {
             (void)apply_brightness_action(s_press_action);
+        }
+        return;
+    }
+
+    if (code == LV_EVENT_PRESSING && s_press_tracked && lv_indev_active()) {
+        lv_point_t point;
+        lv_indev_get_point(lv_indev_active(), &point);
+        int dx = point.x - press_origin.x, dy = point.y - press_origin.y;
+        if (abs(dx) >= 45 || abs(dy) >= 45) {
+            bool navigate = abs(dx) >= 45 && abs(dx) > abs(dy) &&
+                            s_press_action != METER_ACTIVITY_WAKE;
+            s_press_tracked = false;
+            lv_indev_wait_release(lv_indev_active());
+            if (navigate) cycle_page(dx < 0 ? 1 : -1);
         }
         return;
     }
@@ -473,7 +493,8 @@ static void page_event_cb(lv_event_t *event)
 
     lv_obj_t *target = lv_event_get_current_target_obj(event);
     bool on_usage_page = target == s_ui.overview_page || target == s_ui.details_page;
-    if (code == LV_EVENT_LONG_PRESSED && on_usage_page && s_recovery_callback) {
+    if (code == LV_EVENT_LONG_PRESSED && on_usage_page &&
+        s_press_action != METER_ACTIVITY_WAKE && s_recovery_callback) {
         const meter_activity_action_t action =
             meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
         if (action == METER_ACTIVITY_WAKE) {
@@ -516,7 +537,9 @@ static void page_event_cb(lv_event_t *event)
     if (gesture_action == METER_ACTIVITY_WAKE) {
         return;
     }
-    if (on_usage_page || target == s_ui.view_button) set_active_page(s_active_page == 0 ? 1 : 0);
+    if (on_usage_page) cycle_page(1);
+    else if (target == s_ui.view_button) set_active_page(0);
+    else if (target == settings_page) return;
     else settings_click(event);
 }
 
@@ -783,6 +806,7 @@ static void create_overview_page(lv_obj_t *screen)
 {
     s_ui.overview_page = make_page(screen);
     lv_obj_add_event_cb(s_ui.overview_page, page_event_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_ui.overview_page, page_event_cb, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(s_ui.overview_page, page_event_cb, LV_EVENT_PRESS_LOST, NULL);
     lv_obj_add_event_cb(s_ui.overview_page, page_event_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(s_ui.overview_page, page_event_cb, LV_EVENT_LONG_PRESSED, NULL);
@@ -898,6 +922,7 @@ static void create_details_page(lv_obj_t *screen)
 {
     s_ui.details_page = make_page(screen);
     lv_obj_add_event_cb(s_ui.details_page, page_event_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_ui.details_page, page_event_cb, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(s_ui.details_page, page_event_cb, LV_EVENT_PRESS_LOST, NULL);
     lv_obj_add_event_cb(s_ui.details_page, page_event_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(s_ui.details_page, page_event_cb, LV_EVENT_LONG_PRESSED, NULL);
@@ -1001,6 +1026,24 @@ enum { SETTINGS_HOME, SETTINGS_WIFI, SETTINGS_ACCOUNT, SETTINGS_DISPLAY,
        SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT, SETTINGS_AUTO_DIM, SETTINGS_OTA_CHECK, SETTINGS_OTA_INSTALL,
        SETTINGS_WIFI_EDIT, SETTINGS_WIFI_NEXT, SETTINGS_WIFI_CONNECT, SETTINGS_WIFI_BACK, SETTINGS_FORGET_PHONES };
 static void show_settings(int section);
+
+static void cycle_page(int direction)
+{
+    bool settings = !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+    if (settings && settings_section != SETTINGS_HOME) return;
+    unsigned count = page_layout < 2 ? 3 : 2;
+    unsigned index = 0;
+    uint8_t current = settings ? 2 : s_active_page;
+    while (index < count && meter_display_page(page_layout, index) != current) ++index;
+    index = (index + count + direction) % count;
+    uint8_t next = meter_display_page(page_layout, index);
+    if (next == 2) show_settings(SETTINGS_HOME);
+    else {
+        lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+        set_active_page(next);
+    }
+}
+
 static lv_obj_t *settings_text(const char *text, int y);
 #if CONFIG_METER_PHONE_SETTINGS
 static lv_obj_t *phone_qr, *phone_message, *phone_code;
@@ -1103,8 +1146,8 @@ static void show_brightness(void)
 
 static bool set_preferences(uint8_t level, bool night, bool dim)
 {
-    meter_display_preferences_t old = {active_brightness, night_mode, auto_dim};
-    meter_display_preferences_t prefs = {level, night, dim};
+    meter_display_preferences_t old = {active_brightness, night_mode, auto_dim, page_layout};
+    meter_display_preferences_t prefs = {level, night, dim, page_layout};
     active_brightness = level;
     night_mode = night;
     auto_dim = dim;
@@ -1125,13 +1168,25 @@ int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok)
     ota = meter_ota_status(&offered);
     flags |= 4 | (offered ? 8 : 0);
 #endif
-    return snprintf(dst, size, "%u:%d:%d:%d:%d:%d:%s:%d:%s", (unsigned)active_brightness,
-                    night_mode, auto_dim, flags, account_index, account_total, ack, ok, ota);
+    return snprintf(dst, size, "%u:%d:%d:%d:%d:%d:%s:%d:%s:%s", (unsigned)active_brightness,
+                    night_mode, auto_dim, flags, account_index, account_total, ack, ok, ota, meter_display_layout(page_layout));
 }
 
 bool meter_ui_remote_action(const char *action)
 {
     if (!action || !settings_page || reset_restarting || reset_boot_error) return false;
+    if (!strncmp(action, "pages-", 6)) {
+        uint8_t layout;
+        for (layout = 0; layout < 4; ++layout)
+            if (!strcmp(action + 6, meter_display_layout(layout))) break;
+        if (layout == 4) return false;
+        meter_display_preferences_t prefs = {active_brightness, night_mode, auto_dim, layout};
+        if (save_display && !save_display(prefs)) return false;
+        page_layout = layout;
+        // Keep every open settings section, including the phone session, intact.
+        set_active_page(meter_display_page(page_layout, 0));
+        return true;
+    }
     // Navigate only: the physical buttons still authorize setup, install and erase.
     if (!strcmp(action, "wifi") && s_recovery_callback) { show_settings(SETTINGS_WIFI); return true; }
     if (!strcmp(action, "reset") && request_factory_reset) { show_settings(SETTINGS_RESET); return true; }
@@ -1225,7 +1280,7 @@ static void settings_click(lv_event_t *event)
     }
     if (action == SETTINGS_SETUP && s_recovery_callback) {
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
-        set_active_page(1);
+        set_active_page(meter_display_page(page_layout, 0));
         s_recovery_callback(s_recovery_context);
         return;
     }
@@ -1256,6 +1311,7 @@ static lv_obj_t *settings_button(lv_obj_t *parent, int x, int y, int width, int 
     lv_obj_center(make_label(button, text, &lv_font_montserrat_24,
                              lv_color_hex(COLOR_PRIMARY_TEXT)));
     lv_obj_add_event_cb(button, page_event_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(button, page_event_cb, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(button, page_event_cb, LV_EVENT_PRESS_LOST, NULL);
     lv_obj_add_event_cb(button, page_event_cb, LV_EVENT_CLICKED, (void *)(intptr_t)action);
     return button;
@@ -1672,13 +1728,17 @@ void meter_ui_create(lv_display_t *display)
     settings_button(s_ui.details_page, METER_FOOTER_RIGHT, METER_FOOTER_Y, METER_FOOTER_WIDTH,
                     METER_FOOTER_HEIGHT, "Settings", SETTINGS_HOME);
     settings_page = make_page(layer);
+    lv_obj_add_event_cb(settings_page, page_event_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(settings_page, page_event_cb, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(settings_page, page_event_cb, LV_EVENT_PRESS_LOST, NULL);
+    lv_obj_add_event_cb(settings_page, page_event_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_set_style_bg_color(settings_page, lv_color_hex(COLOR_BACKGROUND), 0);
     lv_obj_set_style_bg_opa(settings_page, LV_OPA_COVER, 0);
     lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
 #if !CONFIG_METER_WIFI_STANDALONE && !CONFIG_METER_TRANSPORT_BLE
     create_onboarding(layer);
 #endif
-    set_active_page(0);
+    set_active_page(meter_display_page(page_layout, 0));
     apply_primary_level(QUOTA_LEVEL_UNKNOWN);
     apply_extra_level(QUOTA_LEVEL_UNKNOWN);
     apply_link_state(METER_LINK_CONNECTING);

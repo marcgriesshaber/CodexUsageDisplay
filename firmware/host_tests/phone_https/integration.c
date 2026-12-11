@@ -17,6 +17,10 @@ static int fake_getsockname(int fd, struct sockaddr *out, socklen_t *len)
 int64_t test_now = 100;
 char header_values[16][512];
 static int reads, actions, brightness = 65, listener, checks;
+static const char *report_override;
+static const char *layout = "rb";
+static bool legacy_report;
+static esp_err_t expected_result = ESP_OK;
 /* Synthetic storage boundary only: production routes/access remain unchanged.
  * Expiry and revocation are fixture outcomes, not NVS/clock implementation tests. */
 static uint8_t trusted_token[32];
@@ -67,11 +71,21 @@ int meter_ui_remote_state(char *d, size_t n, const char *a, bool ok)
     (void)a;
     (void)ok;
     reads++;
-    return snprintf(d, n, "%d:0:1:0:0:1:-:1:idle", brightness);
+    if (report_override) return snprintf(d, n, "%s", report_override);
+    return snprintf(d, n, "%d:0:1:0:1:1:-:1:idle%s%s", brightness,
+                    legacy_report ? "" : ":", legacy_report ? "" : layout);
 }
 bool meter_ui_remote_action(const char *a)
 {
     actions++;
+    if (!legacy_report && (!strcmp(a, "pages-rb") || !strcmp(a, "pages-br") ||
+                           !strcmp(a, "pages-r") || !strcmp(a, "pages-b"))) {
+        layout = a + 6;
+        /* Copy out of the request's temporary query buffer. */
+        layout = !strcmp(layout, "rb") ? "rb" : !strcmp(layout, "br") ? "br" :
+                 !strcmp(layout, "r") ? "r" : "b";
+        return true;
+    }
     if (strcmp(a, "brightness-55"))
         return false;
     brightness -= 10;
@@ -99,7 +113,7 @@ static httpd_req_t request(const char *uri, httpd_method_t method, const char *s
         if (routes[i].method == method && strlen(routes[i].uri) == len && !strncmp(routes[i].uri, uri, len))
             r.user_ctx = (void *)&routes[i];
     CHECK(r.user_ctx);
-    CHECK(handle(&r) == ESP_OK);
+    CHECK(handle(&r) == expected_result);
     CHECK(!strcmp(hdr(&r, "Cache-Control"), "no-store"));
     CHECK(!strcmp(hdr(&r, "Referrer-Policy"), "no-referrer"));
     CHECK(!strcmp(hdr(&r, "X-Content-Type-Options"), "nosniff"));
@@ -293,10 +307,54 @@ int main(void)
     CHECK(actions == 1);
     list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
     CHECK(strstr(list.response, "\"brightness\":55"));
+    const char *layouts[] = {"rb", "br", "r", "b"};
+    for (size_t i = 0; i < 4; i++) {
+        char uri[96];
+        snprintf(uri, sizeof(uri), "/api/display-settings?id=local&action=pages-%s", layouts[i]);
+        action = request(uri, HTTP_POST, session, NULL, NULL);
+        CHECK(!strcmp(action.response, "{}"));
+        list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+        char field[32];
+        snprintf(field, sizeof(field), "\"pages\":\"%s\"", layouts[i]);
+        CHECK(strstr(list.response, field));
+        CHECK(strstr(list.response, "\"ota\":\"idle\""));
+    }
+    const char *invalid_actions[] = {"", "rr", "bb", "RB", "rb:r"};
+    for (size_t i = 0; i < 5; i++) {
+        char uri[96];
+        snprintf(uri, sizeof(uri), "/api/display-settings?id=local&action=pages-%s", invalid_actions[i]);
+        action = request(uri, HTTP_POST, session, NULL, NULL);
+        CHECK(!strcmp(action.status, "409 Conflict"));
+    }
+    legacy_report = true;
+    list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+    CHECK(!strstr(list.response, "\"pages\""));
+    CHECK(strstr(list.response, "\"ota\":\"idle\""));
+    action = request("/api/display-settings?id=local&action=pages-rb", HTTP_POST, session, NULL, NULL);
+    CHECK(!strcmp(action.status, "409 Conflict"));
+    legacy_report = false;
+    const char *bad_reports[] = {
+        "65:0:1:0:1:1:-:1:idle:", "65:0:1:0:1:1:-:1:idle:rr",
+        "65:0:1:0:1:1:-:1:idle:bb", "65:0:1:0:1:1:-:1:idle:rb:r",
+        "65:0:1:0:1:1:-:1:idle:RB", "65:0:1:0:1:1:-:1::rb",
+        "65:0:1:0:1:1:-:1:idle:rb\n", "65:0:1:0:1:1:-:1:idle\n",
+        "9999999999999999:0:1:0:1:1:-:1:idle:rb", "65:2:1:0:1:1:-:1:idle:rb",
+        "65:0:1:32:1:1:-:1:idle:rb", "65:0:1:0:2:1:-:1:idle:rb",
+        "65:0:1:0:0:1:-:1:idle:rb", "65:0:1:0:1:1:-:0:idle:rb"
+    };
+    expected_result = ESP_FAIL;
+    for (size_t i = 0; i < sizeof(bad_reports) / sizeof(bad_reports[0]); i++) {
+        report_override = bad_reports[i];
+        list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+        CHECK(!*list.response);
+    }
+    report_override = NULL;
+    expected_result = ESP_OK;
+    int previous_actions = actions;
     action = request("/api/display-settings?id=local&action=brightness-55", HTTP_POST, session, NULL,
                      "http://other.invalid");
     CHECK(!strcmp(action.status, "403 Forbidden"));
-    CHECK(actions == 1);
+    CHECK(actions == previous_actions);
     httpd_req_t end = request("/phone/end", HTTP_POST, session, NULL, NULL);
     CHECK(strstr(hdr(&end, "Set-Cookie"), "Max-Age=0"));
     CHECK(access_state.phase == PHONE_CLOSED);

@@ -239,10 +239,32 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     httpd_resp_set_type(r, "application/json");
     if (r->method == HTTP_POST)
         return httpd_resp_sendstr(r, "{}");
-    int b, night, dim, flags, index, count, pos = 0;
-    if (n <= 0 || (size_t)n >= sizeof(report) ||
-        sscanf(report, "%d:%d:%d:%d:%d:%d:-:1:%n", &b, &night, &dim, &flags, &index, &count, &pos) != 6 ||
-        !pos)
+    /* Bound every numeric token before conversion, including malformed firmware reports. */
+    if (n <= 0 || (size_t)n >= sizeof(report) || report[n] != '\0' || strlen(report) != (size_t)n)
+        return ESP_FAIL;
+    int values[6];
+    char *tail = report;
+    for (int i = 0; i < 6; i++) {
+        size_t digits = strspn(tail, "0123456789");
+        if (!digits || digits > (i == 0 ? 3 : 2) || tail[digits] != ':')
+            return ESP_FAIL;
+        values[i] = atoi(tail);
+        tail += digits + 1;
+    }
+    int b = values[0], night = values[1], dim = values[2], flags = values[3],
+        index = values[4], count = values[5];
+    if (b < 5 || b > 100 || night > 1 || dim > 1 || flags > 31 || index > count ||
+        (index == 0) != (count == 0) || strncmp(tail, "-:1:", 4))
+        return ESP_FAIL;
+    tail += 4;
+    char *pages = strchr(tail, ':');
+    if (pages) {
+        *pages++ = '\0';
+        if (strcmp(pages, "rb") && strcmp(pages, "br") && strcmp(pages, "r") && strcmp(pages, "b"))
+            return ESP_FAIL;
+    }
+    size_t ota_len = strlen(tail);
+    if (!ota_len || ota_len > 80 || strspn(tail, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .?!-") != ota_len)
         return ESP_FAIL;
     cJSON *root = cJSON_CreateObject(), *devices = cJSON_AddArrayToObject(root, "devices"),
           *d = cJSON_CreateObject();
@@ -261,7 +283,9 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     cJSON_AddNumberToObject(d, "flags", flags);
     cJSON_AddNumberToObject(d, "index", index);
     cJSON_AddNumberToObject(d, "count", count);
-    cJSON_AddStringToObject(d, "ota", report + pos);
+    cJSON_AddStringToObject(d, "ota", tail);
+    if (pages)
+        cJSON_AddStringToObject(d, "pages", pages);
     cJSON_AddStringToObject(d, "release", esp_app_get_description()->version);
     char *json = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
