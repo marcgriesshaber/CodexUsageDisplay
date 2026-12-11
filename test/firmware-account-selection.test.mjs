@@ -65,5 +65,6 @@ test("the full account label is reserved for settings and details show the accou
   assert.doesNotMatch(ui, /overview_account/);
   assert.match(ui, /set_label_text_fmt\(s_ui\.details_account, "%u\/%u", selected, count\)/);
   assert.match(ui, /snapshot->accounts\[snapshot->selected_account\]\.label/);
-  assert.match(ui, /case SETTINGS_ACCOUNT:\s*if \(s_account_label\[0\]\) settings_text\(s_account_label,/);
+  const accountPage = ui.split('case SETTINGS_ACCOUNT:')[1].split('break;')[0];
+  assert.match(accountPage, /if \(s_account_label\[0\]\) settings_text\(s_account_label,/);
 });

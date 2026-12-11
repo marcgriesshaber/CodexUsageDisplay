@@ -58,10 +58,13 @@ test("simulator exposes every baseline scenario and both pages", async () => {
   );
 });
 
-test("baseline firmware UI remains a single-ring layout", async () => {
+test("overview retains the single quota ring and shows the dual-ring overlay only for both providers", async () => {
   const source = await read("firmware/main/meter_ui.c");
 
-  assert.equal((source.match(/lv_arc_create\(/g) ?? []).length, 1);
+  assert.match(source, /s_ui\.ring = lv_arc_create\(s_ui\.overview_page\)/);
+  assert.match(source, /s_ui\.dual_ring\[i\] = lv_arc_create\(s_ui\.dual\)/);
+  assert.match(source, /const bool dual = pair\[0\] && pair\[1\]/);
+  assert.match(source, /lv_obj_set_flag\(s_ui\.dual, LV_OBJ_FLAG_HIDDEN, !dual\)/);
   assert.match(source, /set_label_text_fmt\(s_ui\.remaining, "%d%%"/);
   assert.match(source, /"%d-DAY LIMIT"/);
   assert.doesNotMatch(source, /secondary_ring|MOOD_STATE|Coffee break/);
