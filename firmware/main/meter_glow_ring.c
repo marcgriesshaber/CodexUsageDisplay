@@ -8,7 +8,11 @@
    rounded caps (and leaves gaps) for an exactly closed textured arc. */
 #define ARC_SCALE 1000
 #define ARC_FULL 997
-#define CAP_SHADOW 16
+/* The tip cap's shadow is pushed clockwise and shrunk so it falls only on the dark start
+   ahead of the tip; behind the tip it stays hidden under the cap (offset + |spread| >= blur/2). */
+#define CAP_SHADOW 14
+#define CAP_SHADOW_OFFSET 9
+#define CAP_SHADOW_SPREAD -5
 
 /* Extra width and opacity of each glow arc, widest and faintest first. */
 static const struct {
@@ -107,7 +111,8 @@ void meter_glow_ring_create(meter_glow_ring_t *ring, lv_obj_t *parent, int32_t c
     lv_obj_set_style_shadow_width(ring->cap, CAP_SHADOW, 0);
     lv_obj_set_style_shadow_color(ring->cap, lv_color_black(), 0);
     lv_obj_set_style_shadow_opa(ring->cap, LV_OPA_70, 0);
-    lv_obj_set_style_shadow_offset_x(ring->cap, 4, 0);
+    lv_obj_set_style_shadow_offset_x(ring->cap, CAP_SHADOW_OFFSET, 0);
+    lv_obj_set_style_shadow_spread(ring->cap, CAP_SHADOW_SPREAD, 0);
     lv_obj_remove_flag(ring->cap, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(ring->cap, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(ring->cap, LV_OBJ_FLAG_EVENT_BUBBLE);

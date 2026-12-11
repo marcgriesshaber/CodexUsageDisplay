@@ -234,3 +234,14 @@ test("dual reset times are large enough to read across a desk", async () => {
 
   assert.match(source, /s_ui\.dual_meta\[i\] = make_label\(s_ui\.dual, "", &lv_font_montserrat_18,/);
 });
+
+test("the tip cap's shadow falls only ahead onto the dark start, never onto the bright arc behind it", async () => {
+  const widget = await read("firmware/main/meter_glow_ring.c");
+  const value = (name) => Number(widget.match(new RegExp(`#define ${name} (-?\\d+)`))?.[1]);
+
+  // Shadow left edge = offset - |spread| ... blurred by width/2; it must stay under the cap.
+  assert.ok(value("CAP_SHADOW_OFFSET") + Math.abs(value("CAP_SHADOW_SPREAD")) - value("CAP_SHADOW") / 2 >= 0);
+  assert.ok(value("CAP_SHADOW_SPREAD") < 0);
+  assert.match(widget, /lv_obj_set_style_shadow_spread\(ring->cap, CAP_SHADOW_SPREAD, 0\)/);
+  assert.match(widget, /lv_obj_set_style_shadow_offset_x\(ring->cap, CAP_SHADOW_OFFSET, 0\)/);
+});
