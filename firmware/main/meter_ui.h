@@ -15,6 +15,10 @@ void meter_ui_create(lv_display_t *display);
 void meter_ui_configure_display(meter_display_preferences_t prefs,
                                 meter_ui_save_display_t save, const char *version);
 int meter_ui_initial_brightness(void);
+/* Call under the display lock. No network I/O or credential material. */
+bool meter_ui_remote_action(const char *action);
+int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok);
+void meter_ui_set_account_step(bool (*callback)(int));
 void meter_ui_configure_reset(bool (*request_reset)(void), const char *boot_error);
 void meter_ui_set_recovery_callback(meter_ui_recovery_callback_t callback,
                                     void *context);

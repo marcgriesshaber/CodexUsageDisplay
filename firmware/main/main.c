@@ -110,17 +110,15 @@ static void on_transport_setup(const char *ssid, const char *password, void *con
     xSemaphoreGive(s_snapshot_mutex);
 }
 
-#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18 || CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0
-static void on_account_button(meter_account_button_action_t action, void *context)
+static bool step_display_account(int direction)
 {
-    (void)context;
     unsigned selected = 0;
     unsigned count = 0;
 
     xSemaphoreTake(s_snapshot_mutex, portMAX_DELAY);
     bool changed = meter_account_selection_step(
         &s_account_selection, &s_snapshot,
-        action == METER_ACCOUNT_BUTTON_PREVIOUS ? -1 : 1);
+        direction);
     if (changed) {
         meter_account_selection_apply_transport_link(
             &s_snapshot, s_transport_link_state);
@@ -134,6 +132,14 @@ static void on_account_button(meter_account_button_action_t action, void *contex
          * addresses and aliases out of persistent serial logs. */
         ESP_LOGI(TAG, "Selected account %u/%u", selected, count);
     }
+    return changed;
+}
+
+#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18 || CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0
+static void on_account_button(meter_account_button_action_t action, void *context)
+{
+    (void)context;
+    step_display_account(action == METER_ACCOUNT_BUTTON_PREVIOUS ? -1 : 1);
 }
 #endif
 
@@ -318,6 +324,7 @@ void app_main(void)
     meter_ui_set_motion_query(motion_activity_query, NULL);
 #endif
     meter_ui_create(display);
+    meter_ui_set_account_step(step_display_account);
 #if !CONFIG_METER_WIFI_STANDALONE
     if (!reset_error) meter_ui_set_recovery_callback(setup_recovery_requested, NULL);
 #if CONFIG_METER_TRANSPORT_BLE
