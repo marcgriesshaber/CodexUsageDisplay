@@ -17,6 +17,10 @@ if(CONFIG_METER_WIFI_STANDALONE)
     set(phone_include "$ENV{IDF_PATH}/components/wifi_provisioning/proto-c")
 endif()
 
+if(CONFIG_METER_PHONE_SETTINGS)
+    list(APPEND ota_sources meter_phone_access.c meter_phone_server.c meter_phone_tls.c)
+endif()
+
 if(NOT CONFIG_METER_TRANSPORT_WIFI)
     set(ble_source transport_ble_gatt.c)
     set(ble_component bt)
@@ -55,7 +59,7 @@ idf_component_register(
     ${ota_key_args}
     INCLUDE_DIRS "."
     PRIV_INCLUDE_DIRS ${phone_include}
-    PRIV_REQUIRES wifi_provisioning protobuf-c esp-tls http_parser
+    PRIV_REQUIRES wifi_provisioning protobuf-c esp-tls http_parser esp_https_server
     REQUIRES
         bootloader_support
         app_update
@@ -75,3 +79,9 @@ idf_component_register(
         nvs_flash
         waveshare__qmi8658
 )
+
+if(CONFIG_METER_PHONE_SETTINGS)
+    foreach(asset phone.html phone.js settings.html settings.js styles.css)
+        target_add_binary_data(${COMPONENT_LIB} "${CMAKE_CURRENT_LIST_DIR}/../../public/${asset}" TEXT)
+    endforeach()
+endif()

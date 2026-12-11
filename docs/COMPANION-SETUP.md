@@ -12,6 +12,10 @@ On the companion computer open `http://127.0.0.1:8787/` → **Device settings**.
 - **Software update:** check for a signed update and review an offered installation on the display. Confirm installation there.
 - **System:** view the reported release or open the factory-reset confirmation on the display. Nothing is erased from the browser.
 
+### From an iPhone on the same Wi-Fi
+
+With firmware that shows **Settings → Phone settings**, [trust this display's certificate](PHONE-TRUST.md) first. Then scan its QR code, tap **Connect to display**, compare the code, and tap **Codes match** on the display. The phone opens the same settings controls listed above directly at the display’s IP; no companion password, app or cloud service is needed. The computer's usage dashboard remains local to the computer.
+
 ## Choose the host
 
 The simplest setup uses one computer. An always-on Linux computer with systemd or a Mac mini can also host the companion over Ethernet. The display needs **2.4 GHz Wi-Fi** and must be able to reach the host. Ethernet and Wi-Fi on the same router normally work. Avoid isolated guest networks and never expose the LAN endpoint to the internet or forward its port.

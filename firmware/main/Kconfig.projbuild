@@ -5,6 +5,11 @@ config METER_WIFI_STANDALONE
     depends on NVS_ENCRYPTION && !ESP_COREDUMP_ENABLE && SECURE_FLASH_ENCRYPTION_MODE_RELEASE
     default n
 
+config METER_PHONE_SETTINGS
+    bool "Allow on-display QR access to device settings over HTTPS"
+    depends on METER_TRANSPORT_WIFI && !METER_WIFI_STANDALONE && ESP_HTTPS_SERVER_ENABLE
+    default y
+
 config METER_OTA_ENABLED
     bool "Enable signed firmware updates"
     depends on BOOTLOADER_APP_ROLLBACK_ENABLE && MBEDTLS_CERTIFICATE_BUNDLE

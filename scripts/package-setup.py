@@ -19,6 +19,7 @@ docs/COMPANION-SETUP.md
 docs/CLAUDE-COMPANION.md
 docs/INSTALLATION.md
 docs/PAIR-DISPLAY.md
+docs/PHONE-TRUST.md
 package.json
 public/app.js
 public/settings.html
@@ -26,6 +27,7 @@ public/settings.js
 public/index.html
 public/styles.css
 scripts/host-service.mjs
+scripts/export-phone-ca.py
 scripts/companion-entry.mjs
 scripts/companion-supervisor.mjs
 scripts/activate-install.mjs

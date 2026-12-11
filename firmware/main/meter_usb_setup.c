@@ -2,6 +2,11 @@
 
 #include <string.h>
 
+#include "sdkconfig.h"
+#if CONFIG_METER_PHONE_SETTINGS
+#include "meter_phone_tls.h"
+#endif
+
 #include "driver/usb_serial_jtag.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -20,9 +25,39 @@ static bool identity_part(const char *text, size_t minimum)
     return length >= minimum && length <= 64 && text[length] == '\0';
 }
 
+#if CONFIG_METER_PHONE_SETTINGS
+static bool write_public(const char *text)
+{
+    size_t left = strlen(text);
+    while (left) {
+        int sent = usb_serial_jtag_write_bytes(text, left, pdMS_TO_TICKS(1000));
+        if (sent <= 0) return false;
+        text += sent;
+        left -= (size_t)sent;
+    }
+    return true;
+}
+#endif
+
 static void handle_line(char *line)
 {
     const char *reply = NULL;
+#if CONFIG_METER_PHONE_SETTINGS
+    if (strcmp(line, "METER_PHONE_CA?") == 0) {
+        char ca[METER_PHONE_TLS_CERT_SIZE];
+        /* Public trust anchor only; independent of legacy pairing mode.
+         * Export never generates/rotates credentials or changes NVS. */
+        if (meter_phone_tls_export_ca(ca, sizeof(ca))) {
+            const char *begin = "METER_PHONE_CA_V1\n";
+            const char *end = "METER_PHONE_CA_END\n";
+            if (write_public(begin) && write_public(ca)) write_public(end);
+        } else {
+            const char *error = "METER_PHONE_CA_UNAVAILABLE\n";
+            usb_serial_jtag_write_bytes(error, strlen(error), pdMS_TO_TICKS(200));
+        }
+        return;
+    }
+#endif
     if (strcmp(line, "METER_SETUP?") == 0) {
         portENTER_CRITICAL(&lock);
         if (active) reply = "METER_SETUP_V1\n";
@@ -79,7 +114,12 @@ void meter_usb_setup_init(void)
         ESP_LOGW("usb_setup", "Unable to initialize USB reader: %s", esp_err_to_name(result));
         return;
     }
-    if (xTaskCreateWithCaps(read_setup, "usb_setup", 2048, NULL, 4, &reader,
+#if CONFIG_METER_PHONE_SETTINGS
+    const uint32_t stack_size = 4096; /* Public PEM and NVS read stack. */
+#else
+    const uint32_t stack_size = 2048;
+#endif
+    if (xTaskCreateWithCaps(read_setup, "usb_setup", stack_size, NULL, 4, &reader,
                             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         ESP_LOGW("usb_setup", "Unable to allocate USB reader task");
         usb_serial_jtag_driver_uninstall();

@@ -76,3 +76,8 @@ else()
         PRIVATE -Wall -Wextra -Wpedantic
     )
 endif()
+
+option(METER_SIMULATOR_PHONE_SETTINGS "Render companion Phone settings with synthetic fixtures" OFF)
+if(METER_SIMULATOR_PHONE_SETTINGS)
+    target_compile_definitions(codex_meter_ui_simulator PRIVATE CONFIG_METER_PHONE_SETTINGS=1)
+endif()

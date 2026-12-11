@@ -3,6 +3,11 @@ project(meter_firmware_host_tests C)
 
 enable_testing()
 
+add_executable(phone_access_test phone_access_test.c ../main/meter_phone_access.c)
+target_include_directories(phone_access_test PRIVATE ../main)
+target_compile_features(phone_access_test PRIVATE c_std_11)
+add_test(NAME phone_access COMMAND phone_access_test)
+
 add_executable(
     orientation_policy_test
     orientation_policy_test.c

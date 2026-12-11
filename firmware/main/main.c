@@ -23,6 +23,9 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "sdkconfig.h"
+#if CONFIG_METER_PHONE_SETTINGS
+#include "meter_phone_tls.h"
+#endif
 #include "transport.h"
 #include "usage_model.h"
 #if CONFIG_METER_WIFI_STANDALONE
@@ -280,6 +283,9 @@ static const char *apply_pending_factory_reset(void)
     if (result == ESP_OK) result = meter_wifi_standalone_clear_saved();
 #else
     result = meter_config_reset_connection();
+#if CONFIG_METER_PHONE_SETTINGS
+    if (result == ESP_OK && !meter_phone_tls_clear()) result = ESP_FAIL;
+#endif
 #endif
     if (result != ESP_OK) goto failed;
     result = nvs_open(DISPLAY_STORE, NVS_READWRITE, &handle);

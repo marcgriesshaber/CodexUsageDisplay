@@ -426,3 +426,12 @@ footer {
     border-radius: 0;
   }
 }
+
+[hidden] { display: none !important; }
+.phone .comparison-code { display:block; margin:20px 0; font:700 2rem ui-monospace,monospace; letter-spacing:.12em; overflow-wrap:anywhere; }
+.phone > button, .settings #phone-end { min-height:44px; margin:12px 0; }
+.settings header { gap:12px; }
+@media (max-width: 480px) {
+  .settings { border-radius:0; padding:24px 18px; }
+  .settings button { min-height:44px; }
+}

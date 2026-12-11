@@ -174,6 +174,12 @@ jobs:
           grep -Fxq CONFIG_METER_OTA_ENABLED=y firmware/sdkconfig
           if [[ "$BUILD_MODE" == ota ]]; then
             grep -Fxq CONFIG_METER_TRANSPORT_WIFI=y firmware/sdkconfig
+            grep -Fxq CONFIG_METER_PHONE_SETTINGS=y firmware/sdkconfig
+            docker run --rm --network none -v "$PWD:/src:ro" -w /src \
+              espressif/idf@sha256:a9231d0697ab8f7517cc072e93b7c83e04907bfbfba80b6440d7dbbf90665cf2 \
+              bash firmware/host_tests/phone_tls/run.sh
+            sudo apt-get install -y libcjson1
+            bash firmware/host_tests/phone_https/run.sh
             grep -Fxq CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y firmware/sdkconfig
             ! grep -Fxq CONFIG_BT_ENABLED=y firmware/sdkconfig
           fi

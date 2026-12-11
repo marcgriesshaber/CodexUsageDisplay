@@ -1,5 +1,26 @@
 const el = id => document.getElementById(id);
 const buttons = [...document.querySelectorAll('[data-action]')];
+const phone = location.pathname === '/phone/settings';
+let ended = false;
+if (phone) {
+  el('dashboard-link').hidden = true;
+  el('settings-source').textContent = 'CodexMeter · Display';
+  el('account-hint').textContent = 'Switches the account on the display.';
+  el('phone-end').hidden = false;
+  el('phone-end').onclick = async () => {
+    el('phone-end').disabled = true;
+    try {
+      const r = await fetch('/phone/end', {method:'POST', credentials:'same-origin', headers:{'X-Meter-Dashboard':'1'}});
+      if (!r.ok && r.status !== 403) throw Error();
+      ended = true; panels = []; render(); el('phone-end').hidden = true;
+      el('link').textContent = 'Disconnected'; el('feedback').textContent = 'Phone access ended. Scan a new code on the display to reconnect.';
+    } catch { el('phone-end').disabled = false; el('feedback').textContent = 'Could not end access. Please retry.'; }
+  };
+}
+function expired(r) {
+  if (phone && r.status === 403) { ended = true; panels = []; render(); location.replace('/phone'); return true; }
+  return false;
+}
 let panels = [], selected = '', edited = false, sending = false;
 const current = () => panels.find(d => d.id === selected);
 function render() {
@@ -27,12 +48,12 @@ function render() {
 }
 async function refresh() {
   try {
-    const r = await fetch('/api/display-settings',{cache:'no-store'}); if (!r.ok) throw Error();
+    const r = await fetch('/api/display-settings',{cache:'no-store',credentials:'same-origin'}); if (expired(r)) return; if (!r.ok) throw Error();
     panels = (await r.json()).devices;
     if (!current()) { selected = (panels.find(d => d.online) || panels[0])?.id || ''; edited = false; }
     el('panel').replaceChildren(...panels.map(d => new Option(`${d.address.replace(/^::ffff:/,'')} · ${d.id.slice(-4)}${d.online?'':' (offline)'}`, d.id, false, d.id === selected)));
     render();
-  } catch { panels = []; render(); el('feedback').textContent = 'Companion unavailable. Check that the local service is running.'; }
+  } catch { panels = []; render(); el('feedback').textContent = phone ? 'Display unavailable. Check your Wi-Fi connection.' : 'Companion unavailable. Check that the local service is running.'; }
 }
 el('panel').onchange = e => {selected=e.target.value;edited=false;render();};
 el('brightness').oninput = () => {edited=true;el('level').textContent=`${el('brightness').value}%`;};
@@ -43,7 +64,7 @@ for (const b of buttons) b.onclick = async () => {
   if (a==='night') a+=d.night?'-0':'-1';
   if (a==='dim') a+=d.autoDim?'-0':'-1';
   sending=true;render();let failed=false;
-  try {const r=await fetch('/api/display-settings?'+new URLSearchParams({id:d.id,action:a}),{method:'POST',headers:{'X-Meter-Dashboard':'1'}});failed=!r.ok;} catch {failed=true;}
+  try {const r=await fetch('/api/display-settings?'+new URLSearchParams({id:d.id,action:a}),{method:'POST',credentials:'same-origin',headers:{'X-Meter-Dashboard':'1'}});if(expired(r)) return;failed=!r.ok;} catch {failed=true;}
   sending=false;edited=false;await refresh();if(failed) el('feedback').textContent='Request not accepted. Check the display connection and retry.';
 };
-async function poll(){await refresh();setTimeout(poll,2500);} poll();
+async function poll(){if(ended)return;await refresh();if(!ended)setTimeout(poll,2500);} poll();
