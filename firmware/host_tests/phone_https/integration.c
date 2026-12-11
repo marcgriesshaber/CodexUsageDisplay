@@ -255,7 +255,7 @@ static void remembered_devices(void)
     denied("/phone/resume", HTTP_POST, trusted); /* Still revoked after physical reopening. */
     meter_phone_cancel();
 }
-int main(void)
+int main(int argc, char **argv)
 {
     listener = 42; /* Fake httpd socket: the sandbox disallows opening sockets. */
     char grant[5], session[128];
@@ -277,6 +277,8 @@ int main(void)
     httpd_req_t page = request("/phone", HTTP_GET, NULL, NULL, NULL);
     CHECK(strstr(page.response, "phone.js"));
     CHECK(!strstr(page.response, grant));
+    denied("/tiles.webp", HTTP_GET, NULL);
+    denied("/tiles.webp", HTTP_GET, COOKIE "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
     denied("/phone/settings", HTTP_GET, NULL);
     denied("/api/display-settings", HTTP_GET, NULL);
     for (int i = 0; i < 2; i++) {
@@ -290,6 +292,29 @@ int main(void)
     CHECK(!*hdr(&second, "Set-Cookie"));
     denied("/api/display-settings", HTTP_GET,
            COOKIE "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+    /* Text assets must still use the original strings, excluding their linker NUL. */
+    const char *text_routes[] = {"/phone", "/phone.js", "/styles.css", "/phone/settings", "/settings.js"};
+    const char *text_assets[] = {phone_html, phone_js, styles_css, settings_html, settings_js};
+    for (size_t i = 0; i < sizeof(text_routes) / sizeof(text_routes[0]); i++) {
+        httpd_req_t text = request(text_routes[i], HTTP_GET, session, NULL, NULL);
+        CHECK(text.response_len == strlen(text_assets[i]));
+        CHECK(!memcmp(text.response, text_assets[i], text.response_len));
+    }
+    CHECK(argc == 2);
+    FILE *asset_file = fopen(argv[1], "rb");
+    CHECK(asset_file);
+    unsigned char expected_asset[32768];
+    size_t expected_length = fread(expected_asset, 1, sizeof(expected_asset), asset_file);
+    CHECK(feof(asset_file) && !ferror(asset_file));
+    fclose(asset_file);
+    CHECK(expected_length > 0 && memchr(expected_asset, 0, expected_length));
+    httpd_req_t image = request("/tiles.webp", HTTP_GET, session, NULL, NULL);
+    CHECK(!strcmp(hdr(&image, "Content-Type"), "image/webp"));
+    CHECK(strstr(hdr(&image, "Content-Security-Policy"), "img-src 'self'"));
+    CHECK(image.response_len == expected_length);
+    CHECK(!memcmp(image.response, expected_asset, expected_length));
+    image = request("/tiles.webp", HTTP_GET, session, "x", NULL);
+    CHECK(!strcmp(image.status, "403 Forbidden"));
     page = request("/phone/settings", HTTP_GET, session, NULL, NULL);
     CHECK(strstr(page.response, "settings.js"));
     CHECK(!strstr(page.response, grant));

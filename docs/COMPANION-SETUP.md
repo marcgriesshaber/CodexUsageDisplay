@@ -6,7 +6,7 @@ Use USB only for initial setup. After pairing, power the display from a USB-C ad
 
 On the companion computer open `http://127.0.0.1:8787/` → **Device settings**. Use compatible companion **and** display firmware: 1.2.9 and earlier do not support this feature. A paired Wi-Fi display reports its settings and acknowledges changes on subsequent polls. Offline values are read-only; the dashboard never treats a queued action as applied. Select a display if more than one has connected.
 
-- **Widget pages:** choose Usage rings, Usage bars or both, and set their order. At least one usage page must stay on. Settings always comes last. Swipe left or right on the display to move through your pages. This section requires firmware that reports its page layout.
+- **Screen lineup:** drag a preview tile up or down by its grip (or focus the grip and use the arrow keys). Tap the eye to hide a page; tap **+** on a hidden tile to restore it. At least one usage page stays visible, and Settings is always last. Swipe left or right on the display to move through your pages. The thumbnails are screenshots from the display simulator, not live quota readings.
 - **Display:** change normal brightness, night mode and idle dimming. The display saves these preferences just as it does after a touch change.
 - **Account:** step through accounts on the display. Provider login remains on the computer.
 - **Wi-Fi:** open the setup screen; physically activate setup on the display and enter credentials in its protected setup portal, not in this dashboard.

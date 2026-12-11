@@ -11,7 +11,7 @@ BASE = 'http://display.invalid'
 
 
 def run(browser, sim, screenshot, widgets_screenshot):
-    page = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
+    page = browser.new_page(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True, device_scale_factor=2)
     active = False
     ended = False
     claims = []
@@ -39,6 +39,8 @@ def run(browser, sim, screenshot, widgets_screenshot):
         u = urlsplit(r.request.url)
         if u.netloc != 'display.invalid': raise AssertionError('external resource')
         assets = {'/phone':'phone.html','/phone.js':'phone.js','/phone/settings':'settings.html','/settings':'settings.html','/settings.js':'settings.js','/styles.css':'styles.css'}
+        if u.path == '/tiles.webp':
+            return r.fulfill(path=PUBLIC / 'tiles.webp', content_type='image/webp')
         if u.path in assets:
             return r.fulfill(path=PUBLIC / assets[u.path], headers={'Content-Security-Policy':"default-src 'self'; base-uri 'none'; frame-ancestors 'none'", 'Cache-Control':'no-store'})
         if u.path in ('/phone/resume', '/phone/remember'):
@@ -129,76 +131,138 @@ def run(browser, sim, screenshot, widgets_screenshot):
     old=state('read')['night']; page.get_by_role('switch',name='Night mode').click(); expect(page.locator('#night-switch')).to_have_attribute('aria-checked',str(not old).lower()); assert state('read')['night']!=old
     for name in ['Display','Wi-Fi','Account','Software update','System']: expect(page.get_by_role('heading',name=name,exact=True)).to_be_visible()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    # Production SDL layout readback, both independent choices and accessible ordering.
-    state('pages-rb'); page.goto(BASE+'/phone/settings'); page.evaluate('window.scrollTo(0, 0)')
-    rings = page.get_by_role('checkbox', name='Usage rings')
-    bars = page.get_by_role('checkbox', name='Usage bars')
-    expect(rings).to_be_checked(); expect(bars).to_be_checked()
-    page.evaluate('scrollTo(0, 0)')
-    expect(page.locator('#widgets')).to_be_in_viewport()
-    bars.click()
-    expect(rings).to_be_disabled(); expect(bars).not_to_be_checked()
-    assert state('read')['pages'] == 'r'
-    bars.click(); expect(rings).to_be_enabled()
-    page.get_by_role('button', name='Move up: Usage bars', exact=True).click()
-    expect(page.locator('#widget-order li').first).to_contain_text('Usage bars')
-    assert state('read')['pages'] == 'br'
-    page.reload()
-    expect(page.locator('#widget-order li').first).to_contain_text('Usage bars')
-    rings.click(); expect(bars).to_be_disabled()
-    assert state('read')['pages'] == 'b'
-    rings.click(); expect(bars).to_be_enabled()
-    page.get_by_role('button', name='Move down: Usage bars', exact=True).click()
-    expect(page.locator('#widget-order li').first).to_contain_text('Usage rings')
-    fixed = page.locator('#widget-order li').last
-    expect(fixed).to_have_text('SettingsAlways last · required')
-    assert fixed.locator('button, input').count() == 0
-    # Pending commands must keep old readback locked until the device acknowledges.
+    # Production screenshot tiles, with device readback as the committed order.
+    order = page.locator('#widget-order')
+    hidden = page.locator('#widget-hidden')
+    def tile(key):
+        return order.locator(f'li.widget-tile[data-key="{key}"]')
+    def toggle(name):
+        return page.locator('button.tile-toggle').and_(page.get_by_role('button', name=name, exact=True))
+    def check_order(keys):
+        expect(order.locator('li.widget-tile')).to_have_count(len(keys))
+        assert order.locator('li.widget-tile').evaluate_all('(rows) => rows.map(row => row.dataset.key)') == list(keys)
+        expect(tile('s').locator('.tile-title')).to_have_text('Settings')
+        assert tile('s').locator('button:not([disabled]), input').count() == 0
+    def confirmed(keys):
+        expect(order.locator('li.widget-tile')).to_have_count(len(keys))
+        expect(order.locator('li.widget-tile').first).to_have_attribute('data-key', keys[0])
+        expect(page.locator('#widgets-state')).to_contain_text('Layout saved on display')
+        check_order(keys)
+        assert order.locator('.is-dragging, .drop-before, .drop-after, [style*="transform"]').count() == 0
+        assert state('read')['pages'] == keys.replace('s', '')
+    def points(source, target):
+        grip = tile(source).locator('button.tile-grip').and_(page.get_by_role('button', name=f'Reorder Usage {"rings" if source == "r" else "bars"}', exact=True))
+        grip.scroll_into_view_if_needed()
+        origin, destination = grip.bounding_box(), tile(target).bounding_box()
+        assert origin and destination
+        return (origin['x'] + origin['width']/2, origin['y'] + origin['height']/2), (destination['x'] + destination['width']/2, destination['y'] + destination['height']/2)
+    def touch(cdp, kind, point=None):
+        cdp.send('Input.dispatchTouchEvent', {'type':kind, 'touchPoints':[] if point is None else [{'x':point[0], 'y':point[1], 'id':1, 'radiusX':5, 'radiusY':5, 'force':1}]})
+    state('pages-rb'); page.goto(BASE+'/phone/settings')
+    expect(order).to_be_visible()
+    assert order.evaluate('(node) => node.tagName') == 'OL'
+    confirmed('rbs')
+    for key, title in [('r','Usage rings'), ('b','Usage bars'), ('s','Settings')]:
+        expect(tile(key).locator('.tile-title')).to_have_text(title)
+        expect(tile(key).locator('.tile-preview')).to_be_visible()
+        assert '/tiles.webp' in tile(key).locator('.tile-preview').evaluate('(node) => getComputedStyle(node).backgroundImage')
+    # Wait for the actual sprite to decode; a CSS URL alone is insufficient.
+    page.evaluate("""async () => { const image = new Image(); image.src='/tiles.webp'; await image.decode(); if (!image.naturalWidth || !image.naturalHeight) throw Error('Empty tile sprite'); }""")
+    expect(page.locator('#widget-hidden-wrap')).to_be_hidden()
+    before = len(widget_commands)
+    start, end = points('b', 'r')
+    page.mouse.move(*start); page.mouse.down()
+    page.mouse.move(*end, steps=12)
+    # Poll while dragging must neither commit a command nor reset the gesture.
+    page.wait_for_timeout(2700)
+    assert len(widget_commands) == before and state('read')['pages'] == 'rb'
+    check_order('rbs')
+    page.mouse.up(); confirmed('brs')
+    page.reload(); confirmed('brs')
+    # Genuine Chromium touch input exercises pointer capture and touch-action.
+    cdp = page.context.new_cdp_session(page)
+    start, end = points('r', 'b')
+    before = len(widget_commands)
+    touch(cdp, 'touchStart', start)
+    for step in range(1, 13):
+        touch(cdp, 'touchMove', tuple(start[i] + (end[i]-start[i])*step/12 for i in range(2)))
+    page.wait_for_timeout(2700)
+    assert len(widget_commands) == before and state('read')['pages'] == 'br'
+    check_order('brs')
+    touch(cdp, 'touchEnd'); confirmed('rbs')
+    # Cancellation discards the preview and restores the acknowledged order.
+    start, end = points('b', 'r')
+    before = len(widget_commands)
+    touch(cdp, 'touchStart', start); touch(cdp, 'touchMove', end)
+    touch(cdp, 'touchCancel')
+    confirmed('rbs')
+    assert len(widget_commands) == before and state('read')['pages'] == 'rb'
+    cdp.detach()
+    grip = tile('r').get_by_role('button', name='Reorder Usage rings', exact=True)
+    grip.focus(); grip.press('ArrowDown'); confirmed('brs')
+    grip.focus(); grip.press('ArrowUp'); confirmed('rbs')
+    toggle('Hide Usage bars').click(); confirmed('rs')
+    expect(toggle('Hide Usage rings')).to_be_disabled()
+    expect(page.locator('#widget-hidden-wrap')).to_be_visible()
+    expect(hidden.locator('li[data-key="b"]')).to_be_visible()
+    toggle('Show Usage bars').click(); confirmed('rbs')
+    toggle('Hide Usage rings').click(); confirmed('bs')
+    expect(toggle('Hide Usage bars')).to_be_disabled()
+    expect(hidden.locator('li[data-key="r"]')).to_be_visible()
+    toggle('Show Usage rings').click(); confirmed('brs')
+    tile('r').get_by_role('button', name='Reorder Usage rings', exact=True).press('ArrowUp'); confirmed('rbs')
+    # Pending state retains acknowledged tiles until readback confirms the change.
     pending = True
-    bars.click()
+    toggle('Hide Usage bars').click()
     expect(page.locator('#widgets-state')).to_contain_text('Waiting for display confirmation')
-    expect(bars).to_be_checked(); expect(bars).to_be_disabled(); expect(rings).to_be_disabled()
+    check_order('rbs')
+    for button in order.locator('button').all(): expect(button).to_be_disabled()
     pending = False
-    page.reload(); expect(bars).not_to_be_checked(); expect(rings).to_be_disabled()
+    page.reload(); confirmed('rs')
     rejected = True
-    bars.click()
+    toggle('Show Usage bars').click()
     expect(page.locator('#feedback')).to_contain_text('Request not accepted')
-    expect(bars).not_to_be_checked()
+    check_order('rs')
     rejected = False
-    bars.click(); expect(rings).to_be_enabled()
+    toggle('Show Usage bars').click(); confirmed('rbs')
     offline = True
-    page.reload(); expect(bars).to_be_disabled(); expect(rings).to_be_disabled()
+    page.reload()
+    expect(page.locator('#widgets-state')).to_contain_text('offline')
+    check_order('rbs')
+    for button in order.locator('button').all(): expect(button).to_be_disabled()
     offline = False
-    page.reload(); expect(bars).to_be_enabled()
-    # An older poll completing after a command must not overwrite its readback.
+    page.reload(); confirmed('rbs')
+    # An old poll completing after a command cannot restore stale tiles.
     hold_next_read = True
     page.wait_for_timeout(2700)
     assert len(held_reads) == 1
-    bars.click(); expect(bars).not_to_be_checked()
+    toggle('Hide Usage bars').click(); confirmed('rs')
     stale_route, stale_devices = held_reads.pop()
     stale_route.fulfill(json={'devices':stale_devices})
     page.wait_for_timeout(100)
-    expect(bars).not_to_be_checked()
-    bars.click(); expect(rings).to_be_enabled()
+    check_order('rs')
+    toggle('Show Usage bars').click(); confirmed('rbs')
+    tile('b').get_by_role('button', name='Reorder Usage bars', exact=True).press('ArrowUp'); confirmed('brs')
     page.evaluate('scrollTo(0, 0)')
-    if screenshot: page.screenshot(path=screenshot,full_page=True)
+    assert page.viewport_size['width'] == 390
+    assert page.evaluate('devicePixelRatio') == 2
+    page.evaluate('document.fonts.ready')
+    if screenshot: page.screenshot(path=screenshot, full_page=True)
     if widgets_screenshot: page.locator('#widgets').screenshot(path=widgets_screenshot)
-    # Desktop uses the same controls. Switching displays must not carry an edit.
+    # Desktop shares the editor; legacy devices cannot inherit an active edit.
     extra_devices = True
     page.goto(BASE+'/settings'); page.set_viewport_size({'width':1100, 'height':900})
     expect(page.locator('#panel')).to_be_visible()
     page.locator('#panel').select_option('legacy')
     expect(page.locator('#widgets-state')).to_contain_text('unavailable')
-    expect(rings).not_to_be_checked(); expect(bars).not_to_be_checked()
-    expect(rings).to_be_disabled(); expect(bars).to_be_disabled()
-    assert page.locator('#widget-order button').count() == 0
+    assert order.locator('li[data-key="r"], li[data-key="b"]').count() == 0
+    assert page.locator('#widgets button:not([disabled])').count() == 0
     before = len(widget_commands)
-    page.reload(); expect(rings).to_be_checked()
+    page.reload(); confirmed('brs')
     page.locator('#panel').select_option('legacy')
-    expect(bars).to_be_disabled()
+    expect(page.locator('#widgets-state')).to_contain_text('unavailable')
     assert len(widget_commands) == before
-    page.locator('#panel').select_option('local')
-    expect(rings).to_be_checked(); expect(bars).to_be_checked()
+    page.locator('#panel').select_option('local'); confirmed('brs')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert set(widget_commands) == {'pages-rb','pages-br','pages-r','pages-b'}
     extra_devices = False

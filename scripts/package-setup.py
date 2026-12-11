@@ -25,6 +25,7 @@ public/settings.html
 public/settings.js
 public/index.html
 public/styles.css
+public/tiles.webp
 scripts/host-service.mjs
 scripts/companion-entry.mjs
 scripts/companion-supervisor.mjs

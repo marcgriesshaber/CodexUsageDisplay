@@ -5,11 +5,13 @@
 <header><div><p id="settings-source" class="eyebrow">CodexMeter · Companion</p><h1>Device settings</h1></div><span class="status" id="link">Waiting</span></header>
 <label id="picker" hidden>Paired display <select id="panel"></select></label>
 <p id="feedback" class="settings-note" role="status">Waiting for a paired Wi-Fi display…</p>
-<section id="widgets" aria-labelledby="widgets-title"><p class="eyebrow">Your display</p><h2 id="widgets-title">Widget pages</h2>
-<p id="widgets-hint">Choose your usage views. Keep at least one enabled.</p>
-<div class="widget-choice"><label><input id="widget-r" type="checkbox" disabled> <span>Usage rings<small>Quota at a glance</small></span></label></div>
-<div class="widget-choice"><label><input id="widget-b" type="checkbox" disabled> <span>Usage bars<small>Compare usage windows</small></span></label></div>
-<h3>Page order</h3><ol id="widget-order" aria-label="Display page order"></ol>
+<section id="widgets" aria-labelledby="widgets-title">
+<div class="widgets-heading"><div><p class="eyebrow">Make it yours</p><h2 id="widgets-title">Screen lineup</h2></div><span id="widgets-count" class="widgets-count" aria-label="Screen count">—</span></div>
+<p id="widgets-hint">Drag to reorder. Tap the eye to hide a screen.<br>Keep at least one usage screen visible.</p>
+<ol id="widget-order" aria-label="Display screen order" aria-describedby="widgets-hint">
+
+</ol>
+<div id="widget-hidden-wrap" hidden><h3>Hidden screens</h3><ul id="widget-hidden" aria-label="Hidden screens"></ul></div>
 <p id="widgets-state" class="widget-state" role="status">Waiting for display settings.</p>
 </section>
 <section><p class="eyebrow">Appearance</p><h2>Display</h2>

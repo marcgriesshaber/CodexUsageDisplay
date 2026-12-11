@@ -24,44 +24,95 @@ function expired(r) {
 let panels = [], selected = '', edited = false, sending = false;
 const current = () => panels.find(d => d.id === selected);
 const validPages = d => typeof d?.pages === 'string' && /^(rb|br|r|b)$/.test(d.pages);
-function renderWidgets(d, ready) {
-  const supported = validPages(d), pages = supported ? d.pages : '';
-  for (const key of ['r', 'b']) {
-    const input = el(`widget-${key}`);
-    input.checked = pages.includes(key);
-    input.disabled = !ready || !supported || (pages === key);
-  }
-  const names = {r:'Usage rings', b:'Usage bars'};
-  const rows = [...pages].map((key, index) => {
-    const row = document.createElement('li');
-    const label = document.createElement('span'); label.textContent = names[key]; row.append(label);
-    if (pages.length === 2) {
-      const button = document.createElement('button'); button.type = 'button';
-      button.textContent = index === 0 ? 'Move down' : 'Move up';
-      button.setAttribute('aria-label', `${button.textContent}: ${names[key]}`);
-      button.disabled = !ready;
-      const id = d.id, original = pages;
-      button.onclick = () => {
-        if (current()?.id === id && current()?.pages === original) sendAction(`pages-${[...original].reverse().join('')}`);
-      };
-      row.append(button);
-    }
-    return row;
-  });
-  const fixed = document.createElement('li');
-  fixed.textContent = 'Settings';
-  const note = document.createElement('small'); note.textContent = 'Always last · required'; fixed.append(note); rows.push(fixed);
-  el('widget-order').replaceChildren(...rows);
-  el('widgets-state').textContent = !supported ? 'Widget pages unavailable. Update the display firmware to configure them.' :
-    d.pending || sending ? 'Waiting for display confirmation…' : !d.online ? 'Last reported order. Display is offline.' : 'Order confirmed by display. Settings always stays last.';
-}
-for (const key of ['r', 'b']) el(`widget-${key}`).onchange = () => {
-  const d = current();
-  if (!validPages(d)) return render();
-  const pages = el(`widget-${key}`).checked ? d.pages + key : d.pages.replace(key, '');
-  if (!/^(rb|br|r|b)$/.test(pages)) return render();
-  sendAction(`pages-${pages}`);
+const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings'};
+const tileNotes = {r:'Quota at a glance', b:'Usage by time window', s:'Always last'};
+const glyphs = {
+  grip:'<path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" stroke-width="3.5"/>',
+  eye:'<path d="M2 12s3.7-7 10-7 10 7 10 7-3.7 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>', lock:'<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'
 };
+function node(tag, name, text) {
+  const n = document.createElement(tag); n.className = name;
+  if (text) n.textContent = text;
+  return n;
+}
+function icon(tag, cls, glyph, label) {
+  const n = node(tag, cls); n.title = label; n.setAttribute('aria-label', label);
+  if (tag === 'button') n.type = 'button';
+  // Only the four static SVG fragments above are inserted; no API or user text.
+  n.innerHTML = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${glyphs[glyph]}</svg>`;
+  return n;
+}
+let tileSignature, drag;
+function makeTile(key, index, pages, ready) {
+  const fixed = key === 's', hidden = index < 0, name = tileNames[key];
+  const card = node('li', 'widget-tile'); card.dataset.key = key;
+  const preview = node('span','tile-preview'); preview.setAttribute('aria-hidden','true');
+  const copy = node('span','tile-copy');
+  copy.append(node('span','tile-kicker', hidden ? 'HIDDEN' : `PAGE 0${index+1}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
+  card.append(preview, copy);
+  if (fixed) { card.append(icon('span','tile-lock','lock','Settings is always last')); return card; }
+  if (!hidden) {
+    const grip = icon('button','tile-grip','grip',`Reorder ${name}`);
+    grip.disabled = !ready || pages.length < 2; grip.title = 'Drag to reorder, or use the up and down arrow keys';
+    grip.onkeydown = e => {
+      if (!['ArrowUp','ArrowDown'].includes(e.key)) return;
+      e.preventDefault();
+      if (index + (e.key === 'ArrowUp' ? -1 : 1) === 1-index) sendAction(`pages-${[...pages].reverse().join('')}`);
+    };
+    card.append(grip);
+  }
+  const toggle = icon('button','tile-toggle',hidden ? 'plus' : 'eye',`${hidden ? 'Show' : 'Hide'} ${name}`);
+  toggle.disabled = !ready || (!hidden && pages.length === 1);
+  if (toggle.disabled && ready) toggle.title = 'Keep at least one usage page visible';
+  toggle.onclick = () => sendAction('pages-' + (hidden ? pages + key : pages.replace(key,'')));
+  card.append(toggle); return card;
+}
+function cancelDrag() {
+  if (!drag) return;
+  const {card, target, pid} = drag; drag = null;
+  card.classList.remove('is-dragging'); card.style.removeProperty('transform');
+  target.classList.remove('drop-before','drop-after');
+  if (card.hasPointerCapture(pid)) card.releasePointerCapture(pid);
+}
+const order = el('widget-order');
+order.onpointerdown = e => {
+  const card = e.target.closest('.widget-tile'), grip = card?.querySelector('.tile-grip');
+  if (drag || !e.isPrimary || e.button !== 0 || !grip || grip.disabled || e.target.closest('.tile-toggle')) return;
+  const pages = current().pages, index = pages.indexOf(card.dataset.key), target = order.children[1-index];
+  const rect = target.getBoundingClientRect();
+  drag = {card,target,pid:e.pointerId,y:e.clientY,scroll:window.scrollY,mid:(rect.top+rect.bottom)/2+window.scrollY,index,swap:false};
+  card.setPointerCapture(e.pointerId);
+};
+function moveTile(e) {
+  if (!drag || drag.pid !== e.pointerId) return;
+  const {card,target,y,scroll,mid,index} = drag, dy = e.clientY-y + window.scrollY-scroll;
+  if (Math.abs(dy) < 4 && !card.classList.contains('is-dragging')) return;
+  card.classList.add('is-dragging'); card.style.transform = `translateY(${dy}px)`;
+  // Accept a drop on the middle of the neighbouring tile, including subpixel rounding.
+  drag.swap = index ? e.clientY+window.scrollY <= mid+2 : e.clientY+window.scrollY >= mid-2;
+  target.classList.toggle(index ? 'drop-before':'drop-after',drag.swap);
+}
+order.onpointermove = moveTile;
+order.onpointerup = e => {
+  if (!drag || drag.pid !== e.pointerId) return;
+  moveTile(e); const {swap} = drag; cancelDrag();
+  if (swap) sendAction('pages-' + [...current().pages].reverse().join(''));
+};
+order.onlostpointercapture = order.onpointercancel = e => { if (drag?.pid === e.pointerId && e.target === drag.card) cancelDrag(); };
+function renderWidgets(d, ready) {
+  const pages = validPages(d) ? d.pages : '', hidden = [...'rb'].filter(key => !pages.includes(key));
+  const signature = JSON.stringify([d?.id,pages,!!ready]);
+  if (signature !== tileSignature) {
+    tileSignature = signature; cancelDrag();
+    order.replaceChildren(...(pages ? [...pages,'s'].map((key,i) => makeTile(key,i,pages,ready)) : []));
+    el('widget-hidden').replaceChildren(...(pages ? hidden.map(key => makeTile(key,-1,pages,ready)) : []));
+    el('widget-hidden-wrap').hidden = !pages || !hidden.length;
+    el('widgets-count').textContent = pages ? `${pages.length+1} pages` : '—';
+  }
+  el('widgets-state').textContent = !pages ? 'Page layout unavailable. Connect a compatible display.' :
+    d.pending || sending ? 'Waiting for display confirmation…' : !d.online ? 'Display offline · last saved layout' : 'Layout saved on display';
+}
 function render() {
   const d = current(), ready = d?.online && !d.pending && !sending;
   renderWidgets(d, ready);

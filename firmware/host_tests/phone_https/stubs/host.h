@@ -104,6 +104,7 @@ typedef struct {
     header_t in[8], out[16];
     int out_n;
     char status[32], response[32768];
+    size_t response_len;
 } httpd_req_t;
 static inline int httpd_req_to_sockfd(httpd_req_t *r) { return r->fd; }
 static inline int httpd_req_get_hdr_value_str(httpd_req_t *r, const char *k, char *b, size_t n)
@@ -142,12 +143,17 @@ static inline int httpd_resp_set_type(httpd_req_t *r, const char *t)
 {
     return httpd_resp_set_hdr(r, "Content-Type", t);
 }
+static inline int httpd_resp_send(httpd_req_t *r, const char *s, ssize_t len)
+{
+    if (len < 0 || (size_t)len >= sizeof(r->response)) return -1;
+    memcpy(r->response, s, len);
+    r->response_len = len;
+    r->response[len] = 0;
+    return 0;
+}
 static inline int httpd_resp_sendstr(httpd_req_t *r, const char *s)
 {
-    if (strlen(s) >= sizeof(r->response))
-        return -1;
-    strcpy(r->response, s);
-    return 0;
+    return httpd_resp_send(r, s, strlen(s));
 }
 static inline int httpd_req_get_url_query_str(httpd_req_t *r, char *b, size_t n)
 {

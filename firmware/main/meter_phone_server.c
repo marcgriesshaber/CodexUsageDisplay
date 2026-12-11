@@ -29,6 +29,8 @@ ASSET(phone_js);
 ASSET(settings_html);
 ASSET(settings_js);
 ASSET(styles_css);
+ASSET(tiles_webp);
+extern const char tiles_webp_end[] asm("_binary_tiles_webp_end");
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static meter_phone_access_t access_state;
 static bool worker, wanted, pin_login;
@@ -300,12 +302,14 @@ struct route {
     httpd_method_t method;
     const char *type, *asset;
     bool protected;
+    const char *asset_end; /* Binary assets have no text terminator. */
 };
 static const struct route routes[] = {{"/phone", HTTP_GET, "text/html", phone_html, false},
                                       {"/phone.js", HTTP_GET, "text/javascript", phone_js, false},
                                       {"/styles.css", HTTP_GET, "text/css", styles_css, false},
                                       {"/phone/settings", HTTP_GET, "text/html", settings_html, true},
                                       {"/settings.js", HTTP_GET, "text/javascript", settings_js, true},
+                                      {"/tiles.webp", HTTP_GET, "image/webp", tiles_webp, true, tiles_webp_end},
                                       {"/phone/claim", HTTP_POST},
                                       {"/phone/resume", HTTP_POST},
                                       {"/phone/remember", HTTP_POST},
@@ -320,7 +324,7 @@ static esp_err_t handle(httpd_req_t *r)
     httpd_resp_set_hdr(r, "X-Content-Type-Options", "nosniff");
     httpd_resp_set_hdr(
         r, "Content-Security-Policy",
-        "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+        "default-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     if (!permitted(r))
         return deny(r);
     uint8_t session[32] = {0};
@@ -329,6 +333,12 @@ static esp_err_t handle(httpd_req_t *r)
         if (t->protected && !ok)
             return deny(r);
         httpd_resp_set_type(r, t->type);
+        if (t->asset_end) {
+            size_t length = t->asset_end - t->asset;
+            if (r->content_len || !length || length > 256 * 1024)
+                return deny(r);
+            return httpd_resp_send(r, t->asset, length);
+        }
         return httpd_resp_sendstr(r, t->asset);
     }
     if (!strcmp(t->uri, "/phone/claim"))
