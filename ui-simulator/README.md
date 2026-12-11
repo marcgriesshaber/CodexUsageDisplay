@@ -91,6 +91,8 @@ Supported scenarios are `healthy`, `attention`, `critical`, `cached`, `offline`,
 `five-hour`, `model-low`, `battery-low`, `no-secondary`, `five-hour-zero`,
 `weekly-zero`, `syncing`, `finding`, `pairing`, and `setup` (legacy setup status with
 synthetic credentials), plus `primary-expired`, `extra-expired`, and `long-labels`.
+Two-provider overviews use `parallel` (Codex and Claude) and `parallel-edge` (Codex
+full, Claude without data); `claude` shows a Claude-only host.
 Supported pages are `overview` and
 `details`, plus `settings`, `wifi`, `account`, `display`, `update`, and `system` for
 the device menu, and `reset` for the factory reset confirmation. `--reset-fails`

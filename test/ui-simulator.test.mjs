@@ -139,3 +139,12 @@ test("obsolete duplicate shared view and browser simulator are not active", asyn
     await assert.rejects(access(path.join(root, file)));
   }
 });
+
+test("simulator offers two-account and Claude-only scenarios", async () => {
+  const source = await read("ui-simulator/main.c");
+
+  for (const scenario of ["parallel", "parallel-edge", "claude"]) {
+    assert.match(source, new RegExp(`strcmp\\(name, "${scenario}"\\) == 0`));
+  }
+  assert.match(source, /METER_CLAUDE_ID/);
+});
