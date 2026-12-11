@@ -29,6 +29,9 @@ jobs:
           python-version: '3.13'
       - run: python scripts/package-setup.py fixture-dist
       - run: python -m zipfile -e fixture-dist/CodexMeter-Setup.zip fixture-install
+      - name: Exercise packaged USB pairing over a macOS serial terminal
+        if: runner.os == 'macOS'
+        run: python test/mac-usb-pair-test.py fixture-install/scripts/pair-usb-macos.py
       - name: Exercise the packaged Windows service through the native SCM
         if: runner.os == 'Windows'
         run: ./test/windows-native-service-test.ps1 -Package ./fixture-install
