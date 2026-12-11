@@ -26,12 +26,12 @@
 
 #if CONFIG_METER_PHONE_SETTINGS
 #include "meter_phone_server.h"
-static bool settings_phone_active, settings_phone_approved;
+static bool settings_phone_active, settings_phone_forgotten;
 static uint32_t settings_phone_started;
 void meter_phone_begin(void)
 {
     settings_phone_active = true;
-    settings_phone_approved = false;
+    settings_phone_forgotten = false;
     settings_phone_started = SDL_GetTicks();
     puts("Phone fixture: begin");
 }
@@ -40,21 +40,15 @@ void meter_phone_cancel(void)
     settings_phone_active = false;
     puts("Phone fixture: cancel");
 }
-void meter_phone_status(char url[160], char code[7], char message[96])
+void meter_phone_forget(void) { settings_phone_active = false; settings_phone_forgotten = true; }
+void meter_phone_status(char url[160], char code[5], char message[96])
 {
     const bool expired = SDL_GetTicks() - settings_phone_started >= 8000;
-    snprintf(url, 160, "%s", settings_phone_active && !expired && !settings_phone_approved ?
-             "https://192.0.2.1/phone#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" : "");
-    snprintf(code, 7, "%s", settings_phone_active && !expired && !settings_phone_approved ? "123456" : "");
-    snprintf(message, 96, "%s", expired ? "Expired. Go back and open again." : settings_phone_approved ?
-             "Phone approved. End session when done." : "Scan on your phone. Compare both codes.");
-}
-bool meter_phone_approve(const char *code)
-{
-    if (!settings_phone_active || settings_phone_approved || SDL_GetTicks() - settings_phone_started >= 8000 || strcmp(code, "123456")) return false;
-    settings_phone_approved = true;
-    puts("Phone fixture: approved");
-    return true;
+    snprintf(url, 160, "%s", settings_phone_active && !expired ?
+             "http://192.0.2.1/phone" : "");
+    snprintf(code, 5, "%s", settings_phone_active && !expired ? "1234" : "");
+    snprintf(message, 96, "%s", settings_phone_forgotten ? "Saved phones forgotten." :
+             expired ? "Expired. Go back and open again." : "Scan QR. Enter this PIN on your phone.");
 }
 #endif
 

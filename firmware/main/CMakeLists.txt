@@ -18,7 +18,7 @@ if(CONFIG_METER_WIFI_STANDALONE)
 endif()
 
 if(CONFIG_METER_PHONE_SETTINGS)
-    list(APPEND ota_sources meter_phone_access.c meter_phone_server.c meter_phone_tls.c)
+    list(APPEND ota_sources meter_phone_access.c meter_phone_server.c meter_phone_trust.c)
 endif()
 
 if(NOT CONFIG_METER_TRANSPORT_WIFI)
@@ -59,7 +59,7 @@ idf_component_register(
     ${ota_key_args}
     INCLUDE_DIRS "."
     PRIV_INCLUDE_DIRS ${phone_include}
-    PRIV_REQUIRES wifi_provisioning protobuf-c esp-tls http_parser esp_https_server
+    PRIV_REQUIRES wifi_provisioning protobuf-c esp-tls http_parser
     REQUIRES
         bootloader_support
         app_update

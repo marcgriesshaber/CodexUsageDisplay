@@ -44,7 +44,7 @@ def main():
     sim, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
     out.mkdir(parents=True, exist_ok=True)
     shot = m.snapshot(sim, out / 'phone.png', 'healthy', 'phone')
-    assert scan(shot) == ('https://192.0.2.1/phone#' + 'a' * 64)
+    assert scan(shot) == 'http://192.0.2.1/phone'
     # White border remains uninterrupted, well outside the symbol.
     for box in ((112,108,368,148), (112,324,368,364), (112,108,152,364), (328,108,368,364)):
         assert shot.crop(box).getextrema() == ((255,255),)*3
@@ -58,14 +58,14 @@ def main():
     capture(600, 'opened')
     events.extend(['650 remote phone', '700 remote approve'])
     capture(800, 'remote-denied')
-    click(900, 340, 438)
-    capture(1300, 'approved')
+    click(900, 420, 438)
+    capture(1300, 'forgotten')
     click(1400, 130, 438)
     capture(1800, 'ended')
     click(1900, 240, 367)
     capture(2300, 'reopened')
     capture(10700, 'expired')
-    click(10800, 340, 438)
+    click(10800, 455, 396)
     capture(11200, 'expired-click')
     click(11300, 130, 438)
     click(11700, 240, 367)
@@ -89,18 +89,22 @@ def main():
         shots[bmp.stem] = frame
         frame.save(bmp.with_suffix('.png'))
     for name in ('opened', 'remote-denied', 'reopened', 'fresh', 'fresh-again'):
-        assert scan(shots[name]) == ('https://192.0.2.1/phone#' + 'a' * 64), name
-    assert 'phone approved' in m.text(shots['approved'])
-    for name in ('approved','expired','expired-click','remote-left','overview'):
+        assert scan(shots[name]) == 'http://192.0.2.1/phone', name
+    for name in ('opened', 'remote-denied', 'fresh'):
+        content = m.text(shots[name])
+        assert '1234' in content and 'pin' in content, (name, content)
+        assert 'codes match' not in content, content
+    assert 'forgotten' in m.text(shots['forgotten'])
+    for name in ('forgotten','ended','expired','expired-click','remote-left','overview'):
         assert scan(shots[name]) is None, name
     for name in ('expired','expired-click'):
         content = m.text(shots[name])
-        assert 'expired' in content and '123456' not in content, (name,content)
+        assert 'expired' in content and '1234' not in content, (name,content)
     assert 'factory reset' in m.text(shots['remote-left'])
-    assert log.count('Phone fixture: approved') == 1, log
+    assert 'Phone fixture: approved' not in log, log
     assert log.count('Phone fixture: cancel') == 4, log
     assert 'Remote fixture: phone 0' in log and 'Remote fixture: approve 0' in log, log
-    print('Phone QR scan, quiet zone, approval, expiry, cancellation and remote denial passed')
+    print('Phone QR scan, quiet zone, PIN visibility, expiry, cancellation and remote denial passed')
 
 if __name__ == '__main__':
     main()

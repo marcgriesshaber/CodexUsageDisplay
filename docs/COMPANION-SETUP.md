@@ -14,7 +14,11 @@ On the companion computer open `http://127.0.0.1:8787/` → **Device settings**.
 
 ### From an iPhone on the same Wi-Fi
 
-With firmware that shows **Settings → Phone settings**, [trust this display's certificate](PHONE-TRUST.md) first. Then scan its QR code, tap **Connect to display**, compare the code, and tap **Codes match** on the display. The phone opens the same settings controls listed above directly at the display’s IP; no companion password, app or cloud service is needed. The computer's usage dashboard remains local to the computer.
+Stay on the same trusted home Wi-Fi. Open **Settings → Phone settings** on the display, scan the QR code, and enter the four digits shown on the display in your phone browser. No certificate, app or second tap on the display is needed. The QR contains only the local address. The PIN is single-use, expires after 90 seconds and closes after three wrong guesses. To try again, leave and reopen Phone settings on the display. End access from the phone or leave the display's phone screen; sessions also end after ten minutes.
+
+Check **Remember this device** at PIN login to skip the PIN in that browser for up to 30 days. Next time, open **Phone settings** on the display and scan again. With the box unchecked, the next session needs a new PIN. **Forget phones** on the display revokes all remembered browsers and ends the current session; factory reset also clears them. Private browsing, cleared cookies or a changed display IP can require the PIN again. Remembering requires a valid device clock; if it is unavailable you can still use the PIN for this session.
+
+This temporary local page uses HTTP: the PIN, session and remembered credential are not encrypted end to end. Use it only on a trusted network; never port-forward it. Prefer a DHCP reservation for the display, and do not remember a shared phone. The page controls only this display. The computer's dashboard stays local to the computer, and destructive actions still require confirmation on the display.
 
 ## Choose the host
 

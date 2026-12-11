@@ -999,32 +999,28 @@ enum { SETTINGS_HOME, SETTINGS_WIFI, SETTINGS_ACCOUNT, SETTINGS_DISPLAY,
        SETTINGS_OTA_CONFIRM, SETTINGS_CLOSE, SETTINGS_SETUP,
        SETTINGS_RESET_APPLY,
        SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT, SETTINGS_AUTO_DIM, SETTINGS_OTA_CHECK, SETTINGS_OTA_INSTALL,
-       SETTINGS_WIFI_EDIT, SETTINGS_WIFI_NEXT, SETTINGS_WIFI_CONNECT, SETTINGS_WIFI_BACK, SETTINGS_PHONE_APPROVE };
+       SETTINGS_WIFI_EDIT, SETTINGS_WIFI_NEXT, SETTINGS_WIFI_CONNECT, SETTINGS_WIFI_BACK, SETTINGS_FORGET_PHONES };
 static void show_settings(int section);
 static lv_obj_t *settings_text(const char *text, int y);
 #if CONFIG_METER_PHONE_SETTINGS
-static lv_obj_t *phone_qr, *phone_message, *phone_code, *phone_approve;
+static lv_obj_t *phone_qr, *phone_message, *phone_code;
 static lv_timer_t *phone_timer;
 static bool phone_qr_ready;
-static char phone_shown_code[7];
 static void leave_phone(void)
 {
     if (!phone_timer) return;
     lv_timer_delete(phone_timer);
     phone_timer = NULL;
     meter_phone_cancel();
-    memset(phone_shown_code, 0, sizeof(phone_shown_code));
 }
 static void refresh_phone(lv_timer_t *timer)
 {
     (void)timer;
-    char url[160] = {0}, code[7] = {0}, message[96] = {0};
+    char url[160] = {0}, code[5] = {0}, message[96] = {0};
     meter_phone_status(url, code, message);
-    url[159] = code[6] = message[95] = '\0';
+    url[159] = code[4] = message[95] = '\0';
     set_label_text(phone_message, message);
-    memcpy(phone_shown_code, code, sizeof(phone_shown_code));
-    set_label_text_fmt(phone_code, "%s%s", *code ? "Match code: " : "", code);
-    lv_obj_set_state(phone_approve, LV_STATE_DISABLED, strlen(code) != 6);
+    set_label_text_fmt(phone_code, "%s%s", *code ? "PIN: " : "", code);
     // One grant per visit; do not re-encode its bitmap every half second.
     if (!*url) phone_qr_ready = false;
     else if (!phone_qr_ready) phone_qr_ready = lv_qrcode_update(phone_qr, url, strlen(url)) == LV_RESULT_OK;
@@ -1170,17 +1166,6 @@ static void settings_click(lv_event_t *event)
 {
     const int action = (int)(intptr_t)lv_event_get_user_data(event);
     if (reset_restarting) return;
-#if CONFIG_METER_PHONE_SETTINGS
-    if (action == SETTINGS_PHONE_APPROVE) {
-        char expected[7];
-        memcpy(expected, phone_shown_code, sizeof(expected));
-        refresh_phone(NULL);
-        if (strlen(expected) == 6 && !strcmp(expected, phone_shown_code))
-            (void)meter_phone_approve(expected);
-        refresh_phone(NULL);
-        return;
-    }
-#endif
     if (action == SETTINGS_RESET_APPLY) {
         if (request_factory_reset && request_factory_reset()) {
             reset_restarting = true;
@@ -1191,6 +1176,9 @@ static void settings_click(lv_event_t *event)
         }
         return;
     }
+#if CONFIG_METER_PHONE_SETTINGS
+    if (action == SETTINGS_FORGET_PHONES) { meter_phone_forget(); refresh_phone(NULL); return; }
+#endif
 #if CONFIG_METER_WIFI_STANDALONE
     if (action == SETTINGS_WIFI_EDIT) {
         bool enabled;
@@ -1557,9 +1545,8 @@ static void show_settings(int section)
         lv_qrcode_set_light_color(phone_qr, lv_color_white());
         lv_obj_center(phone_qr);
         phone_code = settings_text("", 365);
-        phone_approve = settings_button(settings_page, 252, 410, 184, 58,
-                                       "Codes match", SETTINGS_PHONE_APPROVE);
-        settings_button(settings_page, 44, 410, 184, 58, "End / Back", SETTINGS_HOME);
+        settings_button(settings_page, 44, 410, 182, 58, "End / Back", SETTINGS_HOME);
+        settings_button(settings_page, 239, 410, 197, 58, "Forget phones", SETTINGS_FORGET_PHONES);
         meter_phone_begin();
         phone_timer = lv_timer_create(refresh_phone, 500, NULL);
         refresh_phone(NULL);
@@ -1567,7 +1554,6 @@ static void show_settings(int section)
             meter_phone_cancel();
             lv_obj_add_flag(phone_qr, LV_OBJ_FLAG_HIDDEN);
             set_label_text(phone_code, "");
-            lv_obj_add_state(phone_approve, LV_STATE_DISABLED);
             set_label_text(phone_message, "Unavailable. Go back and try again.");
         }
         break;

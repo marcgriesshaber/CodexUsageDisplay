@@ -183,26 +183,20 @@ typedef struct {
     void *user_ctx;
 } httpd_uri_t;
 typedef struct {
-    struct {
-        int max_req_hdr_len, max_resp_headers, max_uri_handlers, max_open_sockets;
-    } httpd;
-    int tls_handshake_timeout_ms;
-    void *servercert;
-    size_t servercert_len;
-    void *prvtkey_pem;
-    size_t prvtkey_len;
-} httpd_ssl_config_t;
-#define HTTPD_SSL_CONFIG_DEFAULT() {0}
-static inline int httpd_ssl_start(httpd_handle_t *h, httpd_ssl_config_t *c)
+    int max_req_hdr_len, max_resp_headers, max_uri_handlers, max_open_sockets;
+    int server_port, ctrl_port, stack_size;
+} httpd_config_t;
+#define HTTPD_DEFAULT_CONFIG() {0}
+static inline int httpd_start(httpd_handle_t *h, const httpd_config_t *c)
 {
     (void)c;
     *h = (void *)1;
-    return 0;
+    return ESP_OK;
 }
-static inline int httpd_ssl_stop(httpd_handle_t h)
+static inline int httpd_stop(httpd_handle_t h)
 {
     (void)h;
-    return 0;
+    return ESP_OK;
 }
 static inline int httpd_register_uri_handler(httpd_handle_t h, const httpd_uri_t *u)
 {

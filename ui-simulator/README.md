@@ -170,7 +170,7 @@ use SDL to review the result. Do not create a simulator-only version of the inte
 Configure with `-DMETER_SIMULATOR_PHONE_SETTINGS=ON` to enable the production
 `CONFIG_METER_PHONE_SETTINGS` page. `--page phone` captures its synthetic QR;
 Settings also exposes the physical Phone settings button. This fixture uses only
-`192.0.2.1` and code `123456`, expires after eight seconds, and opens no sockets.
+`192.0.2.1` and PIN `1234`, expires after eight seconds, and opens no sockets.
 
 After building, run:
 
@@ -179,10 +179,13 @@ python3 ui-simulator/check-phone.py ui-simulator/build-phone/codex_meter_ui_simu
 ```
 
 This needs Pillow, Tesseract and libzbar. It scans actual framebuffers, checks the
-quiet zone, drives SDL mouse presses/releases through LVGL, and verifies approval,
-expiry, reopening, cancellation on navigation, and rejected remote open/approve.
+quiet zone, drives SDL mouse presses/releases through LVGL, and verifies the PIN,
+expiry, reopening, cancellation on navigation, and rejected remote open/approve actions. The QR contains only `http://192.0.2.1/phone`,
+with no PIN or other secret. Type the four ASCII digits shown beside the QR into
+the phone form. A successful claim opens settings immediately; there is no
+comparison, display approval button, or browser status polling.
 It works with SDL's dummy driver without X11. The simulator's
 `--interaction-script FILE` accepts timed lines `MILLISECONDS down X,Y`, `up X,Y`,
 `shot PATH`, `remote ACTION`, `page NUMBER`, and `end done` for repeatable fixture
 interactions. Phone status is polled every 500 ms independently of usage updates.
-Leaving Phone settings explicitly ends its server session, including after approval.
+Leaving Phone settings explicitly ends its server session, including after a phone connects.

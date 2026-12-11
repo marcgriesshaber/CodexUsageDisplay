@@ -1,7 +1,7 @@
 #include "meter_phone_access.h"
 #include <string.h>
 
-enum { QR_SECONDS = 90, CONFIRM_SECONDS = 60, SESSION_SECONDS = 600 };
+enum { QR_SECONDS = 90, MAX_ATTEMPTS = 3, SESSION_SECONDS = 600 };
 static const uint8_t zero[32];
 
 static bool equal(const uint8_t *a, const uint8_t *b)
@@ -26,29 +26,32 @@ static bool live(meter_phone_access_t *s, int64_t now)
     return s->phase != PHONE_CLOSED;
 }
 
-bool meter_phone_open(meter_phone_access_t *s, int64_t now, const uint8_t qr[32])
+bool meter_phone_open(meter_phone_access_t *s, int64_t now, const char pin[5])
 {
     meter_phone_close(s);
-    if (now < 0 || now > INT64_MAX - SESSION_SECONDS || !qr || equal(qr, zero)) return false;
-    memcpy(s->secret, qr, sizeof(s->secret));
+    if (now < 0 || now > INT64_MAX - SESSION_SECONDS || !pin || strlen(pin) != 4 || strspn(pin, "0123456789") != 4) return false;
+    memcpy(s->pin, pin, sizeof(s->pin));
     s->phase = PHONE_QR;
     s->deadline = now + QR_SECONDS;
     return true;
 }
 
-bool meter_phone_claim(meter_phone_access_t *s, int64_t now, const uint8_t qr[32], const uint8_t session[32])
+bool meter_phone_claim(meter_phone_access_t *s, int64_t now, const char *pin, const uint8_t session[32])
 {
-    if (!live(s, now) || s->phase != PHONE_QR || !equal(qr, s->secret) ||
-        !session || equal(session, zero) || equal(session, qr)) return false;
-    memcpy(s->secret, session, sizeof(s->secret));
-    s->phase = PHONE_PENDING;
-    s->deadline = now + CONFIRM_SECONDS;
-    return true;
+    if (!live(s, now) || s->phase != PHONE_QR || !session || equal(session, zero)) return false;
+    if (!pin || strlen(pin) != 4 || memcmp(s->pin, pin, 4)) {
+        if (++s->attempts >= MAX_ATTEMPTS) meter_phone_close(s);
+        return false;
+    }
+    return meter_phone_resume(s, now, session);
 }
 
-bool meter_phone_confirm(meter_phone_access_t *s, int64_t now, const uint8_t pending[32])
+bool meter_phone_resume(meter_phone_access_t *s, int64_t now, const uint8_t session[32])
 {
-    if (!live(s, now) || s->phase != PHONE_PENDING || !equal(pending, s->secret)) return false;
+    if (!live(s, now) || s->phase != PHONE_QR || !session || equal(session, zero)) return false;
+    memset(s->pin, 0, sizeof(s->pin));
+    memcpy(s->secret, session, sizeof(s->secret));
+
     s->phase = PHONE_ACTIVE;
     s->deadline = now + SESSION_SECONDS;
     return true;

@@ -15,3 +15,4 @@ cc -std=gnu11 -Wall -Wextra -Wno-missing-field-initializers -Wno-sign-compare \
   -I stubs -I ../../main integration.c ../../main/meter_phone_access.c "$build/assets.c" \
   -Wl,-l:libcjson.so.1 -o "$build/integration"
 "$build/integration"
+node browser_retry.cjs

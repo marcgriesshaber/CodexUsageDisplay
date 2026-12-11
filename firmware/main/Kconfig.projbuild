@@ -6,8 +6,8 @@ config METER_WIFI_STANDALONE
     default n
 
 config METER_PHONE_SETTINGS
-    bool "Allow on-display QR access to device settings over HTTPS"
-    depends on METER_TRANSPORT_WIFI && !METER_WIFI_STANDALONE && ESP_HTTPS_SERVER_ENABLE
+    bool "Allow on-display PIN access to settings on trusted home Wi-Fi"
+    depends on METER_TRANSPORT_WIFI && !METER_WIFI_STANDALONE
     default y
 
 config METER_OTA_ENABLED
