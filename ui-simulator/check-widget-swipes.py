@@ -46,9 +46,16 @@ def main():
                 event('up', f'{end},180')
                 index = (index + direction) % len(pages)
                 shot(f'{direction}-{step}', pages[index])
-        event('down', '240,190')
-        event('up', '240,190')
-        shot('tap', pages[1])
+        # Follow the configured order, including both former bar footer targets.
+        for x in (110, 370):
+            for step, page in enumerate(layout):
+                point = f'{x},434' if page == 'b' else '240,190'
+                event('down', point)
+                event('up', point)
+                shot(f'tap-{x}-{step}', pages[step + 1])
+            event('down', '240,434')
+            event('up', '240,434')
+            shot(f'close-{x}', pages[0])
         # Explicit fixture navigation only sets up the next real pointer test.
         event('page', '2')
         event('down', '240,220')
@@ -81,13 +88,15 @@ def main():
             frame.save(path.with_suffix('.png'))
             words = checks.text(frame)
             actual = 'b' if 'usage details' in words else 's' if 'settings' in words else 'r'
+            if page == 'b':
+                assert 'overview' not in words and 'settings' not in words, (path.name, words)
             assert actual == page, (path.name, page, words)
         if phone_shot:
             assert 'phone settings' in checks.text(Image.open(phone_shot))
         before_words = checks.text(Image.open(path.parent / f'{layout}-display.bmp'))
         after_words = checks.text(Image.open(after))
         assert 'screen: 65%' in before_words and before_words == after_words, (before_words, after_words)
-    print('All four layouts: first view, both swipe directions, wrap, Settings last, usage taps, clickable settings rows, subpage drag suppression passed.')
+    print('All four layouts: first view, both swipe directions, wrap, Settings last, usage taps, Close to first page, clickable settings rows, subpage drag suppression passed.')
 
 
 if __name__ == '__main__':

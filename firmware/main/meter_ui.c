@@ -154,7 +154,6 @@ typedef struct {
     lv_obj_t *detail_window;
     lv_obj_t *details_account;
     lv_obj_t *provider_title;
-    lv_obj_t *view_button;
     lv_obj_t *detail_remaining;
     lv_obj_t *detail_used;
     lv_obj_t *detail_reset;
@@ -393,7 +392,6 @@ static lv_color_t quota_value_color(quota_level_t level)
 
 static void set_active_page(uint8_t page)
 {
-    if (s_ui.view_button) lv_obj_set_flag(s_ui.view_button, LV_OBJ_FLAG_HIDDEN, !strchr(meter_display_layout(page_layout), 'r'));
     s_active_page = page > 0 ? 1 : 0;
     if (s_active_page == 0) {
         lv_obj_remove_flag(s_ui.overview_page, LV_OBJ_FLAG_HIDDEN);
@@ -538,7 +536,6 @@ static void page_event_cb(lv_event_t *event)
         return;
     }
     if (on_usage_page) cycle_page(1);
-    else if (target == s_ui.view_button) set_active_page(0);
     else if (target == settings_page) return;
     else settings_click(event);
 }
@@ -1275,6 +1272,7 @@ static void settings_click(lv_event_t *event)
         leave_phone();
 #endif
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+        set_active_page(meter_display_page(page_layout, 0));
         (void)meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
         return;
     }
@@ -1723,10 +1721,6 @@ void meter_ui_create(lv_display_t *display)
     create_details_page(layer);
     create_header(layer);
     lv_obj_move_foreground(s_ui.header);
-    s_ui.view_button = settings_button(s_ui.details_page, METER_FOOTER_LEFT, METER_FOOTER_Y,
-                                       METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT, "Overview", 0);
-    settings_button(s_ui.details_page, METER_FOOTER_RIGHT, METER_FOOTER_Y, METER_FOOTER_WIDTH,
-                    METER_FOOTER_HEIGHT, "Settings", SETTINGS_HOME);
     settings_page = make_page(layer);
     lv_obj_add_event_cb(settings_page, page_event_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(settings_page, page_event_cb, LV_EVENT_PRESSING, NULL);
