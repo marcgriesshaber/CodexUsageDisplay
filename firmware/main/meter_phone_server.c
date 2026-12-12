@@ -1,0 +1,502 @@
+/* Temporary HTTP endpoint for one phone on trusted home Wi-Fi. */
+#include "meter_phone_server.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "esp_err.h"
+#include "esp_heap_caps.h"
+#include "freertos/idf_additions.h"
+#include "esp_lv_adapter.h"
+#include "cJSON.h"
+#include "esp_app_desc.h"
+#include "esp_http_server.h"
+#include "esp_netif.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lwip/sockets.h"
+#include "mbedtls/platform_util.h"
+#include "meter_config.h"
+#include "meter_phone_access.h"
+#include "meter_phone_trust.h"
+#include "meter_ui.h"
+
+#define COOKIE "meterphone="
+#define TRUST_COOKIE "metertrusted="
+#define ASSET(name) extern const char name[] asm("_binary_" #name "_start")
+ASSET(phone_html);
+ASSET(phone_js);
+ASSET(settings_html);
+ASSET(settings_js);
+ASSET(styles_css);
+ASSET(tiles_webp);
+extern const char tiles_webp_end[] asm("_binary_tiles_webp_end");
+static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+static meter_phone_access_t access_state;
+static bool worker, wanted, reopen, pin_login;
+// Both stacks compete with Wi-Fi and the display DMA buffer for contiguous internal RAM.
+#define PHONE_STACK_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+static char address[16];
+static const char *notice = "Open phone settings to start.";
+static int64_t seconds(void) { return esp_timer_get_time() / 1000000; }
+static void expire_locked(int64_t now)
+{
+    if (access_state.phase != PHONE_CLOSED && now >= access_state.deadline) {
+        meter_phone_close(&access_state);
+        wanted = false;
+        notice = "Access expired. Open again for a new code.";
+    }
+}
+static void hex(char dst[65], const uint8_t src[32])
+{
+    static const char digits[] = "0123456789abcdef";
+    for (int i = 0; i < 32; i++) {
+        dst[i * 2] = digits[src[i] >> 4];
+        dst[i * 2 + 1] = digits[src[i] & 15];
+    }
+    dst[64] = 0;
+}
+static bool decode(const char *text, uint8_t out[32])
+{
+    if (strlen(text) != 64)
+        return false;
+    for (unsigned i = 0; i < 64; i++) {
+        unsigned char c = text[i];
+        int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        if (v < 0)
+            return false;
+        if (i % 2)
+            out[i / 2] |= (uint8_t)v;
+        else
+            out[i / 2] = (uint8_t)(v << 4);
+    }
+    return true;
+}
+static bool station(char ip[16])
+{
+    wifi_mode_t mode;
+    esp_netif_ip_info_t info;
+    esp_netif_t *net = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (!net || esp_wifi_get_mode(&mode) != ESP_OK || mode != WIFI_MODE_STA || !esp_netif_is_netif_up(net) ||
+        esp_netif_get_ip_info(net, &info) != ESP_OK || !info.ip.addr)
+        return false;
+    snprintf(ip, 16, IPSTR, IP2STR(&info.ip));
+    return true;
+}
+static bool on_station_socket(httpd_req_t *r, const char *ip)
+{
+    struct sockaddr_storage local = {0};
+    socklen_t len = sizeof(local);
+    if (getsockname(httpd_req_to_sockfd(r), (struct sockaddr *)&local, &len) != 0)
+        return false;
+    uint32_t expected = inet_addr(ip);
+    if (local.ss_family == AF_INET)
+        return ((struct sockaddr_in *)&local)->sin_addr.s_addr == expected;
+#if defined(AF_INET6) && (!defined(ESP_PLATFORM) || CONFIG_LWIP_IPV6)
+    if (local.ss_family == AF_INET6) {
+        const struct in6_addr *v6 = &((struct sockaddr_in6 *)&local)->sin6_addr;
+        return IN6_IS_ADDR_V4MAPPED(v6) && !memcmp(v6->s6_addr + 12, &expected, sizeof(expected));
+    }
+#endif
+    return false;
+}
+static bool permitted(httpd_req_t *r)
+{
+    char h[32], ip[16], origin[48], expected[48];
+    if (!station(ip) || strcmp(ip, address) || !on_station_socket(r, ip) ||
+        httpd_req_get_hdr_value_str(r, "Host", h, sizeof(h)) != ESP_OK || strcmp(h, ip))
+        return false;
+    if (r->method != HTTP_POST)
+        return true;
+    snprintf(expected, sizeof(expected), "http://%s", ip);
+    return httpd_req_get_hdr_value_str(r, "Origin", origin, sizeof(origin)) == ESP_OK &&
+           !strcmp(origin, expected) &&
+           httpd_req_get_hdr_value_str(r, "X-Meter-Dashboard", h, sizeof(h)) == ESP_OK && !strcmp(h, "1");
+}
+static bool cookie(httpd_req_t *r, const char *name, uint8_t out[32])
+{
+    char buf[512];
+    if (httpd_req_get_hdr_value_str(r, "Cookie", buf, sizeof(buf)) != ESP_OK)
+        return false;
+    bool found = false;
+    char *save = NULL;
+    for (char *p = strtok_r(buf, ";", &save); p; p = strtok_r(NULL, ";", &save)) {
+        while (*p == ' ')
+            ++p;
+        if (!strncmp(p, name, strlen(name))) {
+            if (found || !decode(p + strlen(name), out))
+                return false;
+            found = true;
+        }
+    }
+    return found;
+}
+static esp_err_t deny(httpd_req_t *r)
+{
+    httpd_resp_set_status(r, "403 Forbidden");
+    return httpd_resp_sendstr(r, "Access unavailable. Scan a new code on the display.");
+}
+static bool authorized(const uint8_t session[32])
+{
+    int64_t now = seconds();
+    portENTER_CRITICAL(&lock);
+    expire_locked(now);
+
+    bool ok = meter_phone_allowed(&access_state, now, session);
+    portEXIT_CRITICAL(&lock);
+    return ok;
+}
+static esp_err_t issue_cookie(httpd_req_t *r, const uint8_t token[32], bool persistent)
+{
+    char text[65], header[192];
+    hex(text, token);
+    snprintf(header, sizeof(header), "%s%s; HttpOnly; SameSite=Strict; Path=%s",
+             persistent ? TRUST_COOKIE : COOKIE, text, persistent ? "/phone/resume; Max-Age=2592000" : "/");
+    httpd_resp_set_hdr(r, "Set-Cookie", header);
+    httpd_resp_set_type(r, "application/json");
+    return httpd_resp_sendstr(r, "{}");
+}
+static esp_err_t claim(httpd_req_t *r)
+{
+    char body[5] = {0};
+    uint8_t session[32];
+    size_t used = 0;
+    if (r->content_len != 4)
+        return deny(r);
+    while (used < 4) {
+        int n = httpd_req_recv(r, body + used, 4 - used);
+        if (n <= 0)
+            return ESP_FAIL;
+        used += n;
+    }
+
+    esp_fill_random(session, 32);
+    int64_t now = seconds();
+    portENTER_CRITICAL(&lock);
+    bool ok = meter_phone_claim(&access_state, now, body, session);
+    if (ok) pin_login = true;
+    if (!ok && access_state.phase == PHONE_CLOSED && wanted) {
+        wanted = false;
+        notice = "Access closed. Reopen for a new PIN.";
+    }
+    portEXIT_CRITICAL(&lock);
+    if (!ok)
+        return deny(r);
+    return issue_cookie(r, session, false);
+}
+static esp_err_t resume(httpd_req_t *r)
+{
+    uint8_t token[32], session[32];
+    if (!cookie(r, TRUST_COOKIE, token) || !meter_phone_trust_valid(token)) return deny(r);
+    esp_fill_random(session, sizeof(session));
+    int64_t now = seconds();
+    portENTER_CRITICAL(&lock);
+    bool ok = wanted && meter_phone_resume(&access_state, now, session);
+    if (ok) pin_login = false;
+    portEXIT_CRITICAL(&lock);
+    return ok ? issue_cookie(r, session, false) : deny(r);
+}
+static esp_err_t remember(httpd_req_t *r, const uint8_t session[32])
+{
+    /* Serialize enrollment with the physical Forget button; never persist a PIN. */
+    if (esp_lv_adapter_lock(150) != ESP_OK) return deny(r);
+    int64_t now = seconds();
+    portENTER_CRITICAL(&lock);
+    bool ok = pin_login && meter_phone_allowed(&access_state, now, session);
+    if (ok) pin_login = false;
+    portEXIT_CRITICAL(&lock);
+    uint8_t token[32];
+    if (ok) {
+        esp_fill_random(token, sizeof(token));
+        ok = meter_phone_trust_save(token);
+    }
+    esp_lv_adapter_unlock();
+    return ok ? issue_cookie(r, token, true) : deny(r);
+}
+static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
+{
+
+    if (esp_lv_adapter_lock(150) != ESP_OK) {
+        httpd_resp_set_status(r, "503 Service Unavailable");
+        return httpd_resp_sendstr(r, "Display busy. Try again.");
+    }
+    if (!authorized(session)) {
+        esp_lv_adapter_unlock();
+        return deny(r);
+    }
+    bool ok = true;
+    char report[200];
+    int n = -1;
+    if (r->method == HTTP_POST) {
+        char query[96], id[12], action[32];
+        ok = httpd_req_get_url_query_str(r, query, sizeof(query)) == ESP_OK &&
+             httpd_query_key_value(query, "id", id, sizeof(id)) == ESP_OK && !strcmp(id, "local") &&
+             httpd_query_key_value(query, "action", action, sizeof(action)) == ESP_OK &&
+             meter_ui_remote_action(action);
+    } else
+        n = meter_ui_remote_state(report, sizeof(report), "-", true);
+    esp_lv_adapter_unlock();
+    if (!ok) {
+        httpd_resp_set_status(r, "409 Conflict");
+        return httpd_resp_sendstr(r, "The display could not apply this setting.");
+    }
+    httpd_resp_set_type(r, "application/json");
+    if (r->method == HTTP_POST)
+        return httpd_resp_sendstr(r, "{}");
+    /* Bound every numeric token before conversion, including malformed firmware reports. */
+    if (n <= 0 || (size_t)n >= sizeof(report) || report[n] != '\0' || strlen(report) != (size_t)n)
+        return ESP_FAIL;
+    int values[6];
+    char *tail = report;
+    for (int i = 0; i < 6; i++) {
+        size_t digits = strspn(tail, "0123456789");
+        if (!digits || digits > (i == 0 ? 3 : 2) || tail[digits] != ':')
+            return ESP_FAIL;
+        values[i] = atoi(tail);
+        tail += digits + 1;
+    }
+    int b = values[0], night = values[1], dim = values[2], flags = values[3],
+        index = values[4], count = values[5];
+    if (b < 5 || b > 100 || night > 1 || dim > 1 || flags > 31 || index > count ||
+        (index == 0) != (count == 0) || strncmp(tail, "-:1:", 4))
+        return ESP_FAIL;
+    tail += 4;
+    char *pages = strchr(tail, ':');
+    if (pages) {
+        *pages++ = '\0';
+        if (strcmp(pages, "rb") && strcmp(pages, "br") && strcmp(pages, "r") && strcmp(pages, "b"))
+            return ESP_FAIL;
+    }
+    size_t ota_len = strlen(tail);
+    if (!ota_len || ota_len > 80 || strspn(tail, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .?!-") != ota_len)
+        return ESP_FAIL;
+    cJSON *root = cJSON_CreateObject(), *devices = cJSON_AddArrayToObject(root, "devices"),
+          *d = cJSON_CreateObject();
+    if (!root || !devices || !d) {
+        cJSON_Delete(root);
+        cJSON_Delete(d);
+        return ESP_ERR_NO_MEM;
+    }
+    cJSON_AddItemToArray(devices, d);
+    cJSON_AddStringToObject(d, "id", "local");
+    cJSON_AddStringToObject(d, "address", address);
+    cJSON_AddBoolToObject(d, "online", true);
+    cJSON_AddNumberToObject(d, "brightness", b);
+    cJSON_AddBoolToObject(d, "night", night);
+    cJSON_AddBoolToObject(d, "autoDim", dim);
+    cJSON_AddNumberToObject(d, "flags", flags);
+    cJSON_AddNumberToObject(d, "index", index);
+    cJSON_AddNumberToObject(d, "count", count);
+    cJSON_AddStringToObject(d, "ota", tail);
+    if (pages)
+        cJSON_AddStringToObject(d, "pages", pages);
+    cJSON_AddStringToObject(d, "release", esp_app_get_description()->version);
+    char *json = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    if (!json)
+        return ESP_ERR_NO_MEM;
+    esp_err_t ret = httpd_resp_sendstr(r, json);
+    cJSON_free(json);
+    return ret;
+}
+struct route {
+    const char *uri;
+    httpd_method_t method;
+    const char *type, *asset;
+    bool protected;
+    const char *asset_end; /* Binary assets have no text terminator. */
+};
+static const struct route routes[] = {{"/phone", HTTP_GET, "text/html", phone_html, false},
+                                      {"/phone.js", HTTP_GET, "text/javascript", phone_js, false},
+                                      {"/styles.css", HTTP_GET, "text/css", styles_css, false},
+                                      {"/phone/settings", HTTP_GET, "text/html", settings_html, true},
+                                      {"/settings.js", HTTP_GET, "text/javascript", settings_js, true},
+                                      {"/tiles.webp", HTTP_GET, "image/webp", tiles_webp, true, tiles_webp_end},
+                                      {"/phone/claim", HTTP_POST},
+                                      {"/phone/resume", HTTP_POST},
+                                      {"/phone/remember", HTTP_POST},
+                                      {"/phone/end", HTTP_POST},
+                                      {"/api/display-settings", HTTP_GET},
+                                      {"/api/display-settings", HTTP_POST}};
+static esp_err_t handle(httpd_req_t *r)
+{
+    const struct route *t = r->user_ctx;
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(r, "Referrer-Policy", "no-referrer");
+    httpd_resp_set_hdr(r, "X-Content-Type-Options", "nosniff");
+    httpd_resp_set_hdr(
+        r, "Content-Security-Policy",
+        "default-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    if (!permitted(r))
+        return deny(r);
+    uint8_t session[32] = {0};
+    bool ok = cookie(r, COOKIE, session) && authorized(session);
+    if (t->asset) {
+        if (t->protected && !ok)
+            return deny(r);
+        httpd_resp_set_type(r, t->type);
+        if (t->asset_end) {
+            size_t length = t->asset_end - t->asset;
+            if (r->content_len || !length || length > 256 * 1024)
+                return deny(r);
+            return httpd_resp_send(r, t->asset, length);
+        }
+        return httpd_resp_sendstr(r, t->asset);
+    }
+    if (!strcmp(t->uri, "/phone/claim"))
+        return claim(r);
+    if (!strcmp(t->uri, "/phone/resume")) {
+        if (ok) return httpd_resp_sendstr(r, "{}"); /* reload in the same live session */
+        return resume(r);
+    }
+    if (!ok)
+        return deny(r);
+    httpd_resp_set_type(r, "application/json");
+    if (!strcmp(t->uri, "/phone/remember")) return remember(r, session);
+
+    if (!strcmp(t->uri, "/phone/end")) {
+        meter_phone_cancel();
+        httpd_resp_set_hdr(r, "Set-Cookie", COOKIE "; Max-Age=0; HttpOnly; SameSite=Strict; Path=/");
+        return httpd_resp_sendstr(r, "{}");
+    }
+    return settings(r, session);
+}
+static const char *serve_once(void)
+{
+    char ip[16];
+    meter_config_t cfg = {0};
+    httpd_handle_t server = NULL;
+    const char *error = "Pair the display and connect to home Wi-Fi first.";
+    bool ready = station(ip) && meter_config_load(&cfg) == ESP_OK && meter_config_is_complete(&cfg);
+    mbedtls_platform_zeroize(&cfg, sizeof(cfg));
+
+    if (!ready)
+        goto done;
+    error = "Could not open phone settings. Close and retry.";
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.max_req_hdr_len = 2048;
+    config.max_resp_headers = 10;
+    config.max_uri_handlers = sizeof(routes) / sizeof(routes[0]);
+    config.max_open_sockets = 3;
+    config.lru_purge_enable = true;
+    config.stack_size = 8192;
+    config.task_caps = PHONE_STACK_CAPS;
+    memcpy(address, ip, sizeof(address));
+    if (httpd_start(&server, &config) != ESP_OK)
+        goto done;
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        httpd_uri_t u = {.uri = routes[i].uri,
+                         .method = routes[i].method,
+                         .handler = handle,
+                         .user_ctx = (void *)&routes[i]};
+        if (httpd_register_uri_handler(server, &u) != ESP_OK)
+            goto done;
+    }
+    char pin[5];
+    snprintf(pin, sizeof(pin), "%04u", (unsigned)(esp_random() % 10000));
+    int64_t now = seconds();
+    portENTER_CRITICAL(&lock);
+    if (wanted)
+        meter_phone_open(&access_state, now, pin);
+    portEXIT_CRITICAL(&lock);
+    mbedtls_platform_zeroize(pin, sizeof(pin));
+    error = NULL;
+    for (;;) {
+        char current[16];
+        bool same = station(current) && !strcmp(current, ip);
+        now = seconds();
+        portENTER_CRITICAL(&lock);
+        expire_locked(now);
+        bool keep = wanted && same && access_state.phase != PHONE_CLOSED;
+        if (!keep)
+            meter_phone_close(&access_state);
+        portEXIT_CRITICAL(&lock);
+        if (!keep)
+            break;
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+done:
+    if (server)
+        httpd_stop(server);
+    return error;
+}
+
+static void serve(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        const char *error = serve_once();
+        portENTER_CRITICAL(&lock);
+        meter_phone_close(&access_state);
+        if (error && wanted)
+            notice = error;
+        // A new physical open during httpd_stop must get a fresh grant.
+        worker = wanted = reopen;
+        reopen = false;
+        bool restart = worker;
+        portEXIT_CRITICAL(&lock);
+        if (!restart)
+            break;
+    }
+    vTaskDeleteWithCaps(xTaskGetCurrentTaskHandle());
+}
+void meter_phone_begin(void)
+{
+    portENTER_CRITICAL(&lock);
+    bool start = !worker;
+    if (start || !wanted) {
+        reopen = !start;
+        if (start)
+            worker = wanted = true;
+        notice = "Opening phone settings...";
+    }
+    portEXIT_CRITICAL(&lock);
+    if (start && xTaskCreateWithCaps(serve, "phone-settings", 6144, NULL, 4, NULL, PHONE_STACK_CAPS) != pdPASS) {
+        portENTER_CRITICAL(&lock);
+        worker = wanted = false;
+        notice = "Not enough memory. Close and retry.";
+        portEXIT_CRITICAL(&lock);
+    }
+}
+void meter_phone_cancel(void)
+{
+    portENTER_CRITICAL(&lock);
+    wanted = reopen = false;
+    meter_phone_close(&access_state);
+    notice = "Phone access ended.";
+    portEXIT_CRITICAL(&lock);
+}
+void meter_phone_status(char url[160], char code[5], char message[96])
+{
+    meter_phone_access_t state;
+    char ip[16] = {0};
+    int64_t now = seconds();
+    portENTER_CRITICAL(&lock);
+    expire_locked(now);
+    state = access_state;
+    const char *msg = notice;
+    if (state.phase != PHONE_CLOSED)
+        memcpy(ip, address, sizeof(ip));
+    memcpy(code, state.pin, sizeof(state.pin));
+    portEXIT_CRITICAL(&lock);
+    url[0] = 0;
+    if (state.phase == PHONE_QR) {
+        snprintf(url, 160, "http://%s/phone", ip);
+        msg = "Scan and enter this PIN on your phone.";
+    }
+
+    if (state.phase == PHONE_ACTIVE)
+        msg = "Phone connected. Access ends in 10 minutes.";
+    snprintf(message, 96, "%s", msg);
+    mbedtls_platform_zeroize(&state, sizeof(state));
+}
+void meter_phone_forget(void)
+{
+    meter_phone_cancel();
+    bool ok = meter_phone_trust_clear();
+    portENTER_CRITICAL(&lock);
+    notice = ok ? "Saved phones forgotten." : "Could not forget phones. Try again.";
+    portEXIT_CRITICAL(&lock);
+}

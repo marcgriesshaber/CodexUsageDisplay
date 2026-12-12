@@ -19,6 +19,7 @@
 #include "meter_display.h"
 #include "meter_orientation.h"
 #include "meter_ui.h"
+#include "meter_phone_trust.h"
 #include "meter_usb_setup.h"
 #include "nvs_flash.h"
 #include "nvs.h"
@@ -275,6 +276,10 @@ static const char *apply_pending_factory_reset(void)
     if (result != ESP_OK) goto failed;
 
     // Complete the reset before any network task can repopulate its credentials.
+    if (!meter_phone_trust_clear()) {
+        result = ESP_FAIL;
+        goto failed;
+    }
 #if CONFIG_METER_WIFI_STANDALONE
     result = meter_codex_account_store_clear_saved();
     if (result == ESP_OK) result = meter_wifi_standalone_clear_saved();

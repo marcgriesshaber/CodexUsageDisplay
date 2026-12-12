@@ -247,7 +247,8 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         expect('reset-cancel', ref=direct['system'])
         click(240, 433)
         click(240, 433)
-        expect('details-restored', 'usage details')
+        expect('close-first-page', overview_text, absent=('usage details',))
+        click(240, 190)
         click(370, 433)
         click(240, 352)
         click(240, 336)
@@ -289,7 +290,7 @@ def main():
         footer = text(direct['details'].crop((60, 400, 420, 470)))
         account = text(direct['account']).replace(' ', '')
         assert not any(word in overview for word in ('@', 'remaining', 'plenty', 'updated', 'settings', 'details')), overview
-        assert '@' not in details and all(word in footer for word in ('overview', 'settings')), (details, footer)
+        assert '@' not in details and not any(word in footer for word in ('overview', 'settings')), (details, footer)
         assert 'personal.owner@example.com' in account, account
     if not args.standalone and not args.burn_in:
         for scenario in ('cached', 'offline', 'setup', 'five-hour', 'no-secondary',

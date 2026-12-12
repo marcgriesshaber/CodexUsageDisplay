@@ -326,10 +326,11 @@ function sendUnauthorized(response, context) {
 async function sendStatic(response, fileName, contentType) {
   try {
     const body = await readFile(path.join(publicRoot, fileName));
+    if (fileName === 'tiles.webp' && (!body.length || body.length > 256 * 1024)) throw new Error('asset_size');
     response.writeHead(200, {
       "Cache-Control": "no-store",
       "Content-Security-Policy":
-        "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
       "Content-Type": contentType,
       "Content-Length": body.length,
       "Referrer-Policy": "no-referrer",
@@ -413,7 +414,8 @@ const server = http.createServer(async (request, response) => {
       const release = authenticatedDisplayRelease({ nonce, pairingToken: identity.pairingToken,
         release: request.headers['x-meter-release'], proof: request.headers['x-meter-release-proof'] });
       if (release && process.connected) process.send({ displayRelease: release }, () => {});
-      panelHeaders = panels.report(nonce, request.headers['x-meter-settings'], request.headers['x-meter-settings-proof'], remoteAddress, release);
+      const reportHeader = Object.hasOwn(request.headers, 'x-meter-settings-v2') ? 'x-meter-settings-v2' : 'x-meter-settings';
+      panelHeaders = panels.report(nonce, request.headers[reportHeader], request.headers[`${reportHeader}-proof`], remoteAddress, release);
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
       wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;
       authenticatedWifiPeers.delete(remoteAddress);
@@ -511,6 +513,12 @@ const server = http.createServer(async (request, response) => {
   }
 
   if (url.pathname === '/api/display-settings') return sendJson(response, 200, {devices:panels.list()});
+  if (url.pathname === '/tiles.webp') {
+    if (request.headers['transfer-encoding'] || Number(request.headers['content-length'] || 0) !== 0) {
+      return sendJson(response, 400, { error: 'bad_request' });
+    }
+    return sendStatic(response, 'tiles.webp', 'image/webp');
+  }
   if (url.pathname === '/settings') return sendStatic(response, 'settings.html', 'text/html; charset=utf-8');
   if (url.pathname === '/settings.js') return sendStatic(response, 'settings.js', 'text/javascript; charset=utf-8');
   if (url.pathname === "/app.js") {

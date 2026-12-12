@@ -6,11 +6,20 @@ Use USB only for initial setup. After pairing, power the display from a USB-C ad
 
 On the companion computer open `http://127.0.0.1:8787/` → **Device settings**. Use compatible companion **and** display firmware: 1.2.9 and earlier do not support this feature. A paired Wi-Fi display reports its settings and acknowledges changes on subsequent polls. Offline values are read-only; the dashboard never treats a queued action as applied. Select a display if more than one has connected.
 
+- **Screen lineup:** choose **+ Add widget** to open the library, then tap **+** beside the widget you want. The bin removes a widget from the lineup, not from the library; you can add it again. Drag a tile by its grip (or focus the grip and use the arrow keys) to reorder. At least one usage widget stays visible, and Settings is always last. Swipe left or right on the display to move through your pages. The thumbnails are screenshots from the display simulator, not live quota readings.
 - **Display:** change normal brightness, night mode and idle dimming. The display saves these preferences just as it does after a touch change.
 - **Account:** step through accounts on the display. Provider login remains on the computer.
 - **Wi-Fi:** open the setup screen; physically activate setup on the display and enter credentials in its protected setup portal, not in this dashboard.
 - **Software update:** check for a signed update and review an offered installation on the display. Confirm installation there.
 - **System:** view the reported release or open the factory-reset confirmation on the display. Nothing is erased from the browser.
+
+### From an iPhone on the same Wi-Fi
+
+Stay on the same trusted home Wi-Fi. Open **Settings → Phone settings** on the display, scan the QR code, and enter the four digits shown on the display in your phone browser. No certificate, app or second tap on the display is needed. The QR contains only the local address. The PIN is single-use, expires after 90 seconds and closes after three wrong guesses. To try again, leave and reopen Phone settings on the display. End access from the phone or leave the display's phone screen; sessions also end after ten minutes.
+
+Check **Remember this device** at PIN login to skip the PIN in that browser for up to 30 days. Next time, open **Phone settings** on the display and scan again. With the box unchecked, the next session needs a new PIN. **Forget phones** on the display revokes all remembered browsers and ends the current session; factory reset also clears them. Private browsing, cleared cookies or a changed display IP can require the PIN again. Remembering requires a valid device clock; if it is unavailable you can still use the PIN for this session.
+
+This temporary local page uses HTTP: the PIN, session and remembered credential are not encrypted end to end. Use it only on a trusted network; never port-forward it. Prefer a DHCP reservation for the display, and do not remember a shared phone. The page controls only this display. The computer's dashboard stays local to the computer, and destructive actions still require confirmation on the display.
 
 ## Choose the host
 

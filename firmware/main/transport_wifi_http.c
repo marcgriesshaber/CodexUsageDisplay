@@ -7,7 +7,7 @@
 #include <strings.h>
 
 #include "esp_app_desc.h"
-#include "bsp/esp-bsp.h"
+#include "esp_lv_adapter.h"
 #include "meter_ui.h"
 #include "esp_check.h"
 #include "esp_event.h"
@@ -183,10 +183,17 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
     char report[200], proof[65];
     memcpy(report, panel_session, 16);
     report[16] = ':';
-    if (!bsp_display_lock(100)) return;
+    if (esp_lv_adapter_lock(100) != ESP_OK) return;
     int n = meter_ui_remote_state(report + 17, sizeof(report) - 17, acknowledged, accepted);
-    bsp_display_unlock();
+    esp_lv_adapter_unlock();
     if (n <= 0 || (size_t)n >= sizeof(report) - 17 || !settings_mac("report", nonce, report, proof)) return;
+    /* Older companions do not parse widget layouts. Keep their signed report usable. */
+    esp_http_client_set_header(client, "X-Meter-Settings-V2", report);
+    esp_http_client_set_header(client, "X-Meter-Settings-V2-Proof", proof);
+    char *layout = strrchr(report, ':');
+    if (!layout) return;
+    *layout = '\0';
+    if (!settings_mac("report", nonce, report, proof)) return;
     esp_http_client_set_header(client, "X-Meter-Settings", report);
     esp_http_client_set_header(client, "X-Meter-Settings-Proof", proof);
 }
@@ -198,9 +205,9 @@ static void receive_settings(http_buffer_t *buffer, const char *nonce)
         !settings_mac("command", nonce, cmd, proof) || !constant_time_equal(buffer->command_proof, proof, 64)) return;
     cmd[33] = 0;
     const char *id = cmd + 17;
-    if (!is_lower_hex_string(id, 16) || !strcmp(acknowledged, id) || !bsp_display_lock(100)) return;
+    if (!is_lower_hex_string(id, 16) || !strcmp(acknowledged, id) || esp_lv_adapter_lock(100) != ESP_OK) return;
     accepted = meter_ui_remote_action(cmd + 34);
-    bsp_display_unlock();
+    esp_lv_adapter_unlock();
     memcpy(acknowledged, id, sizeof(acknowledged));
 }
 

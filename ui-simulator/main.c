@@ -11,6 +11,7 @@
 
 #include "lvgl.h"
 #include "src/drivers/sdl/lv_sdl_mouse.h"
+#include "src/drivers/sdl/lv_sdl_private.h"
 #include "src/drivers/sdl/lv_sdl_window.h"
 #include "meter_battery_model.h"
 #include "meter_ui.h"
@@ -22,6 +23,34 @@
 
 #if CONFIG_METER_OTA_ENABLED
 #include "meter_ota.h"
+#endif
+
+#if CONFIG_METER_PHONE_SETTINGS
+#include "meter_phone_server.h"
+static bool settings_phone_active, settings_phone_forgotten;
+static uint32_t settings_phone_started;
+void meter_phone_begin(void)
+{
+    settings_phone_active = true;
+    settings_phone_forgotten = false;
+    settings_phone_started = SDL_GetTicks();
+    puts("Phone fixture: begin");
+}
+void meter_phone_cancel(void)
+{
+    settings_phone_active = false;
+    puts("Phone fixture: cancel");
+}
+void meter_phone_forget(void) { settings_phone_active = false; settings_phone_forgotten = true; }
+void meter_phone_status(char url[160], char code[5], char message[96])
+{
+    const bool expired = SDL_GetTicks() - settings_phone_started >= 8000;
+    snprintf(url, 160, "%s", settings_phone_active && !expired ?
+             "http://192.0.2.1/phone" : "");
+    snprintf(code, 5, "%s", settings_phone_active && !expired ? "1234" : "");
+    snprintf(message, 96, "%s", settings_phone_forgotten ? "Saved phones forgotten." :
+             expired ? "Expired. Go back and open again." : "Scan QR. Enter this PIN on your phone.");
+}
 #endif
 
 #define SIMULATOR_WIDTH 480
@@ -523,6 +552,9 @@ static bool page_from_name(const char *name, uint8_t *page)
 #if CONFIG_METER_WIFI_STANDALONE
                                           "wifi-phone",
 #endif
+#if CONFIG_METER_PHONE_SETTINGS
+                                          "phone",
+#endif
     };
     for (uint8_t i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) {
         if (strcmp(name, sections[i]) == 0) {
@@ -584,6 +616,10 @@ int main(int argc, char **argv)
     bool protocol_fixture = false;
     bool settings_fixture = false;
     const char *account_id = "";
+    FILE *interaction_script = NULL;
+    unsigned interaction_at = 0;
+    char interaction_op[16], interaction_arg[512];
+    int interaction_x = 0, interaction_y = 0;
     for (int index = 1; index < argc; ++index) {
         if (strcmp(argv[index], "--scenario") == 0 && index + 1 < argc) {
             scenario_name = argv[++index];
@@ -597,6 +633,9 @@ int main(int argc, char **argv)
             account_id = argv[++index];
         } else if (strcmp(argv[index], "--settings-stdin") == 0) {
             settings_fixture = true;
+        } else if (strcmp(argv[index], "--interaction-script") == 0 && index + 1 < argc) {
+            interaction_script = fopen(argv[++index], "r");
+            if (!interaction_script) return EXIT_FAILURE;
         } else if (strcmp(argv[index], "--reset-fails") == 0) {
             s_reset_fails = true;
         } else {
@@ -657,6 +696,8 @@ int main(int argc, char **argv)
 #if CONFIG_METER_WIFI_STANDALONE
     phone_fixture_screenshot = screenshot_path != NULL;
 #endif
+    meter_ui_simulator_set_page(initial_page);
+    lv_refr_now(display);
     if (settings_fixture) {
         char action[64], report[200];
         while (fgets(action, sizeof(action), stdin)) {
@@ -669,8 +710,6 @@ int main(int argc, char **argv)
         SDL_Quit();
         return EXIT_SUCCESS;
     }
-    meter_ui_simulator_set_page(initial_page);
-    lv_refr_now(display);
     SDL_AddEventWatch(event_watch, NULL);
 
     puts("Codex Meter UI Simulator (firmware UI)");
@@ -684,7 +723,39 @@ int main(int argc, char **argv)
                                        ? SDL_GetTicks() + SCREENSHOT_SETTLE_MS
                                        : 0;
     uint32_t next_render_ms = SDL_GetTicks() + 1000;
+    bool interaction_pending = interaction_script && fscanf(interaction_script, "%u %15s %511s", &interaction_at, interaction_op, interaction_arg) == 3;
+    const uint32_t interaction_start = SDL_GetTicks();
     while (true) {
+        if (interaction_pending && SDL_GetTicks() - interaction_start >= interaction_at) {
+            if (!strcmp(interaction_op, "down") || !strcmp(interaction_op, "move") || !strcmp(interaction_op, "up")) {
+                if (sscanf(interaction_arg, "%d,%d", &interaction_x, &interaction_y) != 2) return EXIT_FAILURE;
+                SDL_Event motion = {.type = SDL_MOUSEMOTION};
+                motion.motion.windowID = SDL_GetWindowID(simulator_window);
+                motion.motion.x = interaction_x;
+                motion.motion.y = interaction_y;
+                lv_sdl_mouse_handler(&motion);
+                if (strcmp(interaction_op, "move")) {
+                    SDL_Event button = {.type = !strcmp(interaction_op, "down") ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP};
+                    button.button.windowID = motion.motion.windowID;
+                    button.button.button = SDL_BUTTON_LEFT;
+                    button.button.x = interaction_x;
+                    button.button.y = interaction_y;
+                    lv_sdl_mouse_handler(&button);
+                }
+            } else if (!strcmp(interaction_op, "shot")) {
+                lv_refr_now(display);
+                if (!save_screenshot(display, interaction_arg)) return EXIT_FAILURE;
+            } else if (!strcmp(interaction_op, "remote")) {
+                printf("Remote fixture: %s %d\n", interaction_arg, meter_ui_remote_action(interaction_arg));
+            } else if (!strcmp(interaction_op, "page")) {
+                meter_ui_simulator_set_page((uint8_t)atoi(interaction_arg));
+            } else if (!strcmp(interaction_op, "end")) {
+                fclose(interaction_script);
+                SDL_Quit();
+                return EXIT_SUCCESS;
+            } else return EXIT_FAILURE;
+            interaction_pending = fscanf(interaction_script, "%u %15s %511s", &interaction_at, interaction_op, interaction_arg) == 3;
+        }
         uint32_t delay_ms = lv_timer_handler();
         simulator_action_t action = s_pending_action;
         if (action != ACTION_NONE) {

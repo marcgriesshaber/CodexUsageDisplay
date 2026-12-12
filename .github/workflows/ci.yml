@@ -174,6 +174,12 @@ jobs:
           grep -Fxq CONFIG_METER_OTA_ENABLED=y firmware/sdkconfig
           if [[ "$BUILD_MODE" == ota ]]; then
             grep -Fxq CONFIG_METER_TRANSPORT_WIFI=y firmware/sdkconfig
+            grep -Fxq CONFIG_METER_PHONE_SETTINGS=y firmware/sdkconfig
+            sudo apt-get install -y libcjson1 libssl-dev
+            bash firmware/host_tests/phone_https/run.sh
+            bash firmware/host_tests/phone_trust/run.sh
+            python3 scripts/package-setup.py "$RUNNER_TEMP/shared-ui"
+            python3 test/shared-settings-assets.py firmware/build/codex_usage_meter.bin "$RUNNER_TEMP/shared-ui/CodexMeter-Setup.zip"
             grep -Fxq CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y firmware/sdkconfig
             ! grep -Fxq CONFIG_BT_ENABLED=y firmware/sdkconfig
           fi
