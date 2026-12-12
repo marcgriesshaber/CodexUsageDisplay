@@ -6,6 +6,14 @@
 #define CONFIG_METER_OTA_RELEASE_URL "https://example.invalid"
 #define pdMS_TO_TICKS(x) (x)
 #define pdPASS 1
+#define portMAX_DELAY 0xffffffffU
+typedef int StaticSemaphore_t, *SemaphoreHandle_t;
+static SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *s) { *s = 0; return s; }
+static void xSemaphoreTake(SemaphoreHandle_t s, unsigned wait) {
+    assert(s && !*s && wait == portMAX_DELAY);
+    *s = 1;
+}
+static void xSemaphoreGive(SemaphoreHandle_t s) { assert(*s); *s = 0; }
 #define ESP_OTA_IMG_PENDING_VERIFY 1
 typedef int esp_sntp_config_t, esp_ota_img_states_t;
 static unsigned calls, checks, installs;
@@ -44,10 +52,20 @@ const char _binary_meter_ota_public_pem_start[]="fixture";
 const esp_partition_t *esp_ota_get_running_partition(void) {return &running;}
 const esp_app_desc_t *esp_app_get_description(void) {static esp_app_desc_t app;return &app;}
 int64_t esp_timer_get_time(void) {return clock_us;}
-esp_err_t meter_ota_check(const char *u,const char *k,const char *v,meter_ota_offer_t *o) {(void)u;(void)k;(void)v;(void)o;++checks;return checks==1?ESP_ERR_NOT_FOUND:ESP_OK;}
-esp_err_t meter_ota_stage(const char *u,const meter_ota_offer_t *o) {(void)u;(void)o;++installs;return ESP_FAIL;}
-static void run(void) {assert(pending);void (*fn)(void *)=pending;pending=NULL;fn(NULL);}
+esp_err_t meter_ota_check(const char *u,const char *k,const char *v,meter_ota_offer_t *o) {
+    (void)u;(void)k;(void)v;(void)o;
+    assert(*network_mutex);
+    return ++checks == 1 ? ESP_ERR_NOT_FOUND : ESP_OK;
+}
+esp_err_t meter_ota_stage(const char *u,const meter_ota_offer_t *o) {
+    (void)u;(void)o;
+    assert(*network_mutex);
+    ++installs;
+    return ESP_FAIL;
+}
+static void run(void) {assert(pending);void (*fn)(void *)=pending;pending=NULL;fn(NULL);assert(!*network_mutex);}
 int main(void) {
+    meter_ota_begin_boot();
     meter_ota_on_network_ready();meter_ota_on_network_ready();assert(calls==1);run();
     clock_us=CONFIG_METER_OTA_CHECK_INTERVAL_HOURS * INT64_C(3600000000) - 1;
     meter_ota_on_network_ready();assert(!pending);

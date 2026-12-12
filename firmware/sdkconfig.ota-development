@@ -1,6 +1,7 @@
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.ota.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
-# Let large TLS allocations use PSRAM alongside the active display and Wi-Fi.
-CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
-# Keep OTA TLS off the AES DMA path while the display and Wi-Fi are active.
+# Leave internal RAM for Wi-Fi sockets and the display, even for small TLS allocations.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# Hardware SHA can require an internal DMA bounce buffer during a TLS handshake.
+CONFIG_MBEDTLS_HARDWARE_SHA=n
 CONFIG_MBEDTLS_HARDWARE_AES=n
