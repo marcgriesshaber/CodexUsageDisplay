@@ -1,4 +1,5 @@
 #include "meter_ui.h"
+#include "meter_key.h"
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -1197,6 +1198,113 @@ static bool set_preferences(uint8_t level, bool night, bool dim)
     return false;
 }
 
+static char key_map[4] = METER_KEY_DEFAULT;
+static bool (*save_key_map)(const char *);
+static meter_key_sequence_t key_sequence;
+static lv_obj_t *locator, *key_arrow;
+static lv_timer_t *locator_timer;
+static unsigned key_rotation;
+
+void meter_ui_configure_key(const char *map, bool (*save)(const char *))
+{
+    memcpy(key_map, meter_key_valid(map) ? map : METER_KEY_DEFAULT, sizeof(key_map));
+    save_key_map = save;
+}
+
+void meter_ui_key_rotation(unsigned rotation)
+{
+    // Front view with USB down: +/KEY is 10 mm right of centre on a 38.99 mm panel.
+    // Follow the same inverse transform as the touch driver.
+    static const char *const arrows[] = {LV_SYMBOL_UP, LV_SYMBOL_LEFT, LV_SYMBOL_DOWN, LV_SYMBOL_RIGHT};
+    static const int offset[][2] = {{123,-198}, {-198,-123}, {-123,198}, {198,123}};
+    if (rotation > 3) return;
+    key_rotation = rotation;
+    if (!key_arrow) return;
+    set_label_text(key_arrow, arrows[rotation]);
+    lv_obj_align(key_arrow, LV_ALIGN_CENTER, offset[rotation][0], offset[rotation][1]);
+}
+
+static void close_locator(lv_timer_t *timer)
+{
+    (void)timer;
+    if (locator_timer) lv_timer_delete(locator_timer);
+    locator_timer = NULL;
+    if (locator) lv_obj_delete(locator);
+    locator = key_arrow = NULL;
+}
+
+#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18
+static void locator_tap(lv_event_t *event)
+{
+    (void)event;
+    close_locator(NULL);
+}
+
+static bool identify_key(void)
+{
+    if (settings_section == SETTINGS_RESET || settings_section == SETTINGS_OTA_CONFIRM) {
+        if (!lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN)) return false;
+    }
+    key_sequence.waiting = false;
+    (void)meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
+    (void)apply_brightness_action(METER_ACTIVITY_WAKE);
+    if (locator_timer) { lv_timer_reset(locator_timer); return true; }
+    locator_timer = lv_timer_create(close_locator, 10000, NULL);
+    if (!locator_timer) return false;
+    locator = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(locator);
+    lv_obj_set_size(locator, 480, 480);
+    lv_obj_remove_flag(locator, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(locator, lv_color_hex(0x081C19), 0);
+    lv_obj_set_style_bg_opa(locator, LV_OPA_COVER, 0);
+    lv_obj_add_event_cb(locator, locator_tap, LV_EVENT_CLICKED, NULL);
+    const lv_color_t mint = lv_color_hex(0x86F4BE);
+    key_arrow = make_label(locator, "", &lv_font_montserrat_48, mint);
+    meter_ui_key_rotation(key_rotation);
+    lv_obj_align(make_label(locator, "ACTION BUTTON", &lv_font_montserrat_20, mint), LV_ALIGN_CENTER, 0, -72);
+    lv_obj_center(make_label(locator, "GPIO18", &lv_font_montserrat_48, lv_color_white()));
+    lv_obj_align(make_label(locator, "+/KEY  (Key 3)", &lv_font_montserrat_24, mint), LV_ALIGN_CENTER, 0, 58);
+    lv_obj_align(make_label(locator, "Tap to close", &lv_font_montserrat_20, lv_color_white()), LV_ALIGN_CENTER, 0, 132);
+    return true;
+}
+#endif
+
+static void run_key(char action)
+{
+    if (reset_restarting || reset_boot_error || locator || action == '0') return;
+    bool settings = !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+    if (settings && settings_section != SETTINGS_HOME && settings_section != SETTINGS_ACCOUNT) return;
+    if (s_ui.onboarding && !lv_obj_has_flag(s_ui.onboarding, LV_OBJ_FLAG_HIDDEN)) return;
+    (void)meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
+    (void)apply_brightness_action(METER_ACTIVITY_WAKE);
+    switch (action) {
+    case 'n': case 'p': if (step_account) step_account(action == 'n' ? 1 : -1); break;
+    case 'f': case 'b': cycle_page(action == 'f' ? 1 : -1); break;
+    case 'r': case 'u':
+        if (!strchr(meter_display_layout(page_layout), action == 'r' ? 'r' : 'b')) break;
+        lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+        set_active_page(action == 'r' ? 0 : 1);
+        break;
+    case 's': show_settings(SETTINGS_HOME); break;
+    case 't': meter_ui_remote_action(light_mode ? "theme-dark" : "theme-light"); break;
+    case 'l': set_preferences(active_brightness, !night_mode, auto_dim); break;
+    case 'd': set_preferences(active_brightness, night_mode, !auto_dim); break;
+    }
+}
+
+void meter_ui_key_tick(uint32_t now)
+{
+    if (meter_key_due(&key_sequence, now)) run_key(key_map[0]);
+}
+
+void meter_ui_key_release(bool held, uint32_t now)
+{
+    if (locator) { close_locator(NULL); return; }
+    meter_ui_key_tick(now);
+    int gesture = meter_key_release(&key_sequence, now, held, key_map[2] != '0');
+    if (gesture >= 0) run_key(key_map[gesture]);
+}
+
 int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok)
 {
     int flags = (CONFIG_METER_IDLE_DIM_SECONDS > 0) | (s_recovery_callback ? 2 : 0) | (request_factory_reset ? 16 : 0);
@@ -1207,13 +1315,30 @@ int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok)
     ota = meter_ota_status(&offered);
     flags |= 4 | (offered ? 8 : 0);
 #endif
-    return snprintf(dst, size, "%u:%d:%d:%d:%d:%d:%s:%d:%s:%s", (unsigned)active_brightness,
-                    night_mode, auto_dim, flags, account_index, account_total, ack, ok, ota, meter_display_layout(page_layout));
+    const char *bindings = "";
+#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18
+    bindings = key_map;
+#endif
+    return snprintf(dst, size, "%u:%d:%d:%d:%d:%d:%s:%d:%s:%s%s%s", (unsigned)active_brightness,
+                    night_mode, auto_dim, flags, account_index, account_total, ack, ok, ota,
+                    meter_display_layout(page_layout), *bindings ? ":" : "", bindings);
 }
 
 bool meter_ui_remote_action(const char *action)
 {
     if (!action || !settings_page || reset_restarting || reset_boot_error) return false;
+#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18
+    if (!strcmp(action, "identify-key")) return identify_key();
+    if (!strncmp(action, "key-", 4)) {
+        const char *map = action + 4;
+        if (!meter_key_valid(map)) return false;
+        if (!strcmp(key_map, map)) return true;
+        if (save_key_map && !save_key_map(map)) return false;
+        key_sequence.waiting = false;
+        memcpy(key_map, map, sizeof(key_map));
+        return true;
+    }
+#endif
     if (!strcmp(action, "theme-light") || !strcmp(action, "theme-dark")) {
         bool light = !strcmp(action, "theme-light");
         meter_display_preferences_t prefs = {active_brightness, night_mode, auto_dim, page_layout, light};

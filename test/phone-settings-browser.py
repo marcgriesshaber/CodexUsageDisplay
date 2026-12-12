@@ -29,11 +29,11 @@ def run(browser, sim, screenshot, widgets_screenshot):
     held_reads = []
     def state(action):
         sim.stdin.write(action+'\n'); sim.stdin.flush()
-        report = sim.stdout.readline().strip().split(':', 9)
-        assert len(report) == 10, report
-        b, night, dim, flags, index, count, _, ok, ota, layout = report
+        report = sim.stdout.readline().strip().split(':')
+        assert len(report) == 11, report
+        b, night, dim, flags, index, count, _, ok, ota, layout, bindings = report
         assert ok == '1', report
-        return dict(id='local', online=True, address='192.0.2.10', brightness=int(b), night=night=='1', autoDim=dim=='1', flags=int(flags), index=int(index), count=int(count), ota=ota, release='Preview', pages=layout)
+        return dict(id='local', online=True, address='192.0.2.10', brightness=int(b), night=night=='1', autoDim=dim=='1', flags=int(flags), index=int(index), count=int(count), ota=ota, release='Preview', pages=layout, bindings=bindings)
     def route(r):
         nonlocal ended, active, remembered, remember_requests, resumes, pending_pages, hold_next_read
         u = urlsplit(r.request.url)
@@ -96,6 +96,7 @@ def run(browser, sim, screenshot, widgets_screenshot):
             if extra_devices:
                 legacy = {**device, 'id':'legacy', 'address':'192.0.2.11', 'pending':False, 'online':True}
                 del legacy['pages']
+                del legacy['bindings']
                 devices.append(legacy)
             if hold_next_read:
                 hold_next_read = False
@@ -126,6 +127,33 @@ def run(browser, sim, screenshot, widgets_screenshot):
     expect(page.locator('#link')).to_have_text('Connected')
     assert claims == ['9999', '0123']
     assert remember_requests == 0
+    page.locator('nav a[href="#button"]').click()
+    expect(page.locator('#key-short')).to_have_value('n')
+    page.locator('#key-short').select_option('f')
+    page.locator('#key-hold').select_option('s')
+    page.locator('#key-double').select_option('t')
+    page.locator('#identify-key').tap()
+    expect(page.locator('#key-save')).to_be_enabled()
+    page.locator('#key-save').tap()
+    expect(page.locator('#key-hint')).to_have_text('Saved on this display')
+    assert state('read')['bindings'] == 'fst'
+    page.reload()
+    expect(page.locator('#key-double')).to_have_value('t')
+    if screenshot:
+        for width, path, mode in [(1100, '/settings', 'dark'), (390, '/phone/settings', 'light')]:
+            state('theme-'+mode)
+            page.set_viewport_size({'width':width, 'height':900 if width>400 else 844})
+            page.goto(BASE+path+'#button')
+            expect(page.locator('#key-double')).to_have_value('t')
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            page.screenshot(path=str(Path(screenshot).with_name('button-'+mode+'.png')), full_page=True, scale='css')
+        state('theme-dark'); page.reload()
+        expect(page.locator('#key-double')).to_have_value('t')
+    page.locator('#key-defaults').click()
+    assert state('read')['bindings'] == 'fst'
+    page.locator('#key-save').click()
+    expect(page.locator('#key-hint')).to_have_text('Saved on this display')
+    assert state('read')['bindings'] == 'np0'
     page.get_by_role('link', name='Appearance').click()
     expect(page.locator('#widgets')).to_be_hidden()
     for mode in ('light', 'dark'):
@@ -297,6 +325,9 @@ def run(browser, sim, screenshot, widgets_screenshot):
     page.goto(BASE+'/settings'); page.set_viewport_size({'width':1100, 'height':900})
     expect(page.locator('#panel')).to_be_visible()
     page.locator('#panel').select_option('legacy')
+    expect(page.locator('#identify-key')).to_be_disabled()
+    expect(page.locator('#key-save')).to_be_disabled()
+    expect(page.locator('#key-short')).to_have_value('')
     expect(page.locator('#widgets-state')).to_contain_text('unavailable')
     assert order.locator('li[data-key="r"], li[data-key="b"]').count() == 0
     assert page.locator('#widgets button:not([disabled])').count() == 0

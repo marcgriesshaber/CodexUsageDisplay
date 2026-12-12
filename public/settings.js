@@ -183,9 +183,56 @@ function renderWidgets(d, ready) {
   el('widgets-state').textContent = !pages ? 'Page layout unavailable. Connect a compatible display.' :
     d.pending || sending ? 'Waiting for display confirmation…' : !d.online ? 'Display offline · last saved layout' : 'Layout saved on display';
 }
+const shortcuts = [el('key-short'), el('key-hold'), el('key-double')];
+const keyActions = {
+  '0':'No action', f:'Next screen', b:'Previous screen', r:'Show usage rings', u:'Show usage bars',
+  n:'Next account', p:'Previous account', t:'Switch light / dark', l:'Toggle night mode',
+  d:'Toggle auto-dim', s:'Open settings',
+};
+const keyValue = () => shortcuts.map(select => select.value).join('');
+let keyOwner, keySaved, keyDraft;
+function renderKey(d, ready) {
+  const saved = d?.bindings;
+  const enabled = !!(ready && saved);
+  if (keyOwner !== d?.id || keySaved !== saved) {
+    keyOwner = d?.id;
+    keyDraft = keySaved = saved;
+    el('identify-hint').textContent = 'The arrow disappears after 10 seconds.';
+  }
+  shortcuts.forEach((select, i) => {
+    select.disabled = !enabled;
+    select.value = keyDraft?.[i] ?? '';
+    for (const option of select.options) {
+      option.disabled = (option.value === 'r' && !d?.pages?.includes('r')) ||
+        (option.value === 'u' && !d?.pages?.includes('b')) || (option.value === 'd' && !(d?.flags & 1));
+    }
+  });
+  el('identify-key').disabled = !enabled;
+  el('key-defaults').disabled = !enabled || keyDraft === 'np0';
+  el('key-save').disabled = !enabled || keyDraft === saved;
+  el('key-hint').textContent = !d ? 'Connect a display to customize its button.' :
+    !saved ? 'Update your display firmware to enable button shortcuts.' :
+    !d.online ? 'Display offline. Reconnect to save changes.' :
+    !ready ? 'Waiting for display confirmation…' :
+    keyDraft !== saved ? 'Unsaved changes' : 'Saved on this display';
+}
+function editKey(map) {
+  keyDraft = map;
+  const d = current();
+  renderKey(d, d?.online && !d.pending && !sending);
+}
+for (const select of shortcuts) {
+  for (const [id,label] of Object.entries(keyActions)) select.add(new Option(label,id));
+  select.onchange = () => editKey(keyValue());
+}
+el('key-defaults').onclick = () => editKey('np0');
+el('key-save').onclick = () => sendAction('key-' + keyDraft);
+el('identify-key').onclick = () => sendAction('identify-key');
+
 function render() {
   const d = current(), ready = d?.online && !d.pending && !sending;
   renderWidgets(d, ready);
+  renderKey(d, ready);
   el('picker').hidden = panels.length < 2;
   el('link').textContent = d?.online ? 'Connected' : d ? 'Offline' : 'Waiting';
   el('feedback').textContent = !d ? 'No compatible display yet. Pair over Wi-Fi and update both the companion and display. Firmware 1.2.9 cannot report settings.' : !d.online ? 'Last reported settings. Reconnect your display to make changes.' : d.pending ? 'Waiting for the display to acknowledge the request…' : d.result || 'Settings reported by your paired display.';

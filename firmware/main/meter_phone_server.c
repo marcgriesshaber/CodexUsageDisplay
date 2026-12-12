@@ -1,5 +1,6 @@
 /* Temporary HTTP endpoint for one phone on trusted home Wi-Fi. */
 #include "meter_phone_server.h"
+#include "meter_key.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -263,9 +264,15 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
         (index == 0) != (count == 0) || strncmp(tail, "-:1:", 4))
         return ESP_FAIL;
     tail += 4;
+    char *bindings = NULL;
     char *pages = strchr(tail, ':');
     if (pages) {
         *pages++ = '\0';
+        bindings = strchr(pages, ':');
+        if (bindings) {
+            *bindings++ = '\0';
+            if (!meter_key_valid(bindings)) return ESP_FAIL;
+        }
         if (strcmp(pages, "rb") && strcmp(pages, "br") && strcmp(pages, "r") && strcmp(pages, "b"))
             return ESP_FAIL;
     }
@@ -290,6 +297,7 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     cJSON_AddNumberToObject(d, "index", index);
     cJSON_AddNumberToObject(d, "count", count);
     cJSON_AddStringToObject(d, "ota", tail);
+    if (bindings) cJSON_AddStringToObject(d, "bindings", bindings);
     if (pages)
         cJSON_AddStringToObject(d, "pages", pages);
     cJSON_AddStringToObject(d, "release", esp_app_get_description()->version);

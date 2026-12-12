@@ -128,10 +128,10 @@ snapshot because it cannot interpret a no-data account list.
 The device shows the complete email returned by `account/read` by default. An explicit
 privacy-safe `-Label` replaces that email on the display. Authentication tokens,
 cookies, and auth-file contents are never displayed or sent. With two or more accounts,
-short-press GPIO18/the onboard Key3 for the next
-account and long-press it for the previous account. The selection wraps at both ends
+the default shortcuts are a short press of GPIO18/the onboard Key3 for the next
+account and a long press for the previous account. The selection wraps at both ends
 and is preserved by stable account ID when a new list arrives. With one account, both
-actions are intentionally ignored.
+account actions are intentionally ignored. Check **Settings → Button** for custom shortcuts.
 
 The onboard Key2 is not a usable GPIO0 selector: it pulls GPIO0 and `CHIP_PU` low
 together, resets the ESP32-S3, and may enter the download path. Leave

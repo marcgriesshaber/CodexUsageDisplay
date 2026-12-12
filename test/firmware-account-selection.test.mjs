@@ -55,7 +55,7 @@ test("reference-board account buttons keep GPIO0 opt-in and GPIO18 safe by defau
   assert.match(kconfig, /second pole also pulls\s+CHIP_PU low/);
   assert.match(buttons, /ACCOUNT_NEXT_GPIO GPIO_NUM_18/);
   assert.match(buttons, /ACCOUNT_PREVIOUS_GPIO GPIO_NUM_0/);
-  assert.match(buttons, /held_ms >= BUTTON_LONG_PRESS_MS[\s\S]*METER_ACCOUNT_BUTTON_PREVIOUS/);
+  assert.match(buttons, /held_ms >= BUTTON_LONG_PRESS_MS\s*\? METER_KEY_HOLD/);
   assert.match(buttons, /#if CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0[\s\S]*pins \|= 1ULL << ACCOUNT_PREVIOUS_GPIO/);
 });
 

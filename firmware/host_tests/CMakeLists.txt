@@ -101,6 +101,10 @@ add_executable(display_preferences_test display_preferences_test.c)
 target_include_directories(display_preferences_test PRIVATE ../main)
 target_compile_features(display_preferences_test PRIVATE c_std_11)
 add_test(NAME display_preferences COMMAND display_preferences_test)
+add_executable(meter_key_test meter_key_test.c)
+target_include_directories(meter_key_test PRIVATE ../main)
+target_compile_features(meter_key_test PRIVATE c_std_11)
+add_test(NAME gpio18_shortcuts COMMAND meter_key_test)
 
 add_executable(
     account_selection_test

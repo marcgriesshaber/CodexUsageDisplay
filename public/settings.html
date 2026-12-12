@@ -15,6 +15,7 @@
   <a href="#appearance"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 1 0 18Z"/></svg>Appearance</a>
   <a href="#account"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>Account</a>
   <a href="#system"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></svg>System</a>
+  <a href="#button"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="14" rx="4"/><path d="M14 3h4m-2 9v5m-2.5-2.5h5"/></svg>Button</a>
 </nav>
 <div id="preview" hidden role="group" aria-label="Display preview">
   <div id="preview-frame"><span class="tile-preview"></span></div>
@@ -60,7 +61,45 @@
   </div>
   <small id="account-hint">To add an account, sign in to Codex or Claude Code on this computer.</small>
 </section>
+<div data-page="button" hidden>
+  <section class="key-intro">
+    <div class="key-device" aria-hidden="true">
+      <i></i><i></i><i></i>
+      <svg viewBox="0 0 120 90"><path d="M91 46V11m-10 10 10-10 10 10"/></svg>
+      <b>+/KEY</b>
+    </div>
+    <div>
+      <p class="eyebrow">GPIO18 · Key 3</p>
+      <h2>Action button</h2>
+      <p>Face the screen with USB-C at the bottom. Use the rightmost button on the top edge.</p>
+      <button id="identify-key" type="button" disabled>Show arrow on display</button>
+      <small id="identify-hint" role="status">The arrow disappears after 10 seconds.</small>
+    </div>
+  </section>
+  <section class="key-editor">
+    <h2>Shortcuts</h2>
+    <p>Customize +/KEY only. Power and Boot stay unchanged.</p>
+    <div class="key-row">
+      <label for="key-short"><span aria-hidden="true">●</span>Single press<small>Press and release</small></label>
+      <select id="key-short" disabled></select>
+    </div>
+    <div class="key-row">
+      <label for="key-double"><span aria-hidden="true">● ●</span>Double press<small>Twice within 350 ms</small></label>
+      <select id="key-double" disabled></select>
+    </div>
+    <div class="key-row">
+      <label for="key-hold"><span aria-hidden="true">━━</span>Long press<small>Hold for 700 ms or more</small></label>
+      <select id="key-hold" disabled></select>
+    </div>
+    <small id="key-hint" role="status">Waiting for display…</small>
+    <div class="key-footer">
+      <button id="key-defaults" type="button" disabled>Restore defaults</button>
+      <button id="key-save" type="button" disabled>Save shortcuts</button>
+    </div>
+  </section>
+</div>
 <div data-page="system" hidden>
+<section class="system-row"><div><h2>Action button</h2><small>Single, double and long press · GPIO18</small></div><a class="back" href="#button">Customize →</a></section>
 <section class="system-row">
   <div><h2>Wi-Fi</h2><small id="address">No display connected.</small></div>
   <button data-action="wifi" disabled>Set up on display</button>

@@ -386,7 +386,11 @@ int main(int argc, char **argv)
     report_override = "65:0:1:127:1:1:-:1:idle:rb";
     list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
     CHECK(strstr(list.response, "\"flags\":127"));
+    report_override = "65:0:1:127:1:1:-:1:idle:rb:fst";
+    list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+    CHECK(strstr(list.response, "\"bindings\":\"fst\""));
     const char *bad_reports[] = {
+        "65:0:1:127:1:1:-:1:idle:rb:xyz", "65:0:1:127:1:1:-:1:idle:rb:np0:abc",
         "65:0:1:128:1:1:-:1:idle:rb", "65:0:1:63:1:1:-:1:idle:rb",
         "65:0:1:0:1:1:-:1:idle:", "65:0:1:0:1:1:-:1:idle:rr",
         "65:0:1:0:1:1:-:1:idle:bb", "65:0:1:0:1:1:-:1:idle:rb:r",
