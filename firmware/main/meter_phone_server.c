@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_err.h"
-#include "bsp/esp-bsp.h"
+#include "esp_lv_adapter.h"
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_http_server.h"
@@ -197,7 +197,7 @@ static esp_err_t resume(httpd_req_t *r)
 static esp_err_t remember(httpd_req_t *r, const uint8_t session[32])
 {
     /* Serialize enrollment with the physical Forget button; never persist a PIN. */
-    if (!bsp_display_lock(150)) return deny(r);
+    if (esp_lv_adapter_lock(150) != ESP_OK) return deny(r);
     int64_t now = seconds();
     portENTER_CRITICAL(&lock);
     bool ok = pin_login && meter_phone_allowed(&access_state, now, session);
@@ -208,18 +208,18 @@ static esp_err_t remember(httpd_req_t *r, const uint8_t session[32])
         esp_fill_random(token, sizeof(token));
         ok = meter_phone_trust_save(token);
     }
-    bsp_display_unlock();
+    esp_lv_adapter_unlock();
     return ok ? issue_cookie(r, token, true) : deny(r);
 }
 static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
 {
 
-    if (!bsp_display_lock(150)) {
+    if (esp_lv_adapter_lock(150) != ESP_OK) {
         httpd_resp_set_status(r, "503 Service Unavailable");
         return httpd_resp_sendstr(r, "Display busy. Try again.");
     }
     if (!authorized(session)) {
-        bsp_display_unlock();
+        esp_lv_adapter_unlock();
         return deny(r);
     }
     bool ok = true;
@@ -233,7 +233,7 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
              meter_ui_remote_action(action);
     } else
         n = meter_ui_remote_state(report, sizeof(report), "-", true);
-    bsp_display_unlock();
+    esp_lv_adapter_unlock();
     if (!ok) {
         httpd_resp_set_status(r, "409 Conflict");
         return httpd_resp_sendstr(r, "The display could not apply this setting.");

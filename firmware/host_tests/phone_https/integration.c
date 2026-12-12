@@ -114,6 +114,7 @@ static httpd_req_t request(const char *uri, httpd_method_t method, const char *s
             r.user_ctx = (void *)&routes[i];
     CHECK(r.user_ctx);
     CHECK(handle(&r) == expected_result);
+    CHECK(!display_locked);
     CHECK(!strcmp(hdr(&r, "Cache-Control"), "no-store"));
     CHECK(!strcmp(hdr(&r, "Referrer-Policy"), "no-referrer"));
     CHECK(!strcmp(hdr(&r, "X-Content-Type-Options"), "nosniff"));
@@ -319,7 +320,11 @@ int main(int argc, char **argv)
     CHECK(strstr(page.response, "settings.js"));
     CHECK(!strstr(page.response, grant));
     CHECK(!strstr(page.response, session + strlen(COOKIE)));
+    display_busy = true;
     httpd_req_t list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+    CHECK(!strcmp(list.status, "503 Service Unavailable"));
+    display_busy = false;
+    list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
     CHECK(strstr(list.response, "\"brightness\":65"));
     CHECK(strstr(list.response, "\"id\":\"local\""));
     CHECK(!strstr(list.response, grant));

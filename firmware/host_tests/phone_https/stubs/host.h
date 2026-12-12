@@ -76,12 +76,6 @@ static inline int esp_netif_get_ip_info(esp_netif_t *n, esp_netif_ip_info_t *i)
 }
 #define IPSTR "%u.%u.%u.%u"
 #define IP2STR(p) 127u, 0u, 0u, 1u
-static inline bool bsp_display_lock(int n)
-{
-    (void)n;
-    return true;
-}
-static inline void bsp_display_unlock(void) {}
 typedef struct {
     const char *version;
 } esp_app_desc_t;
