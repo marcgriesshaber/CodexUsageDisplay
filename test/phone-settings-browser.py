@@ -1,4 +1,4 @@
-"""Run with playwright + Chromium; synthetic endpoint, production web assets and SDL controls."""
+"""Run with Playwright with Chromium or WebKit; synthetic endpoint, production web assets and SDL controls."""
 import argparse
 import os
 from pathlib import Path
@@ -184,25 +184,34 @@ def run(browser, sim, screenshot, widgets_screenshot):
     check_order('rbs')
     page.mouse.up(); confirmed('brs')
     page.reload(); confirmed('brs')
-    # Genuine Chromium touch input exercises pointer capture and touch-action.
-    cdp = page.context.new_cdp_session(page)
-    start, end = points('r', 'b')
-    before = len(widget_commands)
-    touch(cdp, 'touchStart', start)
-    for step in range(1, 13):
-        touch(cdp, 'touchMove', tuple(start[i] + (end[i]-start[i])*step/12 for i in range(2)))
-    page.wait_for_timeout(2700)
-    assert len(widget_commands) == before and state('read')['pages'] == 'br'
-    check_order('brs')
-    touch(cdp, 'touchEnd'); confirmed('rbs')
-    # Cancellation discards the preview and restores the acknowledged order.
-    start, end = points('b', 'r')
-    before = len(widget_commands)
-    touch(cdp, 'touchStart', start); touch(cdp, 'touchMove', end)
-    touch(cdp, 'touchCancel')
-    confirmed('rbs')
-    assert len(widget_commands) == before and state('read')['pages'] == 'rb'
-    cdp.detach()
+    if browser.browser_type.name == 'chromium':
+        # Genuine Chromium touch input exercises pointer capture and touch-action.
+        cdp = page.context.new_cdp_session(page)
+        start, end = points('r', 'b')
+        before = len(widget_commands)
+        touch(cdp, 'touchStart', start)
+        for step in range(1, 13):
+            touch(cdp, 'touchMove', tuple(start[i] + (end[i]-start[i])*step/12 for i in range(2)))
+        page.wait_for_timeout(2700)
+        assert len(widget_commands) == before and state('read')['pages'] == 'br'
+        check_order('brs')
+        touch(cdp, 'touchEnd'); confirmed('rbs')
+        # Cancellation discards the preview and restores the acknowledged order.
+        start, end = points('b', 'r')
+        before = len(widget_commands)
+        touch(cdp, 'touchStart', start); touch(cdp, 'touchMove', end)
+        touch(cdp, 'touchCancel')
+        confirmed('rbs')
+        assert len(widget_commands) == before and state('read')['pages'] == 'rb'
+        cdp.detach()
+    else:
+        # WebKit has no CDP touch injection. Exercise the reverse drag via pointer events.
+        start, end = points('r', 'b')
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(*end, steps=12)
+        page.mouse.up()
+        confirmed('rbs')
     grip = tile('r').get_by_role('button', name='Reorder Usage rings', exact=True)
     grip.focus(); grip.press('ArrowDown'); confirmed('brs')
     grip.focus(); grip.press('ArrowUp'); confirmed('rbs')
@@ -319,12 +328,16 @@ def run(browser, sim, screenshot, widgets_screenshot):
 
 
 if __name__ == '__main__':
-    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('simulator'); parser.add_argument('--screenshot', help='Full actual mobile settings page'); parser.add_argument('--widgets-screenshot', help='Configured Widget pages section'); args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('simulator'); parser.add_argument('--screenshot', help='Full actual mobile settings page'); parser.add_argument('--widgets-screenshot', help='Configured Widget pages section')
+    parser.add_argument('--browser', choices=['chromium', 'webkit'], default='chromium')
+    args=parser.parse_args()
     with subprocess.Popen([args.simulator,'--settings-stdin'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env={**os.environ,'SDL_VIDEODRIVER':'dummy'}) as sim:
         try:
             with sync_playwright() as p:
-                browser=p.chromium.launch(); run(browser,sim,args.screenshot,args.widgets_screenshot); browser.close()
+                browser = getattr(p, args.browser).launch()
+                run(browser, sim, args.screenshot, args.widgets_screenshot)
+                browser.close()
         finally:
             assert sim.stdin is not None
             sim.stdin.close()
-    print('PASS: default-off remember device, opt-in, PIN-free return, remember failure continuation, no external traffic or JS storage, four-digit PIN validation, generic 403 retry, immediate Chromium handoff, shared mobile/desktop widget selection and ordering, fixed required Settings, pending/ack/rejection/offline readback, refresh persistence, old-device isolation, shared dashboard, brightness and night mode via production SDL controller, session end (HTTP transport fixture).')
+    print('PASS: default-off remember device, opt-in, PIN-free return, remember failure continuation, no external traffic or JS storage, four-digit PIN validation, generic 403 retry, immediate browser handoff, shared mobile/desktop widget selection and ordering, fixed required Settings, pending/ack/rejection/offline readback, refresh persistence, old-device isolation, shared dashboard, brightness and night mode via production SDL controller, session end (HTTP transport fixture).')
