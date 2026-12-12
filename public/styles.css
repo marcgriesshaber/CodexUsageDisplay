@@ -555,10 +555,14 @@ footer {
 .sample::before { content:''; width:31px; height:31px; border:6px solid; border-right-color:#879e9455; border-radius:50%; transform:rotate(-30deg); }
 .sample::after { content:''; width:32%; height:6px; border-radius:6px; background:currentColor; box-shadow:0 13px #81948c66; transform:translateY(-6px); }
 .preferences[data-theme=light] .danger { background:#fff2ef; border-color:#efb9b2; color:#982f23; }
+.settings .tile-arrows { display:flex; gap:2px; }
+.preferences .settings #widget-order .tile-move:enabled { color:var(--accent); background:var(--wash); }
+.preferences .settings #widget-order .tile-move:disabled { opacity:.32; }
 @media (min-width:761px) {
-  .preferences .settings #widget-order .widget-tile { grid-template-columns:84px minmax(0,1fr) 44px 44px; grid-template-rows:auto; padding:12px; gap:16px; }
+  .preferences .settings #widget-order .widget-tile { grid-template-columns:84px minmax(0,1fr) 44px 90px 44px; grid-template-rows:auto; padding:12px; gap:8px; }
   .preferences .settings #widget-order .widget-tile > * { grid-row:1; align-self:center; }
-  .preferences .settings #widget-order :is(.tile-toggle,.tile-lock) { grid-column:4; }
+  .preferences .settings #widget-order .tile-arrows { grid-column:4; }
+  .preferences .settings #widget-order :is(.tile-toggle,.tile-lock) { grid-column:5; }
 }
 @media (max-width:760px) {
   .preferences .settings { padding:15px 12px; }
@@ -573,4 +577,6 @@ footer {
   .preferences .settings #phone-end { margin:0 0 10px; }
   .preferences .settings .widget-tile { grid-template-columns:min(24vw,104px) minmax(0,1fr) 44px; gap:6px; }
   .sample { gap:6px; }
+  .settings #widget-order .widget-tile:not([data-key=s]) .tile-copy { grid-row:1; }
+  .settings .tile-arrows { grid-column:2; grid-row:2; }
 }

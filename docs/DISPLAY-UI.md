@@ -18,7 +18,8 @@ These are display pixels, not a claim of WCAG certification.
   connected. There is no manual quota refresh or device login to initiate.
   Settings → Account shows the active account label when available.
 - **Widgets:** choose rings, bars, or both in either order. Settings stays last.
-  On a phone or computer, drag the tiles or use the arrow keys on a reorder handle.
+  On a phone or computer, drag a tile, tap its up or down arrow, or focus a tile control
+  and press ↑ or ↓. Keyboard focus follows the moved widget after confirmation.
 - **System → Wi-Fi (standalone):** choose **Set up with phone** to start the display's
   temporary hotspot. On the phone, join the hotspot shown on the display, then
   use Espressif's **ESP SoftAP Provisioning** iOS app (not Safari). Choose manual
