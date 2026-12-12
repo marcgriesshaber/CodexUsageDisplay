@@ -1,0 +1,45 @@
+name: PR43 native service round trip
+on:
+  push:
+    branches: [preview/pr43-service]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    strategy:
+      matrix:
+        shell: [powershell.exe, pwsh.exe]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install shipped stable, switch to PR over irm, restore original service
+        shell: python
+        env:
+          TEST_SHELL: ${{ matrix.shell }}
+        run: |
+          import os, subprocess as sp, json, shutil, hashlib, zipfile, io, time
+          from pathlib import Path
+          from urllib.request import urlopen
+          root=Path.home()/'.codex-meter-releases'; assert not root.exists()
+          slot=root/'slot-test'; data=urlopen('https://github.com/marcgriesshaber/CodexUsageDisplay/releases/download/1.2.11/CodexMeter-Setup.zip',timeout=40).read(); assert hashlib.sha256(data).hexdigest()=='445f1185be5d1f3986a43f0b6f253f8b1fffcc1990bddd5ca40713a0ddf91c5c'
+          zipfile.ZipFile(io.BytesIO(data)).extractall(slot); (slot/'.managed').touch()
+          state=root/'current.json'; state.write_text(json.dumps(dict(tag='1.2.11',slot=slot.name,anchor=slot.name,digest=hashlib.sha256(data).hexdigest())),encoding='ascii'); original=state.read_bytes()
+          env=os.environ.copy(); env.pop('PSModulePath',None); env.update(CODEX_EXECUTABLE=shutil.which('node.exe'),CLAUDE_EXECUTABLE=shutil.which('node.exe'))
+          manager=['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(slot/'scripts/windows-service.ps1'),'-Action']; sp.run([*manager,'Install','-NodePath',env['CODEX_EXECUTABLE']],env=env,check=True)
+          url=f'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/{env["GITHUB_SHA"]}/preview/service.ps1'; cmd=f"$ErrorActionPreference='Stop'; irm {url} -UseBasicParsing -TimeoutSec 30 | iex"; shell=[env['TEST_SHELL'],'-NoProfile','-Command',cmd]
+          def health(): return json.load(urlopen('http://127.0.0.1:8787/healthz',timeout=3))
+          for i in range(50):
+              try:
+                  if health()['release']=='1.2.11': break
+              except OSError: pass
+              time.sleep(.5)
+          assert health()['release']=='1.2.11'
+          identity=Path(env['LOCALAPPDATA'])/'CodexUsageMeter/host.json'; before=identity.read_bytes()
+          sp.run(shell,input='I\n',text=True,env=env,check=True,timeout=120)
+          assert hashlib.sha256(urlopen('http://127.0.0.1:8787/settings.js').read()).hexdigest()=='d5800ae511f6276bc9a441f2f52dee3fb6ed598181d95591e805fbe96ca4afb4' and health()['release'] is None
+          sp.run(shell,input='R\n',text=True,env=env,check=True,timeout=120)
+          assert health()['release']=='1.2.11' and identity.read_bytes()==before and state.read_bytes()==original
+          print('Public irm: Stable -> actual PR worker -> Stable; SCM, HTTP content, identity and release record verified.')
