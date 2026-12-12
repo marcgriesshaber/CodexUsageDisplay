@@ -1213,15 +1213,20 @@ void meter_ui_configure_key(const char *map, bool (*save)(const char *))
 
 void meter_ui_key_rotation(unsigned rotation)
 {
-    // Front view with USB down: +/KEY is 10 mm right of centre on a 38.99 mm panel.
-    // Follow the same inverse transform as the touch driver.
-    static const char *const arrows[] = {LV_SYMBOL_UP, LV_SYMBOL_LEFT, LV_SYMBOL_DOWN, LV_SYMBOL_RIGHT};
-    static const int offset[][2] = {{123,-198}, {-198,-123}, {-123,198}, {198,123}};
+    // Panel zero: USB-C right, speaker up. +/KEY is the upper left button,
+    // 10 mm above centre (123 px). Apply the touch driver's inverse rotation.
+    static const char *const arrows[] = {LV_SYMBOL_LEFT, LV_SYMBOL_DOWN, LV_SYMBOL_RIGHT, LV_SYMBOL_UP};
     if (rotation > 3) return;
     key_rotation = rotation;
     if (!key_arrow) return;
     set_label_text(key_arrow, arrows[rotation]);
-    lv_obj_align(key_arrow, LV_ALIGN_CENTER, offset[rotation][0], offset[rotation][1]);
+    int x = -198, y = -123;
+    for (unsigned i = 0; i < rotation; ++i) {
+        int previous_x = x;
+        x = y;
+        y = -previous_x;
+    }
+    lv_obj_align(key_arrow, LV_ALIGN_CENTER, x, y);
 }
 
 static void close_locator(lv_timer_t *timer)
