@@ -9,6 +9,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 8
     strategy:
+      fail-fast: false
       matrix:
         shell: [powershell.exe, pwsh.exe]
     steps:
@@ -30,7 +31,12 @@ jobs:
           env=os.environ.copy(); env.pop('PSModulePath',None); env.update(CODEX_EXECUTABLE=shutil.which('node.exe'),CLAUDE_EXECUTABLE=shutil.which('node.exe'))
           manager=['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(slot/'scripts/windows-service.ps1'),'-Action']; sp.run([*manager,'Install','-NodePath',env['CODEX_EXECUTABLE']],env=env,check=True)
           url=f'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/{env["GITHUB_SHA"]}/preview/service.ps1'; cmd=f"$ErrorActionPreference='Stop'; irm {url} -UseBasicParsing -TimeoutSec 30 | iex"; shell=[env['TEST_SHELL'],'-NoProfile','-Command',cmd]
-          def health(): return json.load(urlopen('http://127.0.0.1:8787/healthz',timeout=3))
+          from urllib.error import HTTPError
+          def health():
+              try: return json.load(urlopen('http://127.0.0.1:8787/healthz',timeout=3))
+              except HTTPError as e:
+                  if e.code!=503: raise
+                  return json.load(e)
           for i in range(50):
               try:
                   if health()['release']=='1.2.11': break

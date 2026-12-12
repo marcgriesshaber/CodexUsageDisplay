@@ -29,7 +29,9 @@ param([switch]$Restore)
     }
     function Health($preview) {
         for ($i=0;$i -lt 25;$i++) { try {
-            $h = Invoke-RestMethod 'http://127.0.0.1:8787/healthz' -TimeoutSec 2
+            $req=[Net.HttpWebRequest]::Create('http://127.0.0.1:8787/healthz'); $req.Proxy=$null; $req.Timeout=2000; $req.AllowAutoRedirect=$false
+            try { $resp=$req.GetResponse() } catch [Net.WebException] { $resp=$_.Exception.Response; if (!$resp -or [int]$resp.StatusCode -ne 503) { throw } }
+            try { $reader=New-Object IO.StreamReader($resp.GetResponseStream()); try { $h=$reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() } } finally { $resp.Dispose() }
             if ($h.v -eq 1 -and $h.transport.wifi -eq 'listening') {
                 if (!$preview -and $h.release -eq '1.2.11') { return }
                 if ($preview -and !$h.release) {
