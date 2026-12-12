@@ -25,6 +25,8 @@
 
 ## 🖼️ Screenshots and compatibility
 
+- [ ] For added, changed or removed display screens: I completed the [Screen lineup review](../CONTRIBUTING.md#display-screens-and-screen-lineup) for phone and companion. Screenshots/test results are below, or I explain why the editor is unaffected.
+
 <!-- Include overview/detail screenshots for UI changes. Describe host/firmware compatibility for protocol changes. -->
 
 ## 🔐 Security checklist

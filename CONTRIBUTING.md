@@ -43,6 +43,14 @@ A hardware-port contribution should:
 - When a host-protocol change requires a matching firmware change, include both
   in the same pull request and document the compatibility impact.
 
+## Display screens and Screen lineup
+
+A display screen change is not complete until **Device settings → Screen lineup** matches the firmware. When adding, changing, renaming or removing a screen, review the shared editor in the **same PR**. Do not defer the editor or its preview to a follow-up.
+
+- **New or removed swipe page:** add or remove its tile, label and preview in the shared editor (`public/settings.html`, `public/settings.js`, `public/styles.css`, `public/tiles.webp`). Keep the firmware's saved layout and the phone and companion settings APIs in sync. Existing saved layouts must still open a valid page. A setup prompt or confirmation dialog is not a swipe page and does not get its own tile.
+- **Changed appearance or behavior:** regenerate the affected preview from the current [SDL simulator](ui-simulator/README.md) with sample data. Update the tile text or controls if their meaning changed. If nothing in the editor needs to change, explain why in the PR rather than making an empty edit.
+- **Review before merge:** verify the saved order on the display, that hidden pages are skipped and can be restored, that the last usage page cannot be hidden, and that Settings stays last. Check the shared editor from both entry points (phone and companion). Include a current simulator capture and browser screenshot for visible changes. Use [the swipe test](ui-simulator/check-widget-swipes.py), [browser test](test/phone-settings-browser.py) and [packaged asset comparison](test/shared-settings-assets.py) as applicable.
+
 ## ✅ Test matrix
 
 Run the checks that match your changes and record the results in the pull
