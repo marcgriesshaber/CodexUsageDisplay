@@ -77,18 +77,18 @@ static bool rotation_to_bsp(
      * inverse of the physical picture direction observed on the assembled
      * board. Keep the rest of the application in physical display coordinates.
      */
-    switch (rotation) {
+    switch (meter_panel_rotation(rotation)) {
     case METER_ROTATION_0:
         *bsp_rotation = BSP_DISPLAY_ROTATE_0;
         return true;
     case METER_ROTATION_90:
-        *bsp_rotation = BSP_DISPLAY_ROTATE_270;
+        *bsp_rotation = BSP_DISPLAY_ROTATE_90;
         return true;
     case METER_ROTATION_180:
         *bsp_rotation = BSP_DISPLAY_ROTATE_180;
         return true;
     case METER_ROTATION_270:
-        *bsp_rotation = BSP_DISPLAY_ROTATE_90;
+        *bsp_rotation = BSP_DISPLAY_ROTATE_270;
         return true;
     default:
         return false;
@@ -231,7 +231,8 @@ esp_err_t meter_display_set_rotation(meter_rotation_t rotation)
     lv_obj_t *screen = lv_display_get_screen_active(s_display);
     if (screen) {
         lv_obj_invalidate(screen);
-        lv_refr_now(s_display);
+        /* Let LVGL refresh after the timer updates the top-layer locator,
+         * rather than flushing a frame with the previous arrow. */
     }
     if (previous == METER_ROTATION_INVALID) {
         ESP_LOGI(TAG, "Display and touch rotation initialized to %d degrees",
