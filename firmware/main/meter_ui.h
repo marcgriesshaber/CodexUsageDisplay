@@ -19,6 +19,10 @@ int meter_ui_initial_brightness(void);
 bool meter_ui_remote_action(const char *action);
 int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok);
 void meter_ui_set_account_step(bool (*callback)(int));
+void meter_ui_configure_key(const char *map, bool (*save)(const char *));
+void meter_ui_key_release(bool held, uint32_t now);
+void meter_ui_key_tick(uint32_t now);
+void meter_ui_key_rotation(unsigned rotation);
 void meter_ui_configure_reset(bool (*request_reset)(void), const char *boot_error);
 void meter_ui_set_recovery_callback(meter_ui_recovery_callback_t callback,
                                     void *context);

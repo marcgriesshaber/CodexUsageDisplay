@@ -5,6 +5,7 @@
 typedef enum {
     METER_ACCOUNT_BUTTON_PREVIOUS = -1,
     METER_ACCOUNT_BUTTON_NEXT = 1,
+    METER_KEY_HOLD = 2,
 } meter_account_button_action_t;
 
 typedef void (*meter_account_button_callback_t)(

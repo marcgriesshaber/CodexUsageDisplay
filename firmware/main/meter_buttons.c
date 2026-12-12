@@ -93,7 +93,7 @@ static void buttons_task(void *argument)
 #if CONFIG_METER_ACCOUNT_BUTTON_GPIO18
         if (update_button(&next, now, &held_ms)) {
             meter_account_button_action_t action =
-                held_ms >= BUTTON_LONG_PRESS_MS ? METER_ACCOUNT_BUTTON_PREVIOUS
+                held_ms >= BUTTON_LONG_PRESS_MS ? METER_KEY_HOLD
                                                 : METER_ACCOUNT_BUTTON_NEXT;
             s_callback(action, s_context);
         }
@@ -150,7 +150,7 @@ esp_err_t meter_buttons_start(
         return ESP_ERR_NO_MEM;
     }
 #if CONFIG_METER_ACCOUNT_BUTTON_GPIO18
-    ESP_LOGI(TAG, "%s", "GPIO18 account selector ready: short=next, long=previous");
+    ESP_LOGI(TAG, "%s", "GPIO18 shortcuts ready");
 #endif
     return ESP_OK;
 }

@@ -414,7 +414,7 @@ const server = http.createServer(async (request, response) => {
       const release = authenticatedDisplayRelease({ nonce, pairingToken: identity.pairingToken,
         release: request.headers['x-meter-release'], proof: request.headers['x-meter-release-proof'] });
       if (release && process.connected) process.send({ displayRelease: release }, () => {});
-      const reportHeader = Object.hasOwn(request.headers, 'x-meter-settings-v2') ? 'x-meter-settings-v2' : 'x-meter-settings';
+      const reportHeader = ['x-meter-settings-v3','x-meter-settings-v2','x-meter-settings'].find(name => Object.hasOwn(request.headers,name));
       panelHeaders = panels.report(nonce, request.headers[reportHeader], request.headers[`${reportHeader}-proof`], remoteAddress, release);
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
       wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;

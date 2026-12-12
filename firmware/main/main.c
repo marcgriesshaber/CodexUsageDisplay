@@ -10,6 +10,8 @@
 #include "bsp/esp-bsp.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/queue.h"
+#include "esp_timer.h"
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "meter_account_selection.h"
@@ -41,6 +43,7 @@
 #define ROTATION_APPLY_PERIOD_MS 100
 #define DISPLAY_STORE "display"
 #define DISPLAY_PREFERENCES "preferences"
+#define KEY_BINDINGS "key18"
 #define RESET_PENDING "reset_pending"
 
 static const char *TAG = "usage_meter";
@@ -137,10 +140,29 @@ static bool step_display_account(int direction)
 }
 
 #if CONFIG_METER_ACCOUNT_BUTTON_GPIO18 || CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0
+typedef struct {
+    meter_account_button_action_t action;
+    uint32_t time;
+} key_event_t;
+static QueueHandle_t key_events;
+
 static void on_account_button(meter_account_button_action_t action, void *context)
 {
     (void)context;
-    step_display_account(action == METER_ACCOUNT_BUTTON_PREVIOUS ? -1 : 1);
+    key_event_t event = {action, (uint32_t)(esp_timer_get_time() / 1000)};
+    xQueueSend(key_events, &event, 0);
+}
+
+// All navigation, display changes and persistence run on the LVGL thread.
+static void handle_keys(lv_timer_t *timer)
+{
+    (void)timer;
+    key_event_t event;
+    while (xQueueReceive(key_events, &event, 0)) {
+        if (event.action == METER_ACCOUNT_BUTTON_PREVIOUS) step_display_account(-1); // external GPIO0
+        else meter_ui_key_release(event.action == METER_KEY_HOLD, event.time);
+    }
+    meter_ui_key_tick((uint32_t)(esp_timer_get_time() / 1000));
 }
 #endif
 
@@ -200,7 +222,7 @@ static void rotation_timer_cb(lv_timer_t *timer)
     (void)timer;
     meter_rotation_t rotation;
     if (meter_orientation_get_rotation(&rotation)) {
-        (void)meter_display_set_rotation(rotation);
+        if (meter_display_set_rotation(rotation) == ESP_OK) meter_ui_key_rotation(rotation);
     }
 }
 #endif
@@ -232,14 +254,28 @@ static bool save_display_settings(meter_display_preferences_t prefs)
     return result == ESP_OK;
 }
 
+static bool save_key(const char *map)
+{
+    nvs_handle_t handle;
+    if (nvs_open(DISPLAY_STORE, NVS_READWRITE, &handle) != ESP_OK) return false;
+    esp_err_t result = nvs_set_str(handle, KEY_BINDINGS, map);
+    if (result == ESP_OK) result = nvs_commit(handle);
+    nvs_close(handle);
+    return result == ESP_OK;
+}
+
 static void load_display_settings(void)
 {
+    char map[4] = {0};
+    size_t size = sizeof(map);
     uint16_t value = CONFIG_METER_BRIGHTNESS;
     nvs_handle_t handle;
     if (nvs_open(DISPLAY_STORE, NVS_READONLY, &handle) == ESP_OK) {
         (void)nvs_get_u16(handle, DISPLAY_PREFERENCES, &value);
+        if (nvs_get_str(handle, KEY_BINDINGS, map, &size) != ESP_OK) map[0] = 0;
         nvs_close(handle);
     }
+    meter_ui_configure_key(map, save_key);
     meter_ui_configure_display(meter_display_preferences_decode(value),
                                save_display_settings, esp_app_get_description()->version);
 }
@@ -291,6 +327,8 @@ static const char *apply_pending_factory_reset(void)
     if (result != ESP_OK) goto failed;
     result = nvs_erase_key(handle, DISPLAY_PREFERENCES);
     if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
+    if (result == ESP_OK) result = nvs_erase_key(handle, KEY_BINDINGS);
+    if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
     if (result == ESP_OK) result = nvs_commit(handle);
     if (result == ESP_OK) result = nvs_erase_key(handle, RESET_PENDING);
     if (result == ESP_OK) result = nvs_commit(handle);
@@ -330,6 +368,10 @@ void app_main(void)
 #endif
     meter_ui_create(display);
     meter_ui_set_account_step(step_display_account);
+#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18 || CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0
+    key_events = xQueueCreate(8, sizeof(key_event_t));
+    ESP_ERROR_CHECK(key_events && lv_timer_create(handle_keys, 25, NULL) ? ESP_OK : ESP_ERR_NO_MEM);
+#endif
 #if !CONFIG_METER_WIFI_STANDALONE
     if (!reset_error) meter_ui_set_recovery_callback(setup_recovery_requested, NULL);
 #if CONFIG_METER_TRANSPORT_BLE

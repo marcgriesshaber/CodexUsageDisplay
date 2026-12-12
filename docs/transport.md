@@ -124,7 +124,7 @@ while healthy accounts continue to refresh.
 
 Firmware shows that account identity below both page titles. Multiple accounts add a
 position such as `WORK | 2/3`; one account shows only the label and disables list
-switching. GPIO18/the onboard Key3 selects next on a short press and previous on
+switching. By default, GPIO18/the onboard Key3 selects next on a short press and previous on
 a long press of at least 700 ms. The onboard Key2 cannot serve as a GPIO0 input
 because it also pulls `CHIP_PU` low and resets the chip. The default-disabled
 `CONFIG_METER_EXTERNAL_PREVIOUS_BUTTON_GPIO0` option is only for a separate

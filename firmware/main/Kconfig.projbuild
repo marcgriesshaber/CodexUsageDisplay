@@ -148,10 +148,11 @@ endmenu
 menu "Account selection"
 
 config METER_ACCOUNT_BUTTON_GPIO18
-    bool "Use onboard GPIO18 Key3 for account selection"
+    bool "Enable onboard GPIO18 Key3 shortcuts"
     default y
     help
-        Uses the board's normal user key as an active-low account selector.
+        The active-low user key defaults to account selection. Change the
+        short, double and long press actions in web settings. By default:
         A short press selects the next account and a press held for at least
         700 ms selects the previous account. Both gestures are ignored when
         the host provides only one account.

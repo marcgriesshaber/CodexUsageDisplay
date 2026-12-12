@@ -187,7 +187,15 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
     int n = meter_ui_remote_state(report + 17, sizeof(report) - 17, acknowledged, accepted);
     esp_lv_adapter_unlock();
     if (n <= 0 || (size_t)n >= sizeof(report) - 17 || !settings_mac("report", nonce, report, proof)) return;
-    /* Older companions do not parse widget layouts. Keep their signed report usable. */
+    /* Each generation has its own signature. Do not change the legacy payloads. */
+#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18
+    esp_http_client_set_header(client, "X-Meter-Settings-V3", report);
+    esp_http_client_set_header(client, "X-Meter-Settings-V3-Proof", proof);
+    char *key = strrchr(report, ':');
+    if (!key) return;
+    *key = '\0';
+    if (!settings_mac("report", nonce, report, proof)) return;
+#endif
     esp_http_client_set_header(client, "X-Meter-Settings-V2", report);
     esp_http_client_set_header(client, "X-Meter-Settings-V2-Proof", proof);
     char *layout = strrchr(report, ':');
@@ -302,7 +310,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_
         .user_data = buffer,
         .timeout_ms = 8000,
         .buffer_size = 1024,
-        .buffer_size_tx = 1536,
+        .buffer_size_tx = 2048,
         .disable_auto_redirect = true,
     };
 

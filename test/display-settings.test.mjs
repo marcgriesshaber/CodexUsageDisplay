@@ -30,6 +30,21 @@ test('shared production UI applies remote preferences and rejects invalid values
   assert.equal(rows.length,6);assert.deepEqual(rows[2].slice(0,3),['55','1','0']);assert.equal(rows[3][7],'0');assert.equal(rows[4][7],'1');assert.deepEqual(rows[5].slice(0,3),['55','1','0']);
 });
 
+test('only signed GPIO18-capable reports enable shortcuts and identification', () => {
+  const s = displaySettings(key);
+  const poll = text => s.report(nonce, text, settingsProof(key,'report',nonce,text), 'local');
+  poll(report()+':rb');
+  for (const action of ['key-fst','identify-key']) assert.equal(s.enqueue(id,action),400);
+  poll(report()+':rb:np0');
+  assert.equal(s.list()[0].bindings,'np0');
+  for (const action of ['key-xxx','key-fff0','key-0','key-reset','key-boot','key-fst\n']) assert.equal(s.enqueue(id,action),400);
+  assert.equal(s.enqueue(id,'key-fst'),202);
+  const token = poll(report()+':rb:np0')['X-Meter-Command'].split(':')[1];
+  poll(report(id,token)+':rb:fst');
+  assert.equal(s.list()[0].bindings,'fst');
+  assert.equal(s.enqueue(id,'identify-key'),202);
+});
+
 test('themes require a capable panel and a valid signed selection', () => {
   const s = displaySettings(key);
   function poll(flags) {

@@ -756,6 +756,11 @@ int main(int argc, char **argv)
             } else if (!strcmp(interaction_op, "shot")) {
                 lv_refr_now(display);
                 if (!save_screenshot(display, interaction_arg)) return EXIT_FAILURE;
+            } else if (!strcmp(interaction_op, "key18")) {
+                meter_ui_key_release(!strcmp(interaction_arg, "hold"), interaction_at);
+                render_fixture(&state);
+            } else if (!strcmp(interaction_op, "rotate-key")) {
+                meter_ui_key_rotation((unsigned)atoi(interaction_arg));
             } else if (!strcmp(interaction_op, "remote")) {
                 printf("Remote fixture: %s %d\n", interaction_arg, meter_ui_remote_action(interaction_arg));
             } else if (!strcmp(interaction_op, "page")) {
@@ -767,6 +772,7 @@ int main(int argc, char **argv)
             } else return EXIT_FAILURE;
             interaction_pending = fscanf(interaction_script, "%u %15s %511s", &interaction_at, interaction_op, interaction_arg) == 3;
         }
+        meter_ui_key_tick(SDL_GetTicks() - interaction_start);
         uint32_t delay_ms = lv_timer_handler();
         simulator_action_t action = s_pending_action;
         if (action != ACTION_NONE) {
