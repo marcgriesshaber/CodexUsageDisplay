@@ -1,6 +1,19 @@
 const el = id => document.getElementById(id);
 const buttons = [...document.querySelectorAll('[data-action]')];
 const phone = location.pathname === '/phone/settings';
+const navigation = [...document.querySelectorAll('nav a')];
+function navigate() {
+  const active = navigation.find(link => link.hash === location.hash) || navigation[0];
+  for (const link of navigation) {
+    if (link === active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  for (const panel of document.querySelectorAll('[data-page]')) panel.hidden = panel.dataset.page !== active.hash.slice(1);
+  document.title = `${active.textContent} · Device settings · CodexMeter`;
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', navigate);
+navigate();
 let ended = false;
 if (phone) {
   el('dashboard-link').hidden = true;
@@ -138,9 +151,15 @@ function render() {
   el('account').textContent = d?.count ? `Account ${d.index} of ${d.count}` : 'No account reported.';
   el('ota').textContent = d?.ota || 'No update status reported.';
   el('version').textContent = `Firmware: ${d?.release || '—'}`;
-  const flag = {dim:1,wifi:2,check:4,install:8,reset:16};
+  const theme = d?.flags & 32 ? 'light' : 'dark';
+  document.body.dataset.theme = theme;
+  el('theme-hint').hidden = !d || !!(d.flags & 64);
+  el('link').classList.toggle('online', !!d?.online);
+  el('feedback').hidden = !!(d?.online && !d.pending && (!d.result || d.result === 'Display acknowledged'));
+  const flag = {dim:1,wifi:2,check:4,install:8,reset:16,'theme-light':64,'theme-dark':64};
   for (const b of buttons) {
     const a = b.dataset.action;
+    if (a.startsWith('theme-')) b.setAttribute('aria-pressed', String(!!(d?.flags & 64) && a === `theme-${theme}`));
     b.disabled = !ready || (flag[a] && !(d.flags & flag[a])) || (['next','previous'].includes(a) && d.count < 2);
     if (a === 'night' || a === 'dim') {
       const on = d && (a === 'night' ? d.night : d.autoDim);
@@ -171,7 +190,13 @@ async function sendAction(a) {
   if (a==='dim') a+=d.autoDim?'-0':'-1';
   ++refreshSequence; sending=true;render();let failed=false;
   try {const r=await fetch('/api/display-settings?'+new URLSearchParams({id:d.id,action:a}),{method:'POST',referrerPolicy:'same-origin',credentials:'same-origin',headers:{'X-Meter-Dashboard':'1'}});if(expired(r)) return;failed=!r.ok;} catch {failed=true;}
-  sending=false;edited=false;await refresh();if(failed) el('feedback').textContent='Request not accepted. Check the display connection and retry.';
+  sending=false;
+  if (!failed && a.startsWith('brightness-')) edited=false;
+  await refresh();
+  if (failed) {
+    el('feedback').hidden=false;
+    el('feedback').textContent='Request not accepted. Check the display connection and retry.';
+  }
 }
 for (const b of buttons) b.onclick = () => sendAction(b.dataset.action);
 async function poll(){if(ended)return;await refresh();if(!ended)setTimeout(poll,2500);} poll();

@@ -126,10 +126,25 @@ def run(browser, sim, screenshot, widgets_screenshot):
     expect(page.locator('#link')).to_have_text('Connected')
     assert claims == ['9999', '0123']
     assert remember_requests == 0
+    page.get_by_role('link', name='Appearance').click()
+    expect(page.locator('#widgets')).to_be_hidden()
+    for mode in ('light', 'dark'):
+        page.locator(f'[data-action="theme-{mode}"]').click()
+        expect(page.locator('body')).to_have_attribute('data-theme', mode)
+        assert bool(state('read')['flags'] & 32) == (mode == 'light')
+        page.reload()
+        expect(page.locator(f'[data-action="theme-{mode}"]')).to_have_attribute('aria-pressed','true')
     page.locator('#brightness').fill('55'); page.get_by_role('button',name='Apply').click()
     expect(page.locator('#level')).to_have_text('55%'); assert state('read')['brightness']==55
     old=state('read')['night']; page.get_by_role('switch',name='Night mode').click(); expect(page.locator('#night-switch')).to_have_attribute('aria-checked',str(not old).lower()); assert state('read')['night']!=old
-    for name in ['Display','Wi-Fi','Account','Software update','System']: expect(page.get_by_role('heading',name=name,exact=True)).to_be_visible()
+    for group, headings in [('Appearance',['Display']),('Account',['Account']),('System',['Wi-Fi','Software update','System']),('Widgets',['Screen lineup'])]:
+        page.get_by_role('link', name=group).click()
+        for name in headings: expect(page.get_by_role('heading',name=name,exact=True)).to_be_visible()
+        assert page.locator('[data-page]:visible').count() == 1
+        if group == 'Account':
+            for action, index in [('next',2), ('previous',1)]:
+                page.locator(f'[data-action={action}]').click()
+                expect(page.locator('#account')).to_have_text(f'Account {index} of 2')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     # Production screenshot tiles, with device readback as the committed order.
     order = page.locator('#widget-order')

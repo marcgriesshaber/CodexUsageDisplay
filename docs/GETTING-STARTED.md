@@ -62,7 +62,7 @@ curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Code
 
 ## Updates and troubleshooting
 
-- **Firmware:** Moving from 1.0.0 to 1.1.0 requires the one-time [USB OTA migration](INSTALLATION.md), which preserves Wi-Fi and pairing. You can then check for signed updates under **Settings → Software update**. The device installs only after you confirm.
+- **Firmware:** Moving from 1.0.0 to 1.1.0 requires the one-time [USB OTA migration](INSTALLATION.md), which preserves Wi-Fi and pairing. You can then check for signed updates under **Settings → System → Software update**. The device installs only after you confirm.
 - **Change Wi-Fi:** Hold the touchscreen for five seconds to reopen setup without flashing again.
 - **Existing 1.1.1 companion:** Follow the [migration guide](COMPANION-MIGRATION.md) to back up the old service and keep a way to restore it. Do not stop an unknown process on port 8787 or delete pairing files.
 - **Get help:** [Configure and verify the companion](COMPANION-SETUP.md) · [Retry pairing](PAIR-DISPLAY.md) · [USB firmware and recovery](INSTALLATION.md).

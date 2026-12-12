@@ -66,5 +66,7 @@ test("the full account label is reserved for settings and details show the accou
   assert.match(ui, /set_label_text_fmt\(s_ui\.details_account, "%u\/%u", selected, count\)/);
   assert.match(ui, /snapshot->accounts\[snapshot->selected_account\]\.label/);
   const accountPage = ui.split('case SETTINGS_ACCOUNT:')[1].split('break;')[0];
-  assert.match(accountPage, /if \(s_account_label\[0\]\) settings_text\(s_account_label,/);
+  assert.match(accountPage, /account_name = settings_text\(s_account_label\[0\] \? s_account_label :/);
+  assert.match(accountPage, /lv_label_set_long_mode\(account_name, LV_LABEL_LONG_SCROLL_CIRCULAR\)/);
+  assert.match(ui, /set_label_text\(account_name, label\[0\] \? label :/);
 });

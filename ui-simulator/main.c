@@ -555,6 +555,7 @@ static bool page_from_name(const char *name, uint8_t *page)
 #if CONFIG_METER_PHONE_SETTINGS
                                           "phone",
 #endif
+                                          "widgets",
     };
     for (uint8_t i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) {
         if (strcmp(name, sections[i]) == 0) {
@@ -606,6 +607,13 @@ static void render_fixture(simulator_state_t *state)
     }
 #endif
     meter_ui_render(&state->usage, &state->battery);
+}
+
+static simulator_state_t *active_fixture;
+static bool step_fixture_account(int direction)
+{
+    meter_account_selection_t selection = {0};
+    return meter_account_selection_step(&selection, &active_fixture->usage, direction);
 }
 
 int main(int argc, char **argv)
@@ -680,6 +688,8 @@ int main(int argc, char **argv)
     meter_ui_configure_reset(simulate_factory_reset, NULL);
     meter_ui_create(display);
     simulator_state_t state = healthy_state();
+    active_fixture = &state;
+    meter_ui_set_account_step(step_fixture_account);
     apply_action(initial_action, &state);
     if (protocol_fixture) {
         char json[4096];
@@ -703,6 +713,7 @@ int main(int argc, char **argv)
         while (fgets(action, sizeof(action), stdin)) {
             action[strcspn(action, "\r\n")] = 0;
             bool ok = !strcmp(action, "read") || meter_ui_remote_action(action);
+            if (ok && (!strcmp(action, "next") || !strcmp(action, "previous"))) render_fixture(&state);
             meter_ui_remote_state(report, sizeof(report), "-", ok);
             puts(report);
             fflush(stdout);

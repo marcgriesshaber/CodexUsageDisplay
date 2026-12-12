@@ -16,8 +16,10 @@ These are display pixels, not a claim of WCAG certification.
   exhausted but still current allowance shows **0%**. On standalone
   builds without a Codex provider, quota is unavailable even when Wi-Fi is
   connected. There is no manual quota refresh or device login to initiate.
-  Settings → Codex account shows the active account label when available.
-- **Wi-Fi (standalone):** choose **Set up with phone** to start the display's
+  Settings → Account shows the active account label when available.
+- **Widgets:** choose rings, bars, or both in either order. Settings stays last.
+  On a phone or computer, drag the tiles or use the arrow keys on a reorder handle.
+- **System → Wi-Fi (standalone):** choose **Set up with phone** to start the display's
   temporary hotspot. On the phone, join the hotspot shown on the display, then
   use Espressif's **ESP SoftAP Provisioning** iOS app (not Safari). Choose manual
   setup, Security 2, username `meter`, and the proof of possession shown on the
@@ -31,7 +33,10 @@ These are display pixels, not a claim of WCAG certification.
   status. **Use device keyboard** is the fallback and does not start the hotspot.
   This menu does not set up a Codex account and is separate from the paired-PC
   preview's local setup.
-- **Display:** the screen shows the effective active brightness. **Auto-dim**
+- **Appearance:** choose Light or Dark for the display and its settings editor.
+  The display saves the choice. Existing displays start in Dark. Update the companion
+  before the firmware so it can read the extended settings report. On the display,
+  tap the current theme to switch. Brightness is independent of the theme. **Auto-dim**
   controls whether the usage pages dim on inactivity and is on by default.
   Its value is saved across restarts. Night mode independently caps active
   brightness at 20%. A touch that wakes a dimmed screen does not also press a
@@ -45,8 +50,12 @@ These are display pixels, not a claim of WCAG certification.
   settings. It does not erase a flash partition or revoke an online account.
   If the boot-time reset cannot finish, networking stays paused and **System**
   explains how to retry.
-- **Software update:** an offered update opens a confirmation page before an
+- **System → Software update:** an offered update opens a confirmation page before an
   install request. Builds without OTA direct users to the USB installer.
+
+## Settings previews
+
+[Desktop widgets](images/settings/desktop-dark-widgets.png) · [Phone appearance](images/settings/phone-light-appearance.png) · [Device menu](images/settings/device-dark-settings.png) · [Device appearance](images/settings/device-light-appearance.png). Browser and simulator captures use synthetic accounts and readings.
 
 ## Local evidence
 

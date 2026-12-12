@@ -1,26 +1,42 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Device settings · CodexMeter</title><link rel="stylesheet" href="/styles.css"></head>
-<body><main class="device settings"><a id="dashboard-link" class="back" href="/">← Usage dashboard</a>
+<body class="preferences"><main class="settings"><a id="dashboard-link" class="back" href="/">← Usage dashboard</a>
 <button id="phone-end" type="button" hidden>End phone access</button>
 <header><div><p id="settings-source" class="eyebrow">CodexMeter · Companion</p><h1>Device settings</h1></div><span class="status" id="link">Waiting</span></header>
 <label id="picker" hidden>Paired display <select id="panel"></select></label>
 <p id="feedback" class="settings-note" role="status">Waiting for a paired Wi-Fi display…</p>
-<section id="widgets" aria-labelledby="widgets-title">
+<div class="workspace">
+<nav aria-label="Settings">
+  <a href="#widgets" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Widgets</a>
+  <a href="#appearance"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 1 0 18Z"/></svg>Appearance</a>
+  <a href="#account"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></svg>Account</a>
+  <a href="#system"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></svg>System</a>
+</nav>
+<div class="panels">
+<section data-page="widgets" id="widgets" aria-labelledby="widgets-title">
 <div class="widgets-heading"><div><p id="widgets-count" class="eyebrow">Your display</p><h2 id="widgets-title">Screen lineup</h2></div><button id="widget-add" type="button" aria-expanded="false" aria-controls="widget-hidden-wrap" disabled><span aria-hidden="true">+</span> Add widget</button></div>
 <div id="widget-hidden-wrap" hidden><h3>Widget library</h3><p id="library-hint"></p><ul id="widget-hidden" aria-label="Available widgets"></ul></div>
-<p id="widgets-hint">Drag to reorder. Remove a widget with the bin.<br>Keep at least one usage widget on your display.</p>
+<p id="widgets-hint">Drag to reorder. Keep at least one usage widget.</p>
 <ol id="widget-order" aria-label="Display screen order" aria-describedby="widgets-hint">
 
 </ol>
 
 <p id="widgets-state" class="widget-state" role="status">Waiting for display settings.</p>
 </section>
-<section><p class="eyebrow">Appearance</p><h2>Display</h2>
+<div data-page="appearance" hidden>
+<section><h2>Theme</h2><p>Choose a look for your display and these settings.</p>
+<div class="themes" role="group" aria-label="Theme">
+  <button data-action="theme-dark" aria-pressed="false" disabled><span class="sample" aria-hidden="true"></span>Dark</button>
+  <button data-action="theme-light" aria-pressed="false" disabled><span class="sample" aria-hidden="true"></span>Light</button>
+</div><small id="theme-hint" hidden>Update your display firmware to change themes.</small></section>
+<section><h2>Display</h2>
 <div class="setting-row"><label for="brightness">Normal brightness</label><strong id="level">—</strong></div><div class="setting-row"><input type="range" id="brightness" min="5" max="100" disabled><button data-action="brightness" disabled>Apply</button></div>
 <div class="setting-row"><label for="night-switch">Night mode<small id="night-hint">Limit brightness to 20%.</small></label><button id="night-switch" type="button" role="switch" aria-label="Night mode" aria-describedby="night-hint" aria-checked="false" data-action="night" disabled hidden></button></div>
 <div class="setting-row"><label for="dim-switch">Auto-dim<small id="dim-hint">Dim the screen when idle.</small></label><button id="dim-switch" type="button" role="switch" aria-label="Auto-dim" aria-describedby="dim-hint" aria-checked="false" data-action="dim" disabled hidden></button></div></section>
+</div>
+<section data-page="account" hidden><p class="eyebrow">Quota source</p><h2>Account</h2><p id="account">No account reported.</p><div class="setting-actions"><button data-action="previous" disabled>← Previous</button><button data-action="next" disabled>Next →</button></div><small id="account-hint">Switches the account on the display. Sign in to Codex or Claude Code on this computer.</small></section>
+<div data-page="system" hidden>
 <section><p class="eyebrow">Connection</p><h2>Wi-Fi</h2><p id="address">No display connected.</p><button data-action="wifi" disabled>Open Wi-Fi setup on display</button><small>Confirm on the display before changing its network.</small></section>
-<section><p class="eyebrow">Quota source</p><h2>Account</h2><p id="account">No account reported.</p><div class="setting-actions"><button data-action="previous" disabled>← Previous</button><button data-action="next" disabled>Next →</button></div><small id="account-hint">Switches the account on the display. Sign in to Codex or Claude Code on this computer.</small></section>
 <section><p class="eyebrow">Firmware</p><h2>Software update</h2><p id="ota">No update status reported.</p><div class="setting-actions"><button data-action="check" disabled>Check now</button><button data-action="install" disabled>Review install on display</button></div></section>
 <section><p class="eyebrow">Device</p><h2>System</h2><p>Waveshare ESP32-S3 Touch AMOLED 2.16<br><span id="version">Firmware: —</span></p><button class="danger" data-action="reset" disabled>Review factory reset on display</button><small>Nothing is erased until you confirm on the device. Reset removes Wi-Fi, pairing and display preferences.</small></section>
-</main><script type="module" src="/settings.js"></script></body></html>
+</div></div></div></main><script type="module" src="/settings.js"></script></body></html>

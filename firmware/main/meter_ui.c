@@ -83,6 +83,39 @@ static const char *TAG = "meter_ui";
 static lv_obj_t *settings_page, *settings_value;
 static uint8_t active_brightness = CONFIG_METER_BRIGHTNESS;
 static bool night_mode;
+static bool light_mode;
+static lv_obj_t *theme_root;
+
+// An inherited filter updates even open dialogs without rebuilding the UI or ending a phone session.
+static lv_color_t light_palette(const lv_color_filter_dsc_t *filter, lv_color_t color, lv_opa_t opa)
+{
+    (void)filter;
+    (void)opa;
+    switch (lv_color_to_u32(color) & 0xffffff) {
+    case COLOR_BACKGROUND: return lv_color_hex(0xEFF5F2);
+    case COLOR_CARD: return lv_color_white();
+    case COLOR_TRACK: return lv_color_hex(0xCCDCD4);
+    case COLOR_PRIMARY_TEXT: return lv_color_hex(0x102B22);
+    case COLOR_SECONDARY_TEXT: return lv_color_hex(0x365447);
+    case COLOR_TERTIARY_TEXT: return lv_color_hex(0x50665E);
+    case COLOR_HEALTHY: return lv_color_hex(0x00744A);
+    case COLOR_ATTENTION: return lv_color_hex(0x915000);
+    case COLOR_CRITICAL: return lv_color_hex(0xB52B20);
+    case 0x842B2B: return lv_color_hex(0xFFD6D1);
+    case COLOR_BLUE: case 0x78DCF8: case 0x5AA9E6: return lv_color_hex(0x005B9E);
+    case 0xF8C088: case 0xD98A62: return lv_color_hex(0xA2400B);
+    default: return color;
+    }
+}
+
+static void apply_theme(void)
+{
+    static lv_color_filter_dsc_t filter;
+    lv_color_filter_dsc_init(&filter, light_palette);
+    lv_obj_set_style_color_filter_dsc(theme_root, light_mode ? &filter : NULL, 0);
+    lv_obj_set_style_color_filter_opa(theme_root, light_mode ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_invalidate(theme_root);
+}
 static bool auto_dim = true;
 static uint8_t page_layout;
 static meter_ui_save_display_t save_display;
@@ -105,6 +138,7 @@ void meter_ui_configure_display(meter_display_preferences_t prefs,
 {
     if (prefs.brightness >= 5 && prefs.brightness <= 100) active_brightness = prefs.brightness;
     night_mode = prefs.night;
+    light_mode = prefs.light;
     auto_dim = prefs.auto_dim;
     page_layout = prefs.pages & 3;
     save_display = save;
@@ -177,6 +211,7 @@ typedef struct {
 
 static meter_ui_t s_ui;
 static char s_account_label[METER_ACCOUNT_LABEL_SIZE];
+static lv_obj_t *account_name, *account_previous, *account_next;
 static quota_level_t s_primary_level = QUOTA_LEVEL_UNKNOWN;
 static quota_level_t s_extra_level = QUOTA_LEVEL_UNKNOWN;
 static int s_applied_primary_level = -2;
@@ -226,6 +261,11 @@ static void remember_account(const usage_snapshot_t *snapshot)
     snprintf(s_account_label, sizeof(s_account_label), "%s", label);
     account_index = (int)selected;
     account_total = (int)count;
+    if (account_name) {
+        set_label_text(account_name, label[0] ? label : "No account reported");
+        lv_obj_set_flag(account_previous, LV_OBJ_FLAG_HIDDEN, count < 2 || !step_account);
+        lv_obj_set_flag(account_next, LV_OBJ_FLAG_HIDDEN, count < 2 || !step_account);
+    }
     if (count > 1) set_label_text_fmt(s_ui.details_account, "%u/%u", selected, count);
     else set_label_text(s_ui.details_account, "");
 }
@@ -1018,8 +1058,9 @@ enum { SETTINGS_HOME, SETTINGS_WIFI, SETTINGS_ACCOUNT, SETTINGS_DISPLAY,
 #if CONFIG_METER_PHONE_SETTINGS
        SETTINGS_PHONE,
 #endif
-       SETTINGS_OTA_CONFIRM, SETTINGS_CLOSE, SETTINGS_SETUP,
-       SETTINGS_RESET_APPLY,
+       SETTINGS_WIDGETS, SETTINGS_OTA_CONFIRM, SETTINGS_CLOSE, SETTINGS_SETUP,
+       SETTINGS_THEME, SETTINGS_LAYOUT_0, SETTINGS_LAYOUT_1, SETTINGS_LAYOUT_2, SETTINGS_LAYOUT_3,
+       SETTINGS_RESET_APPLY, SETTINGS_PREVIOUS, SETTINGS_NEXT,
        SETTINGS_DIMMER, SETTINGS_BRIGHTER, SETTINGS_NIGHT, SETTINGS_AUTO_DIM, SETTINGS_OTA_CHECK, SETTINGS_OTA_INSTALL,
        SETTINGS_WIFI_EDIT, SETTINGS_WIFI_NEXT, SETTINGS_WIFI_CONNECT, SETTINGS_WIFI_BACK, SETTINGS_FORGET_PHONES };
 static void show_settings(int section);
@@ -1143,8 +1184,8 @@ static void show_brightness(void)
 
 static bool set_preferences(uint8_t level, bool night, bool dim)
 {
-    meter_display_preferences_t old = {active_brightness, night_mode, auto_dim, page_layout};
-    meter_display_preferences_t prefs = {level, night, dim, page_layout};
+    meter_display_preferences_t old = {active_brightness, night_mode, auto_dim, page_layout, light_mode};
+    meter_display_preferences_t prefs = {level, night, dim, page_layout, light_mode};
     active_brightness = level;
     night_mode = night;
     auto_dim = dim;
@@ -1159,6 +1200,7 @@ static bool set_preferences(uint8_t level, bool night, bool dim)
 int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok)
 {
     int flags = (CONFIG_METER_IDLE_DIM_SECONDS > 0) | (s_recovery_callback ? 2 : 0) | (request_factory_reset ? 16 : 0);
+    flags |= 64 | (light_mode ? 32 : 0); // Theme support and current selection.
     const char *ota = "Not available in this firmware.";
 #if CONFIG_METER_OTA_ENABLED
     bool offered;
@@ -1172,16 +1214,29 @@ int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok)
 bool meter_ui_remote_action(const char *action)
 {
     if (!action || !settings_page || reset_restarting || reset_boot_error) return false;
+    if (!strcmp(action, "theme-light") || !strcmp(action, "theme-dark")) {
+        bool light = !strcmp(action, "theme-light");
+        meter_display_preferences_t prefs = {active_brightness, night_mode, auto_dim, page_layout, light};
+        if (light == light_mode) return true;
+        if (save_display && !save_display(prefs)) return false;
+        light_mode = light;
+        apply_theme();
+        if (settings_section == SETTINGS_DISPLAY && !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN))
+            show_settings(SETTINGS_DISPLAY);
+        return true;
+    }
     if (!strncmp(action, "pages-", 6)) {
         uint8_t layout;
         for (layout = 0; layout < 4; ++layout)
             if (!strcmp(action + 6, meter_display_layout(layout))) break;
         if (layout == 4) return false;
-        meter_display_preferences_t prefs = {active_brightness, night_mode, auto_dim, layout};
+        meter_display_preferences_t prefs = {active_brightness, night_mode, auto_dim, layout, light_mode};
         if (save_display && !save_display(prefs)) return false;
         page_layout = layout;
         // Keep every open settings section, including the phone session, intact.
         set_active_page(meter_display_page(page_layout, 0));
+        if (settings_section == SETTINGS_WIDGETS && !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN))
+            show_settings(SETTINGS_WIDGETS);
         return true;
     }
     // Navigate only: the physical buttons still authorize setup, install and erase.
@@ -1280,6 +1335,21 @@ static void settings_click(lv_event_t *event)
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
         set_active_page(meter_display_page(page_layout, 0));
         s_recovery_callback(s_recovery_context);
+        return;
+    }
+    if (action == SETTINGS_PREVIOUS || action == SETTINGS_NEXT) {
+        if (step_account) step_account(action == SETTINGS_NEXT ? 1 : -1);
+        return;
+    }
+    if (action == SETTINGS_THEME) {
+        if (!meter_ui_remote_action(light_mode ? "theme-dark" : "theme-light"))
+            lv_label_set_text(settings_value, "Could not save theme.");
+        return;
+    }
+    if (action >= SETTINGS_LAYOUT_0 && action <= SETTINGS_LAYOUT_3) {
+        char command[12];
+        snprintf(command, sizeof(command), "pages-%s", meter_display_layout(action - SETTINGS_LAYOUT_0));
+        if (!meter_ui_remote_action(command)) lv_label_set_text(settings_value, "Could not save layout.");
         return;
     }
     if (action >= SETTINGS_DIMMER && action <= SETTINGS_AUTO_DIM) {
@@ -1524,20 +1594,21 @@ static void show_wifi_entry(bool password)
 static void show_settings(int section)
 {
     static const char *const titles[] = {
-        "Settings", "Wi-Fi", "Account", "Display", "Software update", "System", "Factory reset",
+        "Settings", "Wi-Fi", "Account", "Appearance", "Software update", "System", "Factory reset",
 #if CONFIG_METER_WIFI_STANDALONE
         "Set up with phone",
 #endif
 #if CONFIG_METER_PHONE_SETTINGS
         "Phone settings",
 #endif
-        "Install update?"
+        "Widgets", "Install update?"
     };
     if (reset_restarting || section < SETTINGS_HOME || section > SETTINGS_OTA_CONFIRM) return;
 #if CONFIG_METER_PHONE_SETTINGS
     leave_phone();
 #endif
     settings_section = section;
+    account_name = account_previous = account_next = NULL;
 #if CONFIG_METER_WIFI_STANDALONE
     leave_wifi_phone();
     wifi_status = NULL;
@@ -1564,17 +1635,15 @@ static void show_settings(int section)
         settings_button(settings_page, (METER_SCREEN_WIDTH - METER_FOOTER_WIDTH) / 2,
                         METER_FOOTER_Y, METER_FOOTER_WIDTH, METER_FOOTER_HEIGHT,
                         section == SETTINGS_HOME ? "Close" : "Back",
-                        section == SETTINGS_HOME ? SETTINGS_CLOSE : SETTINGS_HOME);
+                        section == SETTINGS_HOME ? SETTINGS_CLOSE :
+                        section == SETTINGS_WIFI || section == SETTINGS_UPDATE ? SETTINGS_SYSTEM : SETTINGS_HOME);
     }
     switch (section) {
     case SETTINGS_HOME:
-        for (int i = SETTINGS_WIFI; i <= SETTINGS_SYSTEM; ++i) {
-#if CONFIG_METER_PHONE_SETTINGS
-            settings_button(settings_page, 44, 68 + (i - 1) * 55, 392, 49, titles[i], i);
-#else
-            settings_button(settings_page, 44, 75 + (i - 1) * 66, 392, 59, titles[i], i);
-#endif
-        }
+        settings_button(settings_page, 44, 76, 392, 58, "Widgets", SETTINGS_WIDGETS);
+        settings_button(settings_page, 44, 143, 392, 58, "Appearance", SETTINGS_DISPLAY);
+        settings_button(settings_page, 44, 210, 392, 58, "Account", SETTINGS_ACCOUNT);
+        settings_button(settings_page, 44, 277, 392, 58, "System", SETTINGS_SYSTEM);
 #if CONFIG_METER_PHONE_SETTINGS
         settings_button(settings_page, 44, 343, 392, 49, "Phone settings", SETTINGS_PHONE);
 #endif
@@ -1640,13 +1709,27 @@ static void show_settings(int section)
         refresh_wifi_phone();
         break;
 #endif
+    case SETTINGS_WIDGETS: {
+        static const char *const layouts[] = {"Rings then bars", "Bars then rings", "Rings only", "Bars only"};
+        settings_value = settings_text("Choose your screen order", 77);
+        for (int i = 0; i < 4; ++i) {
+            char label[48];
+            snprintf(label, sizeof(label), "%s%s", page_layout == i ? LV_SYMBOL_OK "  " : "", layouts[i]);
+            settings_button(settings_page, 44, 123 + i * 69, 392, 60, label, SETTINGS_LAYOUT_0 + i);
+        }
+        break;
+    }
     case SETTINGS_ACCOUNT:
 #if CONFIG_METER_WIFI_STANDALONE
         settings_text("This firmware cannot sign in to Codex.", 111);
 #else
-        if (s_account_label[0]) settings_text(s_account_label, 90);
-        settings_text("Sign in to Codex or Claude Code on your paired computer.\n\nYour login stays on that computer.",
-                      s_account_label[0] ? 176 : 102);
+        account_name = settings_text(s_account_label[0] ? s_account_label : "No account reported", 92);
+        lv_label_set_long_mode(account_name, LV_LABEL_LONG_SCROLL_CIRCULAR);
+        account_previous = settings_button(settings_page, 44, 170, 188, 60, "Previous", SETTINGS_PREVIOUS);
+        account_next = settings_button(settings_page, 248, 170, 188, 60, "Next", SETTINGS_NEXT);
+        lv_obj_set_flag(account_previous, LV_OBJ_FLAG_HIDDEN, account_total < 2 || !step_account);
+        lv_obj_set_flag(account_next, LV_OBJ_FLAG_HIDDEN, account_total < 2 || !step_account);
+        settings_text("Sign in to Codex or Claude Code on your paired computer.\nYour login stays there.", 260);
 #endif
         break;
     case SETTINGS_DISPLAY:
@@ -1658,10 +1741,8 @@ static void show_settings(int section)
         if (CONFIG_METER_IDLE_DIM_SECONDS > 0) {
             settings_button(settings_page, 44, 279, 392, 60, auto_dim ? "Auto-dim: On" : "Auto-dim: Off",
                             SETTINGS_AUTO_DIM);
-            settings_text("Dim when idle.\nNight mode: 20% maximum.", 342);
-        } else {
-            settings_text("Auto-dim is disabled in this build.\nNight mode caps brightness at 20%.", 292);
         }
+        settings_button(settings_page, 44, 346, 392, 54, light_mode ? "Theme: Light" : "Theme: Dark", SETTINGS_THEME);
         break;
     case SETTINGS_UPDATE:
 #if CONFIG_METER_OTA_ENABLED
@@ -1684,11 +1765,13 @@ static void show_settings(int section)
         break;
 #endif
     case SETTINGS_SYSTEM:
-        settings_text("Waveshare ESP32-S3\nTouch AMOLED 2.16", 85);
-        lv_label_set_text_fmt(settings_text("", 168), "Firmware: %s", firmware_version);
-        if (reset_boot_error) settings_text(reset_boot_error, 219);
+        settings_text("Waveshare AMOLED 2.16", 72);
+        lv_label_set_text_fmt(settings_text("", 105), "Firmware: %s", firmware_version);
+        settings_button(settings_page, 44, 148, 392, 60, "Wi-Fi", SETTINGS_WIFI);
+        settings_button(settings_page, 44, 218, 392, 60, "Software update", SETTINGS_UPDATE);
+        if (reset_boot_error) settings_text("Reset incomplete. Retry reset.", 360);
         if (request_factory_reset) {
-            settings_button(settings_page, 44, 306, 392, 60, "Factory reset...", SETTINGS_RESET);
+            settings_button(settings_page, 44, 288, 392, 58, "Factory reset...", SETTINGS_RESET);
         }
         break;
     case SETTINGS_RESET:
@@ -1711,6 +1794,8 @@ static void show_settings(int section)
 void meter_ui_create(lv_display_t *display)
 {
     lv_obj_t *screen = lv_display_get_screen_active(display);
+    theme_root = screen;
+    apply_theme();
     lv_obj_set_style_bg_color(screen, lv_color_hex(COLOR_BACKGROUND), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);

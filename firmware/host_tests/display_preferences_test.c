@@ -21,8 +21,8 @@ int main(void)
         if (meter_display_preferences_encode(prefs) != legacy) return 3;
     }
     for (unsigned layout = 0; layout < 4; ++layout) {
-        for (unsigned flags = 0; flags < 4; ++flags) {
-            meter_display_preferences_t prefs = {75, flags & 1, flags & 2, layout};
+        for (unsigned flags = 0; flags < 8; ++flags) {
+            meter_display_preferences_t prefs = {75, flags & 1, flags & 2, layout, flags & 4};
             uint16_t encoded = meter_display_preferences_encode(prefs);
             meter_display_preferences_t decoded = meter_display_preferences_decode(encoded);
             if (decoded.pages != layout || decoded.brightness != 75 ||
@@ -31,7 +31,7 @@ int main(void)
             decoded.night = !decoded.night;
             decoded.auto_dim = !decoded.auto_dim;
             decoded = meter_display_preferences_decode(meter_display_preferences_encode(decoded));
-            if (decoded.pages != layout) return 5;
+            if (decoded.pages != layout || decoded.light != prefs.light) return 5;
         }
         unsigned count = layout < 2 ? 3 : 2;
         if (meter_display_page(layout, count - 1) != 2) return 6;

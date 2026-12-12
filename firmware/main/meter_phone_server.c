@@ -252,14 +252,14 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     char *tail = report;
     for (int i = 0; i < 6; i++) {
         size_t digits = strspn(tail, "0123456789");
-        if (!digits || digits > (i == 0 ? 3 : 2) || tail[digits] != ':')
+        if (!digits || digits > (i == 0 || i == 3 ? 3 : 2) || tail[digits] != ':')
             return ESP_FAIL;
         values[i] = atoi(tail);
         tail += digits + 1;
     }
     int b = values[0], night = values[1], dim = values[2], flags = values[3],
         index = values[4], count = values[5];
-    if (b < 5 || b > 100 || night > 1 || dim > 1 || flags > 31 || index > count ||
+    if (b < 5 || b > 100 || night > 1 || dim > 1 || flags > 127 || (flags & 96) == 32 || index > count ||
         (index == 0) != (count == 0) || strncmp(tail, "-:1:", 4))
         return ESP_FAIL;
     tail += 4;

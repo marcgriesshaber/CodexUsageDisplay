@@ -1,6 +1,6 @@
 # USB firmware installation and recovery
 
-**Only for the Waveshare ESP32-S3-Touch-AMOLED-2.16 with the companion.** Use the [guided installer on GitHub](https://github.com/marcgriesshaber/CodexUsageDisplay/blob/main/docs/GETTING-STARTED.md) for a new display. Before flashing, identify your exact board revision and save the matching manufacturer recovery image. The 1.1.0 USB package creates two OTA slots and keeps Wi-Fi and pairing settings in NVS. Check for later firmware updates under **Settings → Software update**. For recovery, flash the same or a newer `USB-ota.zip` over USB. This resets the boot slot to the factory app in the ZIP. See the [Waveshare board documentation](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16).
+**Only for the Waveshare ESP32-S3-Touch-AMOLED-2.16 with the companion.** Use the [guided installer on GitHub](https://github.com/marcgriesshaber/CodexUsageDisplay/blob/main/docs/GETTING-STARTED.md) for a new display. Before flashing, identify your exact board revision and save the matching manufacturer recovery image. The 1.1.0 USB package creates two OTA slots and keeps Wi-Fi and pairing settings in NVS. Check for later firmware updates under **Settings → System → Software update**. For recovery, flash the same or a newer `USB-ota.zip` over USB. This resets the boot slot to the factory app in the ZIP. See the [Waveshare board documentation](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-2.16).
 
 ## Windows: flash over USB
 
