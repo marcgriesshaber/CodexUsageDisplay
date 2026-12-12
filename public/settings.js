@@ -10,7 +10,7 @@ if (phone) {
   el('phone-end').onclick = async () => {
     el('phone-end').disabled = true;
     try {
-      const r = await fetch('/phone/end', {method:'POST', credentials:'same-origin', headers:{'X-Meter-Dashboard':'1'}});
+      const r = await fetch('/phone/end', {method:'POST',referrerPolicy:'same-origin', credentials:'same-origin', headers:{'X-Meter-Dashboard':'1'}});
       if (!r.ok && r.status !== 403) throw Error();
       ended = true; panels = []; render(); el('phone-end').hidden = true;
       el('link').textContent = 'Disconnected'; el('feedback').textContent = 'Phone access ended. Scan a new code on the display to reconnect.';
@@ -170,7 +170,7 @@ async function sendAction(a) {
   if (a==='night') a+=d.night?'-0':'-1';
   if (a==='dim') a+=d.autoDim?'-0':'-1';
   ++refreshSequence; sending=true;render();let failed=false;
-  try {const r=await fetch('/api/display-settings?'+new URLSearchParams({id:d.id,action:a}),{method:'POST',credentials:'same-origin',headers:{'X-Meter-Dashboard':'1'}});if(expired(r)) return;failed=!r.ok;} catch {failed=true;}
+  try {const r=await fetch('/api/display-settings?'+new URLSearchParams({id:d.id,action:a}),{method:'POST',referrerPolicy:'same-origin',credentials:'same-origin',headers:{'X-Meter-Dashboard':'1'}});if(expired(r)) return;failed=!r.ok;} catch {failed=true;}
   sending=false;edited=false;await refresh();if(failed) el('feedback').textContent='Request not accepted. Check the display connection and retry.';
 }
 for (const b of buttons) b.onclick = () => sendAction(b.dataset.action);

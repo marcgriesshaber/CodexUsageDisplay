@@ -256,8 +256,28 @@ static void remembered_devices(void)
     denied("/phone/resume", HTTP_POST, trusted); /* Still revoked after physical reopening. */
     meter_phone_cancel();
 }
+static void vTaskDelay(int n)
+{
+    CHECK(n == 250 && access_state.phase == PHONE_QR);
+    meter_phone_cancel();
+    if (server_starts == 1) meter_phone_begin();
+    CHECK(server_starts <= 2);
+}
+
 int main(int argc, char **argv)
 {
+    fail_worker = true;
+    meter_phone_begin();
+    CHECK(!worker && !wanted);
+    fail_worker = false;
+    fail_server = true;
+    meter_phone_begin();
+    serve(NULL);
+    CHECK(!worker && !wanted);
+    fail_server = false;
+    meter_phone_begin();
+    serve(NULL);
+    CHECK(server_starts == 2 && !worker && !wanted && !reopen);
     listener = 42; /* Fake httpd socket: the sandbox disallows opening sockets. */
     char grant[5], session[128];
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {

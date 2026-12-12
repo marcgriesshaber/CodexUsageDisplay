@@ -12,10 +12,13 @@ async function scenario({resume = 403, remember = false, rememberResult = 200} =
   const calls = [];
   let destination;
   vm.runInNewContext(script, {
+    AbortController, setTimeout, clearTimeout,
     document: {getElementById: id => elements[id]},
     location: {replace: value => { destination = value; }},
     fetch: async (url, options) => {
       assert.equal(options.method, 'POST');
+      assert.equal(options.referrerPolicy, 'same-origin');
+      assert.ok(options.signal instanceof AbortSignal);
       assert.equal(options.credentials, 'same-origin');
       assert.equal(options.cache, 'no-store');
       assert.equal(options.headers['X-Meter-Dashboard'], '1');

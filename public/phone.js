@@ -5,10 +5,20 @@
   const feedback = document.getElementById('feedback');
   const remember = document.getElementById('remember');
   const continueSettings = document.getElementById('continue-settings');
-  const request = url => fetch(url, {
-    method: 'POST', credentials: 'same-origin', cache: 'no-store',
-    headers: {'X-Meter-Dashboard': '1'}
-  });
+  async function request(url, body) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const headers = {'X-Meter-Dashboard': '1'};
+      if (body !== undefined) headers['Content-Type'] = 'text/plain';
+      return await fetch(url, {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        referrerPolicy: 'same-origin', signal: controller.signal, headers, body
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   // Wait for resume before accepting a PIN, so the two requests cannot race.
   let submitting = true;
   claim.disabled = true;
@@ -34,10 +44,7 @@
     const body = pin.value;
     pin.value = '';
     try {
-      const response = await fetch('/phone/claim', {
-        method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        headers: {'X-Meter-Dashboard': '1', 'Content-Type': 'text/plain'}, body
-      });
+      const response = await request('/phone/claim', body);
       if (response.status === 200) {
         if (shouldRemember) {
           let saved = false;

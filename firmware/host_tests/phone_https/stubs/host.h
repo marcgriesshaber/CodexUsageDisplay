@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <assert.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -17,8 +18,14 @@ typedef int portMUX_TYPE;
 #define portEXIT_CRITICAL(x) ((void)(x))
 #define pdPASS 1
 #define pdMS_TO_TICKS(x) (x)
-static inline int xTaskCreate(void (*f)(void *), const char *n, int s, void *a, int p, void *h)
+#define MALLOC_CAP_SPIRAM 1
+#define MALLOC_CAP_8BIT 2
+static bool fail_worker, fail_server;
+static int server_starts;
+static inline int xTaskCreateWithCaps(void (*f)(void *), const char *n, int s, void *a, int p, void *h, int caps)
 {
+    assert(caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (fail_worker) return 0;
     (void)f;
     (void)n;
     (void)s;
@@ -27,8 +34,9 @@ static inline int xTaskCreate(void (*f)(void *), const char *n, int s, void *a, 
     (void)h;
     return pdPASS;
 }
-static inline void vTaskDelay(int n) { (void)n; }
-static inline void vTaskDelete(void *p) { (void)p; }
+static void vTaskDelay(int n);
+static inline void *xTaskGetCurrentTaskHandle(void) { return NULL; }
+static inline void vTaskDeleteWithCaps(void *p) { (void)p; }
 extern int64_t test_now;
 static inline int64_t esp_timer_get_time(void) { return test_now * 1000000; }
 static inline unsigned esp_random(void) { return 123456; }
@@ -184,12 +192,16 @@ typedef struct {
 } httpd_uri_t;
 typedef struct {
     int max_req_hdr_len, max_resp_headers, max_uri_handlers, max_open_sockets;
-    int server_port, ctrl_port, stack_size;
+    int server_port, ctrl_port, stack_size, task_caps;
+    bool lru_purge_enable;
 } httpd_config_t;
 #define HTTPD_DEFAULT_CONFIG() {0}
 static inline int httpd_start(httpd_handle_t *h, const httpd_config_t *c)
 {
-    (void)c;
+    assert(c->task_caps == (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    assert(c->lru_purge_enable);
+    if (fail_server) return ESP_FAIL;
+    server_starts++;
     *h = (void *)1;
     return ESP_OK;
 }

@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_err.h"
+#include "esp_heap_caps.h"
+#include "freertos/idf_additions.h"
 #include "esp_lv_adapter.h"
 #include "cJSON.h"
 #include "esp_app_desc.h"
@@ -33,7 +35,9 @@ ASSET(tiles_webp);
 extern const char tiles_webp_end[] asm("_binary_tiles_webp_end");
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static meter_phone_access_t access_state;
-static bool worker, wanted, pin_login;
+static bool worker, wanted, reopen, pin_login;
+// Both stacks compete with Wi-Fi and the display DMA buffer for contiguous internal RAM.
+#define PHONE_STACK_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
 static char address[16];
 static const char *notice = "Open phone settings to start.";
 static int64_t seconds(void) { return esp_timer_get_time() / 1000000; }
@@ -359,9 +363,8 @@ static esp_err_t handle(httpd_req_t *r)
     }
     return settings(r, session);
 }
-static void serve(void *arg)
+static const char *serve_once(void)
 {
-    (void)arg;
     char ip[16];
     meter_config_t cfg = {0};
     httpd_handle_t server = NULL;
@@ -377,7 +380,9 @@ static void serve(void *arg)
     config.max_resp_headers = 10;
     config.max_uri_handlers = sizeof(routes) / sizeof(routes[0]);
     config.max_open_sockets = 3;
-    config.stack_size = 6144;
+    config.lru_purge_enable = true;
+    config.stack_size = 8192;
+    config.task_caps = PHONE_STACK_CAPS;
     memcpy(address, ip, sizeof(address));
     if (httpd_start(&server, &config) != ESP_OK)
         goto done;
@@ -415,24 +420,40 @@ static void serve(void *arg)
 done:
     if (server)
         httpd_stop(server);
-    portENTER_CRITICAL(&lock);
-    if (error && wanted)
-        notice = error;
-    meter_phone_close(&access_state);
-    worker = wanted = false;
-    portEXIT_CRITICAL(&lock);
-    vTaskDelete(NULL);
+    return error;
+}
+
+static void serve(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        const char *error = serve_once();
+        portENTER_CRITICAL(&lock);
+        meter_phone_close(&access_state);
+        if (error && wanted)
+            notice = error;
+        // A new physical open during httpd_stop must get a fresh grant.
+        worker = wanted = reopen;
+        reopen = false;
+        bool restart = worker;
+        portEXIT_CRITICAL(&lock);
+        if (!restart)
+            break;
+    }
+    vTaskDeleteWithCaps(xTaskGetCurrentTaskHandle());
 }
 void meter_phone_begin(void)
 {
     portENTER_CRITICAL(&lock);
     bool start = !worker;
-    if (start) {
-        worker = wanted = true;
+    if (start || !wanted) {
+        reopen = !start;
+        if (start)
+            worker = wanted = true;
         notice = "Opening phone settings...";
     }
     portEXIT_CRITICAL(&lock);
-    if (start && xTaskCreate(serve, "phone-settings", 6144, NULL, 4, NULL) != pdPASS) {
+    if (start && xTaskCreateWithCaps(serve, "phone-settings", 6144, NULL, 4, NULL, PHONE_STACK_CAPS) != pdPASS) {
         portENTER_CRITICAL(&lock);
         worker = wanted = false;
         notice = "Not enough memory. Close and retry.";
@@ -442,7 +463,7 @@ void meter_phone_begin(void)
 void meter_phone_cancel(void)
 {
     portENTER_CRITICAL(&lock);
-    wanted = false;
+    wanted = reopen = false;
     meter_phone_close(&access_state);
     notice = "Phone access ended.";
     portEXIT_CRITICAL(&lock);
