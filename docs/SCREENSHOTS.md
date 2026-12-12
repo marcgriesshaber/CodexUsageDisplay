@@ -8,6 +8,8 @@ These 480×480 captures come from the [SDL simulator](../ui-simulator/README.md)
 
 <img src="assets/companion/parallel.png" width="280" alt="Codex and Claude remaining allowances shown together on one screen"> <img src="assets/companion/claude-details.png" width="280" alt="Claude Code details showing five-hour and seven-day allowances and reset times">
 
+Codex uses a blue gradient ring; Claude Code uses an orange one. With both connected, Codex is the outer ring and Claude Code is the inner ring. The **Usage rings** tile in [Screen lineup](COMPANION-SETUP.md#change-device-settings-in-the-browser) previews this two-provider view.
+
 [Claude Code only](assets/companion/claude.png) · [Display controls](DISPLAY-UI.md)
 
 ## Codex without Claude Code
