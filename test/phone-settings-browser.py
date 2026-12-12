@@ -306,6 +306,17 @@ def run(browser, sim, screenshot, widgets_screenshot):
     expect(page.locator('#widgets-state')).to_contain_text('unavailable')
     assert len(widget_commands) == before
     page.locator('#panel').select_option('local'); confirmed('brs')
+    expect(page.locator('#preview-name')).to_have_text('Usage bars')
+    for label in ['Usage rings','Settings','Usage bars']:
+        page.locator('#preview-next').click()
+        expect(page.locator('#preview-name')).to_have_text(label)
+    page.locator('#preview-prev').click()
+    expect(page.locator('#preview-name')).to_have_text('Settings')
+    assert len(widget_commands) == before
+    for group in ['Appearance','Account','System','Widgets']:
+        page.get_by_role('link', name=group).click()
+        expect(page.locator('h1')).to_have_text(group)
+        assert page.locator('[data-page]:visible').count() == 1
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     assert set(widget_commands) == {'pages-rb','pages-br','pages-r','pages-b'}
     extra_devices = False

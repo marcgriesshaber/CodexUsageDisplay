@@ -10,6 +10,7 @@ function navigate() {
   }
   for (const panel of document.querySelectorAll('[data-page]')) panel.hidden = panel.dataset.page !== active.hash.slice(1);
   document.title = `${active.textContent} · Device settings · CodexMeter`;
+  el('page-title').textContent = active.textContent;
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', navigate);
@@ -17,8 +18,7 @@ navigate();
 let ended = false;
 if (phone) {
   el('dashboard-link').hidden = true;
-  el('settings-source').textContent = 'CodexMeter · Display';
-  el('account-hint').textContent = 'Switches the account on the display.';
+  el('account-hint').textContent = 'Manage signed-in accounts on your paired computer.';
   el('phone-end').hidden = false;
   el('phone-end').onclick = async () => {
     el('phone-end').disabled = true;
@@ -27,7 +27,7 @@ if (phone) {
       if (!r.ok && r.status !== 403) throw Error();
       ended = true; panels = []; render(); el('phone-end').hidden = true;
       el('link').textContent = 'Disconnected'; el('feedback').textContent = 'Phone access ended. Scan a new code on the display to reconnect.';
-    } catch { el('phone-end').disabled = false; el('feedback').textContent = 'Could not end access. Please retry.'; }
+    } catch { el('phone-end').disabled = false; el('feedback').hidden = false; el('feedback').textContent = 'Could not end access. Please retry.'; }
   };
 }
 function expired(r) {
@@ -38,6 +38,19 @@ let panels = [], selected = '', edited = false, sending = false;
 const current = () => panels.find(d => d.id === selected);
 const validPages = d => typeof d?.pages === 'string' && /^(rb|br|r|b)$/.test(d.pages);
 const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings'};
+// Browse the last confirmed layout locally. Previewing never sends a display command.
+let previewLayout = '', previewIndex = 0;
+function previewPage(delta) {
+  if (!previewLayout) return;
+  const count = previewLayout.length;
+  previewIndex = (previewIndex + delta + count) % count;
+  const key = previewLayout[previewIndex];
+  el('preview-frame').dataset.key = key;
+  el('preview-name').textContent = tileNames[key];
+  el('preview-index').textContent = `${previewIndex + 1} / ${count}`;
+}
+el('preview-prev').onclick = () => previewPage(-1);
+el('preview-next').onclick = () => previewPage(1);
 const tileNotes = {r:'Quota at a glance', b:'Usage by time window', s:'Always last'};
 const glyphs = {
   up:'<path d="M12 20V4m-7 7 7-7 7 7"/>',
@@ -145,6 +158,13 @@ el('widgets').addEventListener('keydown', e => {
 });
 function renderWidgets(d, ready) {
   const pages = validPages(d) ? d.pages : '', hidden = [...'rb'].filter(key => !pages.includes(key));
+  const layout = pages ? pages + 's' : '';
+  if (layout !== previewLayout) {
+    previewLayout = layout;
+    previewIndex = 0;
+    el('preview').hidden = !layout;
+    previewPage(0);
+  }
   const signature = JSON.stringify([d?.id,pages,!!ready]);
   if (signature !== tileSignature) {
     tileSignature = signature; cancelDrag();
@@ -172,7 +192,8 @@ function render() {
   if (!edited && d) el('brightness').value = d.brightness;
   el('brightness').disabled = !ready;
   el('level').textContent = d ? `${edited ? el('brightness').value : d.brightness}%` : '—';
-  el('address').textContent = d ? `Wi-Fi · ${d.address.replace(/^::ffff:/,'')}` : 'No display connected.';
+  el('address').textContent = d ? d.address.replace(/^::ffff:/,'') : 'No display connected.';
+  document.querySelector('[data-action=install]').hidden = !(d?.flags & 8);
   el('account').textContent = d?.count ? `Account ${d.index} of ${d.count}` : 'No account reported.';
   el('ota').textContent = d?.ota || 'No update status reported.';
   el('version').textContent = `Firmware: ${d?.release || '—'}`;
