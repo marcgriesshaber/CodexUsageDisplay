@@ -1,11 +1,24 @@
 const el = id => document.getElementById(id);
 const buttons = [...document.querySelectorAll('[data-action]')];
 const phone = location.pathname === '/phone/settings';
+const navigation = [...document.querySelectorAll('nav a')];
+function navigate() {
+  const active = navigation.find(link => link.hash === location.hash) || navigation[0];
+  for (const link of navigation) {
+    if (link === active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  for (const panel of document.querySelectorAll('[data-page]')) panel.hidden = panel.dataset.page !== active.hash.slice(1);
+  document.title = `${active.textContent} · Device settings · CodexMeter`;
+  el('page-title').textContent = active.textContent;
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', navigate);
+navigate();
 let ended = false;
 if (phone) {
   el('dashboard-link').hidden = true;
-  el('settings-source').textContent = 'CodexMeter · Display';
-  el('account-hint').textContent = 'Switches the account on the display.';
+  el('account-hint').textContent = 'Manage signed-in accounts on your paired computer.';
   el('phone-end').hidden = false;
   el('phone-end').onclick = async () => {
     el('phone-end').disabled = true;
@@ -14,7 +27,7 @@ if (phone) {
       if (!r.ok && r.status !== 403) throw Error();
       ended = true; panels = []; render(); el('phone-end').hidden = true;
       el('link').textContent = 'Disconnected'; el('feedback').textContent = 'Phone access ended. Scan a new code on the display to reconnect.';
-    } catch { el('phone-end').disabled = false; el('feedback').textContent = 'Could not end access. Please retry.'; }
+    } catch { el('phone-end').disabled = false; el('feedback').hidden = false; el('feedback').textContent = 'Could not end access. Please retry.'; }
   };
 }
 function expired(r) {
@@ -25,8 +38,23 @@ let panels = [], selected = '', edited = false, sending = false;
 const current = () => panels.find(d => d.id === selected);
 const validPages = d => typeof d?.pages === 'string' && /^(rb|br|r|b)$/.test(d.pages);
 const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings'};
+// Browse the last confirmed layout locally. Previewing never sends a display command.
+let previewLayout = '', previewIndex = 0;
+function previewPage(delta) {
+  if (!previewLayout) return;
+  const count = previewLayout.length;
+  previewIndex = (previewIndex + delta + count) % count;
+  const key = previewLayout[previewIndex];
+  el('preview-frame').dataset.key = key;
+  el('preview-name').textContent = tileNames[key];
+  el('preview-index').textContent = `${previewIndex + 1} / ${count}`;
+}
+el('preview-prev').onclick = () => previewPage(-1);
+el('preview-next').onclick = () => previewPage(1);
 const tileNotes = {r:'Quota at a glance', b:'Usage by time window', s:'Always last'};
 const glyphs = {
+  up:'<path d="M12 20V4m-7 7 7-7 7 7"/>',
+  down:'<path d="M12 4v16m-7-7 7 7 7-7"/>',
   grip:'<path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" stroke-width="3.5"/>',
   bin:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/>',
   plus:'<path d="M12 5v14M5 12h14"/>', lock:'<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'
@@ -39,11 +67,12 @@ function node(tag, name, text) {
 function icon(tag, cls, glyph, label) {
   const n = node(tag, cls); n.title = label; n.setAttribute('aria-label', label);
   if (tag === 'button') n.type = 'button';
-  // Only the four static SVG fragments above are inserted; no API or user text.
+  // Only static SVG fragments are inserted; no API or user text.
   n.innerHTML = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${glyphs[glyph]}</svg>`;
   return n;
 }
 let tileSignature, drag;
+let reorderFocus;
 function makeTile(key, index, pages, ready) {
   const fixed = key === 's', hidden = index < 0, name = tileNames[key];
   const card = node('li', 'widget-tile'); card.dataset.key = key;
@@ -55,12 +84,28 @@ function makeTile(key, index, pages, ready) {
   if (!hidden) {
     const grip = icon('button','tile-grip','grip',`Reorder ${name}`);
     grip.disabled = !ready || pages.length < 2; grip.title = 'Drag to reorder, or use the up and down arrow keys';
-    grip.onkeydown = e => {
+    const arrows = node('span','tile-arrows');
+    function move(delta, keyboard) {
+      const target = index + delta;
+      if (!ready || drag || target < 0 || target >= pages.length) return;
+      const next = [...pages];
+      next.splice(index, 1);
+      next.splice(target, 0, key);
+      if (keyboard) reorderFocus = {id:current().id, key};
+      sendAction('pages-' + next.join(''));
+    }
+    for (const [direction, delta] of [['up',-1], ['down',1]]) {
+      const arrow = icon('button','tile-move',direction,`Move ${name} ${direction}`);
+      arrow.disabled = !ready || index + delta < 0 || index + delta >= pages.length;
+      arrow.onclick = e => move(delta, e.detail === 0);
+      arrows.append(arrow);
+    }
+    card.onkeydown = e => {
       if (!['ArrowUp','ArrowDown'].includes(e.key)) return;
       e.preventDefault();
-      if (index + (e.key === 'ArrowUp' ? -1 : 1) === 1-index) sendAction(`pages-${[...pages].reverse().join('')}`);
+      move(e.key === 'ArrowUp' ? -1 : 1, true);
     };
-    card.append(grip);
+    card.append(grip, arrows);
   }
   const toggle = icon('button','tile-toggle',hidden ? 'plus' : 'bin',`${hidden ? 'Add' : 'Remove'} ${name}`);
   toggle.disabled = !ready || (!hidden && pages.length === 1);
@@ -81,7 +126,7 @@ function cancelDrag() {
 const order = el('widget-order');
 order.onpointerdown = e => {
   const card = e.target.closest('.widget-tile'), grip = card?.querySelector('.tile-grip');
-  if (drag || !e.isPrimary || e.button !== 0 || !grip || grip.disabled || e.target.closest('.tile-toggle')) return;
+  if (drag || !e.isPrimary || e.button !== 0 || !grip || grip.disabled || e.target.closest('.tile-toggle, .tile-arrows')) return;
   const pages = current().pages, index = pages.indexOf(card.dataset.key), target = order.children[1-index];
   const rect = target.getBoundingClientRect();
   drag = {card,target,pid:e.pointerId,y:e.clientY,scroll:window.scrollY,mid:(rect.top+rect.bottom)/2+window.scrollY,index,swap:false};
@@ -113,10 +158,23 @@ el('widgets').addEventListener('keydown', e => {
 });
 function renderWidgets(d, ready) {
   const pages = validPages(d) ? d.pages : '', hidden = [...'rb'].filter(key => !pages.includes(key));
+  const layout = pages ? pages + 's' : '';
+  if (layout !== previewLayout) {
+    previewLayout = layout;
+    previewIndex = 0;
+    el('preview').hidden = !layout;
+    previewPage(0);
+  }
   const signature = JSON.stringify([d?.id,pages,!!ready]);
   if (signature !== tileSignature) {
     tileSignature = signature; cancelDrag();
     order.replaceChildren(...(pages ? [...pages,'s'].map((key,i) => makeTile(key,i,pages,ready)) : []));
+    if (reorderFocus && (ready || reorderFocus.id !== d?.id || !d?.online)) {
+      if (ready && reorderFocus.id === d.id && document.activeElement === document.body) {
+        order.querySelector(`[data-key="${reorderFocus.key}"] .tile-grip`)?.focus();
+      }
+      reorderFocus = null;
+    }
     el('widget-hidden').replaceChildren(...(pages ? hidden.map(key => makeTile(key,-1,pages,ready)) : []));
     showLibrary(false); addWidget.disabled = !pages || !ready;
     el('library-hint').textContent = hidden.length ? 'Add a widget to your display.' : 'All available widgets are already on your display.';
@@ -134,13 +192,20 @@ function render() {
   if (!edited && d) el('brightness').value = d.brightness;
   el('brightness').disabled = !ready;
   el('level').textContent = d ? `${edited ? el('brightness').value : d.brightness}%` : '—';
-  el('address').textContent = d ? `Wi-Fi · ${d.address.replace(/^::ffff:/,'')}` : 'No display connected.';
+  el('address').textContent = d ? d.address.replace(/^::ffff:/,'') : 'No display connected.';
+  document.querySelector('[data-action=install]').hidden = !(d?.flags & 8);
   el('account').textContent = d?.count ? `Account ${d.index} of ${d.count}` : 'No account reported.';
   el('ota').textContent = d?.ota || 'No update status reported.';
   el('version').textContent = `Firmware: ${d?.release || '—'}`;
-  const flag = {dim:1,wifi:2,check:4,install:8,reset:16};
+  const theme = d?.flags & 32 ? 'light' : 'dark';
+  document.body.dataset.theme = theme;
+  el('theme-hint').hidden = !d || !!(d.flags & 64);
+  el('link').classList.toggle('online', !!d?.online);
+  el('feedback').hidden = !!(d?.online && !d.pending && (!d.result || d.result === 'Display acknowledged'));
+  const flag = {dim:1,wifi:2,check:4,install:8,reset:16,'theme-light':64,'theme-dark':64};
   for (const b of buttons) {
     const a = b.dataset.action;
+    if (a.startsWith('theme-')) b.setAttribute('aria-pressed', String(!!(d?.flags & 64) && a === `theme-${theme}`));
     b.disabled = !ready || (flag[a] && !(d.flags & flag[a])) || (['next','previous'].includes(a) && d.count < 2);
     if (a === 'night' || a === 'dim') {
       const on = d && (a === 'night' ? d.night : d.autoDim);
@@ -171,7 +236,13 @@ async function sendAction(a) {
   if (a==='dim') a+=d.autoDim?'-0':'-1';
   ++refreshSequence; sending=true;render();let failed=false;
   try {const r=await fetch('/api/display-settings?'+new URLSearchParams({id:d.id,action:a}),{method:'POST',referrerPolicy:'same-origin',credentials:'same-origin',headers:{'X-Meter-Dashboard':'1'}});if(expired(r)) return;failed=!r.ok;} catch {failed=true;}
-  sending=false;edited=false;await refresh();if(failed) el('feedback').textContent='Request not accepted. Check the display connection and retry.';
+  sending=false;
+  if (!failed && a.startsWith('brightness-')) edited=false;
+  await refresh();
+  if (failed) {
+    el('feedback').hidden=false;
+    el('feedback').textContent='Request not accepted. Check the display connection and retry.';
+  }
 }
 for (const b of buttons) b.onclick = () => sendAction(b.dataset.action);
 async function poll(){if(ended)return;await refresh();if(!ended)setTimeout(poll,2500);} poll();

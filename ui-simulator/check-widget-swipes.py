@@ -58,8 +58,8 @@ def main():
             shot(f'close-{x}', pages[0])
         # Explicit fixture navigation only sets up the next real pointer test.
         event('page', '2')
-        event('down', '240,220')
-        event('up', '240,220')
+        event('down', '240,170')
+        event('up', '240,170')
         path = args.output / f'{layout}-display.bmp'
         event('shot', path)
         # A drag over Dimmer must neither change brightness nor leave the subpage.

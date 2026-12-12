@@ -2,6 +2,7 @@
 #define LV_CONF_H
 
 #define LV_COLOR_DEPTH 16
+#define LV_USE_COLOR_FILTER 1
 #define LV_MEM_SIZE (4U * 1024U * 1024U)
 
 #define LV_USE_LOG 1

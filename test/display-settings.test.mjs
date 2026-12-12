@@ -30,6 +30,22 @@ test('shared production UI applies remote preferences and rejects invalid values
   assert.equal(rows.length,6);assert.deepEqual(rows[2].slice(0,3),['55','1','0']);assert.equal(rows[3][7],'0');assert.equal(rows[4][7],'1');assert.deepEqual(rows[5].slice(0,3),['55','1','0']);
 });
 
+test('themes require a capable panel and a valid signed selection', () => {
+  const s = displaySettings(key);
+  function poll(flags) {
+    const text = report(id, '-', 65, flags) + ':rb';
+    s.report(nonce, text, settingsProof(key, 'report', nonce, text), '192.0.2.1', 'fixture');
+  }
+  poll(31);
+  assert.equal(s.enqueue(id, 'theme-light'), 400);
+  poll(127);
+  poll(128);
+  poll(63);
+  assert.equal(s.list()[0].flags, 127);
+  assert.equal(s.enqueue(id, 'theme-other'), 400);
+  assert.equal(s.enqueue(id, 'theme-dark'), 202);
+});
+
 test('page layouts require signed capability reports and authenticated acknowledgements', () => {
   const s = displaySettings(key);
   const poll = text => s.report(nonce, text, settingsProof(key, 'report', nonce, text), '192.0.2.1', 'fixture');

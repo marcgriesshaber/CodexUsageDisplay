@@ -383,7 +383,11 @@ int main(int argc, char **argv)
     action = request("/api/display-settings?id=local&action=pages-rb", HTTP_POST, session, NULL, NULL);
     CHECK(!strcmp(action.status, "409 Conflict"));
     legacy_report = false;
+    report_override = "65:0:1:127:1:1:-:1:idle:rb";
+    list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+    CHECK(strstr(list.response, "\"flags\":127"));
     const char *bad_reports[] = {
+        "65:0:1:128:1:1:-:1:idle:rb", "65:0:1:63:1:1:-:1:idle:rb",
         "65:0:1:0:1:1:-:1:idle:", "65:0:1:0:1:1:-:1:idle:rr",
         "65:0:1:0:1:1:-:1:idle:bb", "65:0:1:0:1:1:-:1:idle:rb:r",
         "65:0:1:0:1:1:-:1:idle:RB", "65:0:1:0:1:1:-:1::rb",

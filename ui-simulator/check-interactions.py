@@ -108,7 +108,7 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         return shot
 
     try:
-        overview_text = 'no codex provider' if standalone else 'resets in'
+        overview_text = 'no codex provider' if standalone else 'reset 6d'
         expect('overview', overview_text, absent=('usage details',))
         if not burn_in:
             pointer.key(0xff53)  # XK_Right
@@ -143,8 +143,17 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
                                              home.crop((3, 3, 480, 480))).getbbox()
             shifted.save(output / 'settings-pixel-shift.png')
             return
+        click(240, 105)
+        widgets = expect('widgets', 'rings then bars')
+        click(240, 222)
+        assert ImageChops.difference(widgets, expect('bars-first', 'bars then rings')).getbbox()
+        click(240, 153)
+        expect('widgets-restored', ref=widgets)
+        click(240, 433)
+        click(240, 305)
+        expect('system-wifi', ref=direct['system'])
+        click(240, 175)
         if standalone:
-            click(240, 125)
             expect('wifi-idle', ref=direct['wifi'])
             click(240, 218)
             starting = text(expect('wifi-phone-starting', 'starting phone setup'))
@@ -187,14 +196,18 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
             expect('wifi-fixture-failed', 'connection failed')
             click(240, 433)
         else:
-            click(240, 125)
             expect('wifi-preview', ref=direct['wifi'])
             click(240, 433)
-        click(240, 182)
-        expect('account-no-sign-in', ref=direct['account'])
         click(240, 433)
         click(240, 239)
+        expect('account-no-sign-in', ref=direct['account'])
+        click(240, 433)
+        click(240, 170)
         expect('display', ref=direct['display'])
+        click(240, 374)
+        assert expect('light', 'theme: light').getpixel((10, 10))[0] > 220
+        click(240, 374)
+        expect('dark', ref=direct['display'])
         click(160, 178)
         expect('display-dimmer', 'screen: 55%')
         click(319, 178)
@@ -211,15 +224,16 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         click(240, 243)
         assert 'auto-dim: off' in text(expect('display-auto-dim-off-night', 'screen: 20%'))
         click(240, 433)
-        click(240, 239)
+        click(240, 170)
         expect('display-auto-dim-off-reopened', 'auto-dim: off')
         click(240, 306)
         assert 'screen: 20%' in text(expect('display-auto-dim-on', 'auto-dim: on'))
         click(240, 243)
         expect('display-auto-dim-on-night-off', 'screen: 55%')
         click(240, 433)
+        click(240, 305)
+        click(240, 248)
         if standalone:
-            click(240, 295)
             expect('update-idle', ref=direct['update'])
             click(240, 216)
             expect('update-checking', 'checking for an update')
@@ -236,10 +250,8 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
             expect('update-retry', 'verified update available')
             click(240, 433)
         else:
-            click(240, 295)
             expect('update-usb-only', ref=direct['update'])
             click(240, 433)
-        click(240, 352)
         expect('system', ref=direct['system'])
         click(240, 336)
         expect('reset-confirm', ref=direct['reset'])
@@ -250,7 +262,7 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
         expect('close-first-page', overview_text, absent=('usage details',))
         click(240, 190)
         click(370, 433)
-        click(240, 352)
+        click(240, 305)
         click(240, 336)
         click(370, 433)
         if reset_fails:
