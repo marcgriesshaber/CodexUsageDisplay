@@ -580,9 +580,9 @@ footer {
 @media (max-width:950px) { .sample span { width:min(100%,84px); } .sample span + span { display:none; } }
 .preferences .settings .key-intro { display:grid; grid-template-columns:30% 1fr; align-items:center; gap:20px; background:linear-gradient(115deg,var(--wash),var(--surface) 68%); }
 .key-device { position:relative; justify-self:center; width:min(90%,150px); aspect-ratio:1; border-radius:22%; border:5px solid #364540; background:linear-gradient(145deg,#172e29,#030908); box-shadow:0 12px 24px #0003,inset 0 0 0 2px #060e0b; color:#86f4be; }
-.key-device i { position:absolute; width:12%; height:5%; top:-7%; background:#64746e; border-radius:3px 3px 0 0; left:18%; }
-.key-device i+i { left:44%; }
-.key-device i:last-of-type { left:70%; background:currentColor; box-shadow:0 0 0 5px #37ce9344,0 0 16px #27cb88; }
+.key-device i { position:absolute; width:5%; height:12%; left:-7%; background:#64746e; border-radius:3px 0 0 3px; top:70%; }
+.key-device i+i { top:44%; }
+.key-device i:last-of-type { top:18%; background:currentColor; box-shadow:0 0 0 5px #37ce9344,0 0 16px #27cb88; }
 .key-device svg { width:100%; stroke:currentColor; stroke-width:5; stroke-linecap:round; stroke-linejoin:round; fill:none; }
 .key-device b { position:absolute; inset:44% 0 auto; text-align:center; font-size:clamp(.8rem,2vw,1.15rem); }
 .key-intro p { margin:5px 0 12px; font-size:.91rem; }
