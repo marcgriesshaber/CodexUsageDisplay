@@ -1,0 +1,28 @@
+name: PR43 USB preview launcher
+on:
+  push:
+    branches: [preview/pr43-usb]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Anonymous raw launcher through native Windows consoles; cancel without touching USB
+        shell: python
+        run: |
+          import os, runpy, shutil
+          suite = runpy.run_path('test/release-launchers-test.py')['Launchers']()
+          url = f'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/{os.environ["GITHUB_SHA"]}/preview/install.ps1'
+          for shell in ('powershell.exe','pwsh.exe'):
+              env=os.environ.copy(); env.pop('PSModulePath',None)
+              command=f"$ErrorActionPreference='Stop'; irm {url} -UseBasicParsing -TimeoutSec 30 | iex; exit $LASTEXITCODE"
+              suite.assert_windows_prompt([shutil.which(shell),'-NoProfile','-Command',command],env,exchange=(('Trusted ZIP SHA-256',None),('Overwrite the firmware',('Esc',))),code=1,hidden=('Flashing on ',))
+              print(shell, 'verified public PR firmware and cancelled at write consent')
