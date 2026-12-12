@@ -6,12 +6,13 @@
 <label id="picker" hidden>Paired display <select id="panel"></select></label>
 <p id="feedback" class="settings-note" role="status">Waiting for a paired Wi-Fi display…</p>
 <section id="widgets" aria-labelledby="widgets-title">
-<div class="widgets-heading"><div><p class="eyebrow">Make it yours</p><h2 id="widgets-title">Screen lineup</h2></div><span id="widgets-count" class="widgets-count" aria-label="Screen count">—</span></div>
-<p id="widgets-hint">Drag to reorder. Tap the eye to hide a screen.<br>Keep at least one usage screen visible.</p>
+<div class="widgets-heading"><div><p id="widgets-count" class="eyebrow">Your display</p><h2 id="widgets-title">Screen lineup</h2></div><button id="widget-add" type="button" aria-expanded="false" aria-controls="widget-hidden-wrap" disabled><span aria-hidden="true">+</span> Add widget</button></div>
+<div id="widget-hidden-wrap" hidden><h3>Widget library</h3><p id="library-hint"></p><ul id="widget-hidden" aria-label="Available widgets"></ul></div>
+<p id="widgets-hint">Drag to reorder. Remove a widget with the bin.<br>Keep at least one usage widget on your display.</p>
 <ol id="widget-order" aria-label="Display screen order" aria-describedby="widgets-hint">
 
 </ol>
-<div id="widget-hidden-wrap" hidden><h3>Hidden screens</h3><ul id="widget-hidden" aria-label="Hidden screens"></ul></div>
+
 <p id="widgets-state" class="widget-state" role="status">Waiting for display settings.</p>
 </section>
 <section><p class="eyebrow">Appearance</p><h2>Display</h2>

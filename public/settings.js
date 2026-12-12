@@ -28,7 +28,7 @@ const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings'};
 const tileNotes = {r:'Quota at a glance', b:'Usage by time window', s:'Always last'};
 const glyphs = {
   grip:'<path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" stroke-width="3.5"/>',
-  eye:'<path d="M2 12s3.7-7 10-7 10 7 10 7-3.7 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  bin:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/>',
   plus:'<path d="M12 5v14M5 12h14"/>', lock:'<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'
 };
 function node(tag, name, text) {
@@ -49,7 +49,7 @@ function makeTile(key, index, pages, ready) {
   const card = node('li', 'widget-tile'); card.dataset.key = key;
   const preview = node('span','tile-preview'); preview.setAttribute('aria-hidden','true');
   const copy = node('span','tile-copy');
-  copy.append(node('span','tile-kicker', hidden ? 'HIDDEN' : `PAGE 0${index+1}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
+  copy.append(node('span','tile-kicker', hidden ? 'AVAILABLE' : `PAGE 0${index+1}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
   card.append(preview, copy);
   if (fixed) { card.append(icon('span','tile-lock','lock','Settings is always last')); return card; }
   if (!hidden) {
@@ -62,10 +62,13 @@ function makeTile(key, index, pages, ready) {
     };
     card.append(grip);
   }
-  const toggle = icon('button','tile-toggle',hidden ? 'plus' : 'eye',`${hidden ? 'Show' : 'Hide'} ${name}`);
+  const toggle = icon('button','tile-toggle',hidden ? 'plus' : 'bin',`${hidden ? 'Add' : 'Remove'} ${name}`);
   toggle.disabled = !ready || (!hidden && pages.length === 1);
   if (toggle.disabled && ready) toggle.title = 'Keep at least one usage page visible';
-  toggle.onclick = () => sendAction('pages-' + (hidden ? pages + key : pages.replace(key,'')));
+  toggle.onclick = async () => {
+    await sendAction('pages-' + (hidden ? pages + key : pages.replace(key,'')));
+    if (document.activeElement === document.body) addWidget.focus({preventScroll:true});
+  };
   card.append(toggle); return card;
 }
 function cancelDrag() {
@@ -100,6 +103,14 @@ order.onpointerup = e => {
   if (swap) sendAction('pages-' + [...current().pages].reverse().join(''));
 };
 order.onlostpointercapture = order.onpointercancel = e => { if (drag?.pid === e.pointerId && e.target === drag.card) cancelDrag(); };
+const addWidget = el('widget-add'), library = el('widget-hidden-wrap');
+function showLibrary(open) {
+  library.hidden = !open; addWidget.setAttribute('aria-expanded', String(open));
+}
+addWidget.onclick = () => showLibrary(library.hidden);
+el('widgets').addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !library.hidden) { showLibrary(false); addWidget.focus(); }
+});
 function renderWidgets(d, ready) {
   const pages = validPages(d) ? d.pages : '', hidden = [...'rb'].filter(key => !pages.includes(key));
   const signature = JSON.stringify([d?.id,pages,!!ready]);
@@ -107,8 +118,9 @@ function renderWidgets(d, ready) {
     tileSignature = signature; cancelDrag();
     order.replaceChildren(...(pages ? [...pages,'s'].map((key,i) => makeTile(key,i,pages,ready)) : []));
     el('widget-hidden').replaceChildren(...(pages ? hidden.map(key => makeTile(key,-1,pages,ready)) : []));
-    el('widget-hidden-wrap').hidden = !pages || !hidden.length;
-    el('widgets-count').textContent = pages ? `${pages.length+1} pages` : '—';
+    showLibrary(false); addWidget.disabled = !pages || !ready;
+    el('library-hint').textContent = hidden.length ? 'Add a widget to your display.' : 'All available widgets are already on your display.';
+    el('widgets-count').textContent = pages ? `Your display · ${pages.length+1} pages` : 'Your display';
   }
   el('widgets-state').textContent = !pages ? 'Page layout unavailable. Connect a compatible display.' :
     d.pending || sending ? 'Waiting for display confirmation…' : !d.online ? 'Display offline · last saved layout' : 'Layout saved on display';
