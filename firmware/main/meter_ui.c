@@ -1,4 +1,5 @@
 #include "meter_ui.h"
+#include "meter_rotation.h"
 #include "meter_key.h"
 
 #include <ctype.h>
@@ -1214,14 +1215,15 @@ void meter_ui_configure_key(const char *map, bool (*save)(const char *))
 void meter_ui_key_rotation(unsigned rotation)
 {
     // Panel zero: USB-C right, speaker up. +/KEY is the upper left button,
-    // 10 mm above centre (123 px). Apply the touch driver's inverse rotation.
+    // 10 mm above centre (123 px). Anchor to the case, not the touch axes.
     static const char *const arrows[] = {LV_SYMBOL_LEFT, LV_SYMBOL_DOWN, LV_SYMBOL_RIGHT, LV_SYMBOL_UP};
     if (rotation > 3) return;
     key_rotation = rotation;
     if (!key_arrow) return;
-    set_label_text(key_arrow, arrows[rotation]);
+    const unsigned panel = meter_panel_rotation((meter_rotation_t)rotation);
+    set_label_text(key_arrow, arrows[panel]);
     int x = -198, y = -123;
-    for (unsigned i = 0; i < rotation; ++i) {
+    for (unsigned i = 0; i < panel; ++i) {
         int previous_x = x;
         x = y;
         y = -previous_x;

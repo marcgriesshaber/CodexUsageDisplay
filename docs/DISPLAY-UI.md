@@ -60,6 +60,8 @@ Open **Settings → Button** on the companion or phone. With the screen facing y
 
 Choose a single press, double press and hold (at least 700 ms), then **Save shortcuts**. **Restore defaults** stages next account, no double press and previous account; save to apply. A double press requires two short releases less than 350 ms apart. Only when assigned does it delay the single press. Account switching requires multiple accounts. Hidden widgets cannot be opened directly. Shortcuts are suspended during setup and most settings submenus.
 
+Verify the locator with USB-C **right, bottom, left, top** in turn. The arrow should point **left (upper), up (right), right (lower), down (left)** respectively. Check both while turning the device with the arrow visible and after opening it again.
+
 The device saves all three choices together and clears them on factory reset. Older displays without a signed V3 bindings report keep their existing controls. The phone reads the same settings locally. See the [board dimensions and rear labels](https://www.waveshare.com/img/devkit/ESP32-S3-Touch-AMOLED-2.16/ESP32-S3-Touch-AMOLED-2.16-details-size.jpg).
 
 [Desktop](images/settings/button-dark.png) · [Phone](images/settings/button-light.png) · [Simulator locator](images/settings/arrow.png) (synthetic fixtures, not a physical board test).
