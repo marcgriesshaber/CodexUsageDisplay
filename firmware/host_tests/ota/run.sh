@@ -33,7 +33,7 @@ json="$IDF_PATH/components/json/cJSON"
 gcc -Wall -Wextra -Werror -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH/components/esp_common/include" -I"$json" -I"$mbed/include" "$here/ota_host_test.c" "$json/cJSON.c" crypto/library/libmbedcrypto.a -o test-core
 ./test-core
 mkdir stubs/freertos
-touch stubs/{esp_system,esp_netif_sntp}.h stubs/freertos/{FreeRTOS,task}.h
+touch stubs/{esp_system,esp_netif_sntp}.h stubs/freertos/{FreeRTOS,task,semphr}.h
 for hours in 6 24; do
     gcc -Wall -Wextra -Werror -DCONFIG_METER_OTA_CHECK_INTERVAL_HOURS="$hours" -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH/components/esp_common/include" "$here/discovery_test.c" -o test-discovery
     ./test-discovery

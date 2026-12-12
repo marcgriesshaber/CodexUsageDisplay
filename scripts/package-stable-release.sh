@@ -70,7 +70,8 @@ grep -Fxq "CONFIG_METER_OTA_RELEASE_URL=\"$ota_url\"" "$work/src/firmware/sdkcon
 grep -Fxq CONFIG_METER_OTA_ENABLED=y "$work/src/firmware/sdkconfig"
 grep -Fxq CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y "$work/src/firmware/sdkconfig"
 grep -Fxq CONFIG_METER_TRANSPORT_WIFI=y "$work/src/firmware/sdkconfig"
-grep -Fxq CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y "$work/src/firmware/sdkconfig"
+grep -Fxq CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y "$work/src/firmware/sdkconfig"
+grep -Fxq '# CONFIG_MBEDTLS_HARDWARE_SHA is not set' "$work/src/firmware/sdkconfig"
 if grep -Eq '^CONFIG_(BT_ENABLED|METER_WIFI_STANDALONE|SECURE_FLASH_ENC_ENABLED|SECURE_BOOT)=y$' "$work/src/firmware/sdkconfig"; then
     die 'Resolved companion firmware unexpectedly enables Bluetooth, standalone mode, or device provisioning'
 fi

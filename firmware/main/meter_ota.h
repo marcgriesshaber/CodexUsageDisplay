@@ -6,6 +6,9 @@
 void meter_ota_request(bool install);
 /* Called only by the Wi-Fi worker after obtaining IPv4. Checks, never installs. */
 void meter_ota_on_network_ready(void);
+/* Worker tasks only. Keep companion HTTP buffers out of OTA TLS handshakes. */
+void meter_ota_lock_network(void);
+void meter_ota_unlock_network(void);
 /* The returned status is a static string. */
 const char *meter_ota_status(bool *can_install);
 /* Arm a deadline before any initialization can block the first boot of an OTA slot. */

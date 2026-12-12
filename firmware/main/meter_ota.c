@@ -11,6 +11,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
@@ -24,6 +25,17 @@ static atomic_bool boot_check_pending;
 static atomic_bool release_reportable;
 static bool boot_needs_confirmation;
 static esp_timer_handle_t boot_timer;
+static SemaphoreHandle_t network_mutex;
+
+void meter_ota_lock_network(void)
+{
+    xSemaphoreTake(network_mutex, portMAX_DELAY);
+}
+
+void meter_ota_unlock_network(void)
+{
+    xSemaphoreGive(network_mutex);
+}
 
 static bool ensure_time(void)
 {
@@ -42,6 +54,7 @@ static void update_task(void *arg)
     (void)arg;
     const int active = atomic_load(&state);
     int result = FAILED;
+    meter_ota_lock_network();
     if (!ensure_time()) {
         result = NO_TIME;
         ESP_LOGW(TAG, "Time synchronization failed");
@@ -61,6 +74,7 @@ static void update_task(void *arg)
         }
         ESP_LOGW(TAG, "Update installation failed: %s", esp_err_to_name(error));
     }
+    meter_ota_unlock_network();
     atomic_store(&state, result);
     vTaskDelete(NULL);
 }
@@ -113,6 +127,8 @@ static void boot_timed_out(void *arg)
 
 void meter_ota_begin_boot(void)
 {
+    static StaticSemaphore_t storage;
+    network_mutex = xSemaphoreCreateMutexStatic(&storage);
     esp_ota_img_states_t image_state;
     const esp_partition_t *current = esp_ota_get_running_partition();
     atomic_store(&release_reportable, false);

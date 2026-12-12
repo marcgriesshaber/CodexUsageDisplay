@@ -420,12 +420,18 @@ static void usage_task(void *argument)
     for (;;) {
         xEventGroupWaitBits(s_wifi_events, WIFI_CONNECTED_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
 #if CONFIG_METER_OTA_ENABLED
-        meter_ota_on_network_ready();
+        meter_ota_lock_network();
 #endif
-
         publish_link(s_has_snapshot ? METER_LINK_STALE : METER_LINK_DISCOVERING);
         meter_endpoint_t endpoint;
         esp_err_t resolve_error = meter_host_resolve(&s_config, &endpoint);
+        usage_snapshot_t latest;
+        fetch_result_t fetched = resolve_error == ESP_OK
+            ? fetch_usage(&endpoint, buffer, &latest) : FETCH_RESULT_RETRY;
+#if CONFIG_METER_OTA_ENABLED
+        meter_ota_unlock_network();
+        meter_ota_on_network_ready();
+#endif
         if (resolve_error != ESP_OK) {
             if (host_failures < UINT32_MAX) {
                 ++host_failures;
@@ -440,8 +446,6 @@ static void usage_task(void *argument)
             continue;
         }
 
-        usage_snapshot_t latest;
-        fetch_result_t fetched = fetch_usage(&endpoint, buffer, &latest);
         if ((xEventGroupGetBits(s_wifi_events) & WIFI_CONNECTED_BIT) == 0) {
             publish_link(METER_LINK_OFFLINE);
         } else if (fetched == FETCH_RESULT_OK) {
