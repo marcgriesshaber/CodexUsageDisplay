@@ -36,7 +36,7 @@ function expired(r) {
 }
 let panels = [], selected = '', edited = false, sending = false;
 const current = () => panels.find(d => d.id === selected);
-const github = d => d?.github && ['off','username','pending','connected','cached','error','denied','expired','loading'].includes(d.github.state) ? d.github : null;
+const github = d => d?.github && ['off','username','missing','signin','pending','connected','cached','error','denied','expired','loading'].includes(d.github.state) ? d.github : null;
 const connected = d => ['connected','cached'].includes(github(d)?.state);
 const githubKeys = 'ahvmnpigtdloxc';
 const harnessKeys = 'rbAFBRPSHMCT';
@@ -286,7 +286,7 @@ el('key-defaults').onclick = () => editKey('np0');
 el('key-save').onclick = () => sendAction('key-' + keyDraft);
 el('identify-key').onclick = () => sendAction('identify-key');
 
-const usernamePattern = /^(?=.{1,39}$)[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/;
+
 const dialog = el('github-dialog'), githubCard = el('github-settings'), accountPage = githubCard.parentElement;
 let wanted = null;
 function requestWidget(key) {
@@ -317,14 +317,16 @@ async function beginGithub(action) {
 el('github-connect').onclick = () => beginGithub('gh-connect');
 const githubMessages = {
   off:'Read-only access to your public and authorized private repositories. All displays paired with this computer share this connection.',
-  username:'Public only. For private repositories, sign in with GitHub CLI on your computer, then cancel and reconnect.',
+  username:'Update the companion on your computer and try again.',
+  missing:'GitHub CLI not found. Install it on the computer running the companion, then restart the companion.',
+  signin:'GitHub CLI is installed. Sign in to GitHub.com on the computer running the companion.',
   pending:'Enter this code on GitHub, then return here.',
   connected:'Public profile only. Disconnect and reconnect after signing in on the companion computer to include private repositories.',
   cached:'Showing the last saved GitHub data. New data will appear when the display reconnects.',
-  error:'GitHub could not connect. Check your details and try again.',
+  error:'Could not read GitHub data. Check your internet connection and account permissions, then try again.',
   denied:'Authorization was declined. You can try connecting again.',
   expired:'The authorization code expired. Start a new connection to try again.',
-  loading:'Loading GitHub data…'
+  loading:'Checking GitHub access…'
 };
 function renderGithub(d, ready) {
   const gh = github(d);
@@ -349,24 +351,18 @@ function renderGithub(d, ready) {
   const pending = gh.state === 'pending';
   el('github-pending').hidden = !pending;
   el('github-code').textContent = typeof gh.code === 'string' && /^[A-Z0-9-]{1,32}$/i.test(gh.code) ? gh.code : 'Waiting for code…';
-  const nameNeeded = gh.state === 'username' || (gh.state === 'error' && !!gh.login);
+  const help = gh.state === 'missing' || gh.state === 'signin';
   const busy = pending || gh.state === 'loading';
-  el('github-user-form').hidden = !nameNeeded;
-  if (gh.state === 'off' || connected(d)) el('github-user').value = '';
-  el('github-connect').hidden = connected(d) || nameNeeded || busy;
-  el('github-off').hidden = !!wanted || !(connected(d) || nameNeeded || busy);
+  el('github-help').hidden = !help;
+  el('github-install').hidden = gh.state !== 'missing';
+  el('github-connect').textContent = help || gh.state === 'error' ? 'Try again' : 'Connect GitHub';
+  el('github-connect').hidden = connected(d) || busy;
+  el('github-off').hidden = !!wanted || !(connected(d) || busy || help || gh.state === 'error');
   el('github-off').textContent = connected(d) ? 'Disconnect GitHub' : 'Cancel';
-  for (const id of ['github-user','github-user-connect','github-connect','github-off']) el(id).disabled = !ready;
+  for (const id of ['github-connect','github-off']) el(id).disabled = !ready;
   el('github-back').disabled = sending;
 }
-el('github-user-form').onsubmit = e => {
-  e.preventDefault();
-  const input = el('github-user'), value = input.value.trim();
-  input.setCustomValidity(usernamePattern.test(value) ? '' : 'Use 1–39 letters or numbers, with single hyphens between them.');
-  if (!input.reportValidity()) return;
-  beginGithub('gh-user-' + value);
-};
-el('github-user').oninput = () => el('github-user').setCustomValidity('');
+
 el('github-off').onclick = () => sendAction('gh-off');
 
 function render() {

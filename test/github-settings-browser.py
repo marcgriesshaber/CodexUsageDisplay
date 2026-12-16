@@ -18,7 +18,7 @@ def run(browser, screenshots):
                   ota='Up to date', release='Synthetic preview', pages='rb', bindings='np0',
                   github=dict(state='connected', login='octocat', code=''))
     actions, external = [], []
-    connect_state = 'username'
+    connect_state = 'missing'
     page = browser.new_page(viewport=dict(width=1280, height=1050), device_scale_factor=1)
 
     def route(request):
@@ -42,8 +42,6 @@ def run(browser, screenshots):
                     assert len(set(pages)) == len(pages) and set(pages) <= set('rbpvi')
                     assert set(pages) & set('rb')
                     device['pages'] = pages
-                elif action.startswith('gh-user-'):
-                    device['github'] = dict(state='connected', login=action[8:], code='')
                 elif action == 'gh-connect':
                     device['github'] = dict(state=connect_state, login='', code='ABCD-EFGH' if connect_state == 'pending' else '')
                 elif action == 'gh-off':
@@ -158,25 +156,26 @@ def run(browser, screenshots):
     device['github'] = dict(state='off', login='', code='')
     device['pages'] = 'rb'
     load('account')
-    # Form validation must reject invalid input without sending any command.
-    username = page.locator('#github-user')
+    install = page.locator('#github-install')
     connect = page.locator('#github-connect')
-    expect(username).to_be_hidden()
+    assert not page.locator('#github-user').count()
+    expect(install).to_be_hidden()
     expect(connect).to_be_visible()
     assert not page.locator('#github-client').count()
     page.set_viewport_size(dict(width=1280, height=1050))
     capture('desktop-account-connect')
     connect.click()
-    expect(username).to_be_visible()
-    before = len(actions)
-    for value in ['', '-octocat', 'octocat-', 'octo--cat', 'octo_cat', 'octo cat']:
-        username.fill(value)
-        page.locator('#github-user-connect').click()
-        assert len(actions) == before, value
-    username.fill('octocat')
-    page.locator('#github-user-connect').click()
-    expect(page.locator('#github-status')).to_contain_text('octocat')
-    assert actions[-1] == 'gh-user-octocat'
+    expect(install).to_be_visible()
+    expect(install).to_have_attribute('href','https://cli.github.com/')
+    expect(install).to_have_attribute('rel','noopener noreferrer')
+    expect(connect).to_have_text('Try again')
+    capture('desktop-cli-missing')
+    connect_state = 'signin'; connect.click()
+    expect(install).to_be_hidden()
+    expect(page.locator('#github-help')).to_contain_text('gh auth login')
+    connect_state = 'error'; connect.click()
+    expect(page.locator('#github-help')).to_be_hidden()
+    expect(page.locator('#github-info')).to_contain_text('permissions')
     page.locator('#github-off').click()
     expect(page.locator('#github-status')).to_contain_text('Off')
     page.set_viewport_size(dict(width=390, height=844))
@@ -216,8 +215,13 @@ def run(browser, screenshots):
     saved('brv')
     assert actions[-2:] == ['gh-connect','pages-brv']
     device['pages'] = 'rb'; device['github'] = dict(state='off')
-    load(); connect_state = 'username'; add('Pull requests'); connect.click()
-    username.fill('octocat'); page.locator('#github-user-connect').click()
+    load(phone=True); connect_state = 'missing'; add('Pull requests'); connect.click()
+    expect(install).to_be_visible(); saved('rb')
+    if screenshots: page.screenshot(path=str(screenshots/'phone-cli-missing.png'))
+    connect_state = 'signin'; connect.click()
+    expect(install).to_be_hidden(); expect(page.locator('#github-help')).to_be_visible()
+    if screenshots: page.screenshot(path=str(screenshots/'phone-cli-login.png'))
+    connect_state = 'connected'; connect.click()
     expect(order.locator('[data-key="p"]')).to_be_visible(); saved('rbp')
     device['pages'] = 'rb'
     for state in ['cached', 'error', 'denied', 'expired', 'loading']:

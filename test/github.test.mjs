@@ -79,13 +79,13 @@ test('granted scopes, denial and expiry stop authorization', async () => {
   gh.action('gh-connect'); await tick(); await h.advance(30000); assert.deepEqual(gh.snapshot(), { state: 'expired' }); assert.equal(h.calls.length, 1);
 });
 
-test('one-button public connection, username fallback and cancellation', async () => {
+test('one-button connection, missing login and cancellation', async () => {
   const h = harness(publicData);
   const gh = createGitHub({...h.options,clientId:'',getCliToken:async()=>''});
   assert.equal(gh.action('gh-auth-1234567890'), false);
   gh.action('gh-user-Example'); await tick(); assert.equal(gh.snapshot().state,'connected');
   gh.action('gh-off');
-  gh.action('gh-connect'); await tick(); assert.deepEqual(gh.snapshot(),{state:'username'});
+  gh.action('gh-connect'); await tick(); assert.deepEqual(gh.snapshot(),{state:'signin'});
   gh.action('gh-connect'); gh.action('gh-off'); await tick();
   assert.deepEqual(gh.snapshot(),{state:'off'}); assert.equal(h.calls.length,4);
 });
@@ -204,6 +204,22 @@ test('CLI logout or switch drops the old account before the next search', async 
     const previous = h.calls.length;
     active = next; await h.advance(300000);
     assert.equal(h.calls.length,previous); assert.equal(gh.credential(),undefined);
-    assert.deepEqual(gh.snapshot(),{state:'error'});
+    assert.deepEqual(gh.snapshot(),{state:next ? 'error' : 'signin'});
   }
+});
+
+test('missing CLI, execution error, invalid login and inaccessible searches are distinct from success', async () => {
+  let fault='ENOENT', status=401;
+  const h=harness(url=>status===401 || (status===403 && url.includes('/search/')) ? new Response('{}',{status}) : publicData(url));
+  const gh=createGitHub({...h.options,clientId:'',getCliToken:async()=>{
+    if(fault) throw Object.assign(new Error('not for UI'),{code:fault});
+    return 'synthetic';
+  }});
+  for(const [code,http,state] of [['ENOENT',0,'missing'],['EACCES',0,'error'],['',401,'signin'],['',403,'error'],['',200,'connected']]) {
+    fault=code;status=http;gh.action('gh-connect');await tick();
+    assert.equal(gh.snapshot().state,state);
+    if(code) assert.equal(h.calls.length,0);
+    if(state!=='connected') assert.equal(gh.credential(),undefined);
+  }
+  assert.equal(gh.snapshot().prs,1);gh.action('gh-off');
 });

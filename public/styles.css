@@ -650,21 +650,21 @@ footer {
 [data-theme=light] .settings .github-v { color:#6940a6; }
 [data-theme=light] .settings .github-i { color:#005b9e; }
 [data-theme=light] .settings .github-mark { fill:black; }
-.settings #github-settings label { font-size:.88rem; font-weight:650; }
-.settings .github-input-row { display:flex; gap:10px; margin-top:10px; }
-.settings .github-input-row input { min-width:0; width:100%; flex:1; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:var(--inset); color:var(--ink); font:inherit; font-size:.9rem; }
-.settings .github-input-row button { flex-shrink:0; }
-.preferences .settings :is(#github-user-connect,#github-connect) { background:var(--solid); color:var(--on-solid); }
+.settings #github-help { margin-bottom:18px; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--wash); }
+.settings #github-install { font-weight:650; color:var(--ink); text-underline-offset:3px; }
+.settings #github-help p { margin:8px 0; }
+.settings #github-help code { user-select:all; font-size:.95rem; }
+.preferences .settings #github-connect { background:var(--solid); color:var(--on-solid); }
 .settings #github-dialog { width:min(390px,90vw); padding:24px; color:var(--ink); background:var(--inset); border:1px solid var(--line); border-radius:22px; box-shadow:0 20px 70px #0004; }
 .settings #github-dialog::backdrop { background:#09130e80; backdrop-filter:blur(4px); }
 .settings #github-dialog #github-settings { margin:18px 0 10px; padding:16px 0 0; background:none; box-shadow:none; border:none; border-top:1px solid var(--line); border-radius:0; }
 .settings #github-dialog :is(#github-connect,#github-back) { width:100%; }
-.settings #github-user-form { margin-bottom:12px; }
+
 .settings #github-pending { margin:18px 0; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--wash); }
 .settings #github-code { display:block; font:700 1.8rem ui-monospace,monospace; letter-spacing:.12em; margin:8px 0 12px; overflow-wrap:anywhere; }
 .settings #github-pending .back { margin:0; }
 @media (max-width:760px) {
-  .settings .github-input-row { flex-direction:column; }
+
   .settings #preview:not([hidden]) { display:block; margin:0 0 6px; padding:12px; border:1px solid var(--line); border-radius:14px; }
   .settings #preview-frame { width:100px; }
   .settings .preview-controls { margin-top:10px; }

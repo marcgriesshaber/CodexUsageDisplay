@@ -6,9 +6,14 @@ import { promisify } from 'node:util';
 async function cliToken() {
   const env = { ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' };
   delete env.GH_TOKEN; delete env.GITHUB_TOKEN;
-  const { stdout } = await promisify(execFile)('gh', ['auth', 'token', '--hostname', 'github.com'],
-    { timeout: 6000, windowsHide: true, maxBuffer: 4096, env });
-  return stdout.trim();
+  try {
+    const { stdout } = await promisify(execFile)('gh', ['auth', 'token', '--hostname', 'github.com'],
+      { timeout: 6000, windowsHide: true, maxBuffer: 4096, env });
+    return stdout.trim();
+  } catch (error) {
+    if (error.code === 1 && !error.killed) return '';
+    throw error;
+  }
 }
 const validToken = t => typeof t === 'string' && /^[\x21-\x7e]{1,2048}$/.test(t);
 const username = s => typeof s === 'string' && /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(s) && !s.includes('--');
@@ -55,7 +60,7 @@ export function createGitHub({ fetchImpl = globalThis.fetch, path, now = Date.no
             redirect: 'error', signal: controller.signal });
           check(g);
           if (response.redirected || (response.url && response.url !== url)) throw new Error('redirect');
-          if (!response.ok) { const error = new Error('request'); error.revoked = response.status === 401 || response.status === 403; throw error; }
+          if (!response.ok) { const error = new Error('request'); error.status = response.status; error.revoked = response.status === 401 || response.status === 403; throw error; }
           const scopes = response.headers?.get('x-oauth-scopes');
           if ((!bearer || mode === 'device') && scopes?.trim()) throw new Error('scopes');
           if (+response.headers?.get('content-length') > 65536) throw new Error('size');
@@ -108,8 +113,9 @@ export function createGitHub({ fetchImpl = globalThis.fetch, path, now = Date.no
       // Respect CLI sign-out/account changes without silently following a new identity.
       if (!initialIdentity && mode === 'cli') {
         let current;
-        try { current = await getCliToken(); } catch { /* Signed out or unavailable. */ }
+        try { current = await getCliToken(); } catch (e) { return invalidate(g, e.code === 'ENOENT' ? 'missing' : 'error'); }
         check(g);
+        if (!current) return invalidate(g, 'signin');
         if (current !== token) return invalidate(g, 'error');
       }
       const identity = initialIdentity ?? await request(g, `https://api.github.com/${token ? 'user' : `users/${encodeURIComponent(login)}`}`, null, token);
@@ -138,7 +144,12 @@ export function createGitHub({ fetchImpl = globalThis.fetch, path, now = Date.no
       if (token && now() >= tokenUntil) { expire(g, login); return; }
       value = result; persist(result.login, mode);
       later(g, () => refresh(g, result.login), Math.min(refreshMs, tokenUntil - now()));
-    } catch (error) { if (g !== generation) return; if (token && (error.revoked || !verified)) invalidate(g, 'error', login); else fail(g); }
+    } catch (error) {
+      if (g !== generation) return;
+      if (mode === 'cli' && error.status === 401) invalidate(g, 'signin');
+      else if (token && (error.revoked || !verified)) invalidate(g, 'error', login);
+      else fail(g);
+    }
   }
   async function authorize(g, clientId, expectedLogin) {
     try {
@@ -187,17 +198,21 @@ export function createGitHub({ fetchImpl = globalThis.fetch, path, now = Date.no
       token = candidate; verified = user.login; mode = connectionMode;
       value = { state: 'loading', login: user.login, authenticated: true };
       await refresh(g, user.login, user);
-    } catch { invalidate(g, 'error'); }
+    } catch (e) { invalidate(g, connectionMode === 'cli' && e.status === 401 ? 'signin' : 'error'); }
+  }
+  async function connectCli(g, expectedLogin) {
+    let candidate;
+    try { candidate = await getCliToken(); }
+    catch (e) { return invalidate(g, e.code === 'ENOENT' ? 'missing' : 'error'); }
+    if (g !== generation) return;
+    if (!candidate) return invalidate(g, 'signin');
+    return authenticate(g, candidate, 'cli', expectedLogin);
   }
   async function connect(g) {
     if (clientId && /^[A-Za-z\d]{10,32}$/.test(clientId)) return authorize(g, clientId);
     if (readToken) return authenticate(g, readToken, 'read');
 
-    let candidate;
-    try { candidate = await getCliToken(); } catch { /* No signed-in CLI. */ }
-    if (g !== generation) return;
-    if (!candidate) { value = {state:'username'}; return; }
-    return authenticate(g, candidate, 'cli');
+    return connectCli(g);
   }
   function action(input) {
     if (input === 'gh-off') { reset(); value = { state: 'off' }; persist(); return true; }
@@ -228,14 +243,7 @@ export function createGitHub({ fetchImpl = globalThis.fetch, path, now = Date.no
             void authenticate(generation, readToken, 'read', saved.login);
           } else if (saved.mode === 'cli') {
             value = { state: 'loading', login: saved.login };
-            const g = generation;
-            void (async () => {
-              try {
-                const candidate = await getCliToken();
-                check(g);
-                await authenticate(g, candidate, 'cli', saved.login);
-              } catch { invalidate(g, 'error'); }
-            })();
+            void connectCli(generation, saved.login);
           }
         }
       }

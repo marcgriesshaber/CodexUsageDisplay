@@ -40,7 +40,7 @@ static inline bool meter_github_parse(char *text, uint32_t *seq, meter_github_t 
     unsigned long long id = strtoull(fields[0], NULL, 10);
     if (id > UINT32_MAX) return false;
     *seq = (uint32_t)id;
-    static const char *const states[] = {"off","username","loading","pending","connected","cached","error","denied","expired",NULL};
+    static const char *const states[] = {"off","username","missing","signin","loading","pending","connected","cached","error","denied","expired",NULL};
     unsigned s = 0;
     while (states[s] && strcmp(fields[1], states[s])) ++s;
     if (!states[s]) return false;

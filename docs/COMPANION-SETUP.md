@@ -15,7 +15,9 @@ On the companion computer open `http://127.0.0.1:8787/` → **Device settings**.
 
 ### GitHub widgets
 
-Update **both** the Wi-Fi display and companion. After the first sync, choose **Account → Connect GitHub** on desktop or in the [phone editor](#from-an-iphone-on-the-same-wi-fi). By default the companion uses the computer's signed-in GitHub CLI account. Without a sign-in, entering a username follows a **public profile only**. Previously saved public profiles stay public: disconnect and reconnect to opt into authenticated access. All displays paired to this companion share the account.
+Update **both** the Wi-Fi display and companion. After the first sync, choose **Account → Connect GitHub** on desktop or in the [phone editor](#from-an-iphone-on-the-same-wi-fi). The companion checks the signed-in account and fetches open PRs, review requests and assigned issues before confirming the connection. Zero results are valid. All paired displays share the account. Previously saved public profiles stay public until you disconnect and reconnect.
+
+If the companion cannot find GitHub CLI, [install GitHub CLI](https://cli.github.com/) **on the computer running the companion**, not your phone. Sign in to GitHub.com with `gh auth login` under the same user, restart the companion after installation, then choose **Try again**. If the CLI is already installed, check that `gh` is on the companion's PATH. For data access errors, check your connection and GitHub permissions instead of reinstalling.
 
 You can also tap **+** on a GitHub widget before connecting. Choose **Connect GitHub** in the dialog and keep the editor open. After connection the selected widget is added once, just before Settings. Cancel to leave the layout unchanged.
 
