@@ -278,8 +278,7 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
             *bindings++ = '\0';
             if (!meter_key_valid(bindings)) return ESP_FAIL;
         }
-        uint16_t layout;
-        if (!meter_layout_parse(pages, &layout))
+        if (!meter_order_valid(pages))
             return ESP_FAIL;
     }
     size_t ota_len = strlen(tail);
@@ -294,7 +293,8 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     }
     cJSON_AddItemToArray(devices, d);
     cJSON_AddStringToObject(d, "id", "local");
-    if (*gh.state || (pages && strpbrk(pages, "pvi"))) {
+    if (pages) cJSON_AddNumberToObject(d, "widgets", 5);
+    if (*gh.state || (pages && strpbrk(pages, "pvi" METER_GITHUB_EXTRA))) {
         cJSON *account = cJSON_AddObjectToObject(d, "github");
         if (!account) { cJSON_Delete(root); return ESP_ERR_NO_MEM; }
         cJSON_AddStringToObject(account, "state", *gh.state ? gh.state : "error");

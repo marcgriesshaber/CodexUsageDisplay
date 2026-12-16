@@ -44,6 +44,7 @@
 #define DISPLAY_STORE "display"
 #define DISPLAY_PREFERENCES "preferences"
 #define DISPLAY_WIDGETS "preferences_v2"
+#define DISPLAY_LINEUP "preferences_v3"
 #define KEY_BINDINGS "key18"
 #define RESET_PENDING "reset_pending"
 
@@ -247,9 +248,11 @@ static bool motion_activity_query(void *context)
 
 static bool save_display_settings(meter_display_preferences_t prefs)
 {
+    uint8_t record[METER_RECORD_SIZE];
+    if (!meter_record_write(record, prefs)) return false;
     nvs_handle_t handle;
     if (nvs_open(DISPLAY_STORE, NVS_READWRITE, &handle) != ESP_OK) return false;
-    esp_err_t result = nvs_set_u32(handle, DISPLAY_WIDGETS, meter_display_preferences_encode(prefs));
+    esp_err_t result = nvs_set_blob(handle, DISPLAY_LINEUP, record, sizeof(record));
     if (result == ESP_OK) result = nvs_commit(handle);
     nvs_close(handle);
     return result == ESP_OK;
@@ -270,16 +273,22 @@ static void load_display_settings(void)
     char map[4] = {0};
     size_t size = sizeof(map);
     uint32_t value = CONFIG_METER_BRIGHTNESS;
+    meter_display_preferences_t prefs = meter_display_preferences_decode(value);
     nvs_handle_t handle;
     if (nvs_open(DISPLAY_STORE, NVS_READONLY, &handle) == ESP_OK) {
         uint16_t legacy;
         if (nvs_get_u32(handle, DISPLAY_WIDGETS, &value) != ESP_OK &&
             nvs_get_u16(handle, DISPLAY_PREFERENCES, &legacy) == ESP_OK) value = legacy;
+        prefs = meter_display_preferences_decode(value);
+        uint8_t record[METER_RECORD_SIZE];
+        size_t len = sizeof(record);
+        if (nvs_get_blob(handle, DISPLAY_LINEUP, record, &len) == ESP_OK && len == sizeof(record))
+            (void)meter_record_read(record, &prefs);
         if (nvs_get_str(handle, KEY_BINDINGS, map, &size) != ESP_OK) map[0] = 0;
         nvs_close(handle);
     }
     meter_ui_configure_key(map, save_key);
-    meter_ui_configure_display(meter_display_preferences_decode(value),
+    meter_ui_configure_display(prefs,
                                save_display_settings, esp_app_get_description()->version);
 }
 
@@ -331,6 +340,8 @@ static const char *apply_pending_factory_reset(void)
     result = nvs_erase_key(handle, DISPLAY_PREFERENCES);
     if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
     if (result == ESP_OK) result = nvs_erase_key(handle, DISPLAY_WIDGETS);
+    if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
+    if (result == ESP_OK) result = nvs_erase_key(handle, DISPLAY_LINEUP);
     if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
     if (result == ESP_OK) result = nvs_erase_key(handle, KEY_BINDINGS);
     if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;

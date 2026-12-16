@@ -38,8 +38,18 @@ let panels = [], selected = '', edited = false, sending = false;
 const current = () => panels.find(d => d.id === selected);
 const github = d => d?.github && ['off','username','pending','connected','cached','error','denied','expired','loading'].includes(d.github.state) ? d.github : null;
 const connected = d => ['connected','cached'].includes(github(d)?.state);
-const validPages = d => typeof d?.pages === 'string' && /^[rbpvi]{1,5}$/.test(d.pages) && new Set(d.pages).size === d.pages.length && /[rb]/.test(d.pages) && (github(d) || !/[pvi]/.test(d.pages));
-const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull requests', v:'Review requests', i:'Assigned issues'};
+const githubKeys = 'ahvmnpigtdloxc';
+const harnessKeys = 'rbAFBRPSHMCT';
+const expanded = d => d?.widgets === 5;
+const widgetKeys = d => expanded(d) ? harnessKeys + (github(d) ? githubKeys : '') + 'z' : github(d) ? 'rbpvi' : 'rb';
+const validPages = d => typeof d?.pages === 'string' && d.pages.length > 0 &&
+  [...d.pages].every(key => widgetKeys(d).includes(key)) && new Set(d.pages).size === d.pages.length && /[rb]/.test(d.pages);
+const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull requests', v:'Review requests', i:'Assigned issues',
+  a:'Actions', h:'PR health', m:'Merge ready', n:'Notifications', g:'Contribution graph', c:'Coding streak',
+  t:'Today activity', o:'Repository stats', l:'Latest release', d:'Dependabot', x:'Code changes',
+  A:'Agent status', F:'Quota forecast', B:'Burn rate', R:'Reset countdown', P:'Usage pace', S:'Active sessions',
+  H:'Usage history', M:'Multi-account', C:'Provider comparison', T:'Activity heatmap', z:'System monitor'};
+const category = key => githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS';
 // Browse the last confirmed layout locally. Previewing never sends a display command.
 let previewLayout = '', previewIndex = 0;
 function previewPage(delta) {
@@ -53,7 +63,12 @@ function previewPage(delta) {
 }
 el('preview-prev').onclick = () => previewPage(-1);
 el('preview-next').onclick = () => previewPage(1);
-const tileNotes = {r:'Quota at a glance', b:'Usage by time window', s:'Always last', p:'Your open pull requests', v:'Waiting for your review', i:'Issues assigned to you'};
+const tileNotes = {r:'Quota at a glance', b:'Usage by time window', s:'Always last', p:'Your open pull requests', v:'Waiting for your review', i:'Issues assigned to you',
+  a:'Workflow runs and results', h:'Checks and review status', m:'Pull requests ready to merge', n:'Needs notification access',
+  g:'Your contribution calendar', c:'Consecutive coding days', t:'Your activity today', o:'Repository overview',
+  l:'Most recent release', d:'Needs alert read access', x:'Lines added and removed', A:'Needs agent hooks', F:'Projected quota usage',
+  B:'Quota consumption rate', R:'Time until quota resets', P:'Usage against available quota', S:'Needs session hooks',
+  H:'Past quota usage', M:'Quota across accounts', C:'Compare connected providers', T:'Activity over time', z:'CPU, memory and disk'};
 const glyphs = {
   up:'<path d="M12 20V4m-7 7 7-7 7 7"/>',
   down:'<path d="M12 4v16m-7-7 7 7 7-7"/>',
@@ -80,7 +95,7 @@ function makeTile(key, index, pages, ready) {
   const card = node('li', 'widget-tile'); card.dataset.key = key;
   const preview = node('span','tile-preview'); preview.setAttribute('aria-hidden','true');
   const copy = node('span','tile-copy');
-  copy.append(node('span','tile-kicker', fixed ? 'SYSTEM' : hidden ? (/[rb]/.test(key) ? 'HARNESS' : 'GITHUB') : `PAGE 0${index+1} · ${/[rb]/.test(key) ? 'HARNESS' : 'GITHUB'}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
+  copy.append(node('span','tile-kicker', fixed ? 'SYSTEM' : hidden ? category(key) : `PAGE ${String(index+1).padStart(2,'0')} · ${category(key)}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
   if ('pvi'.includes(key)) {
     const glyph = el('github-icons').content.querySelector('.github-' + key);
     copy.querySelector('.tile-title').prepend(glyph.cloneNode(true));
@@ -117,7 +132,7 @@ function makeTile(key, index, pages, ready) {
   toggle.disabled = !ready || (!hidden && /[rb]/.test(key) && [...pages].filter(k => /[rb]/.test(k)).length === 1);
   if (toggle.disabled && ready) toggle.title = 'Keep at least one Harness usage widget visible';
   toggle.onclick = async () => {
-    if (hidden && /[pvi]/.test(key) && !connected(current())) return requestWidget(key);
+    if (hidden && githubKeys.includes(key) && !connected(current())) return requestWidget(key);
     await sendAction('pages-' + (hidden ? pages + key : pages.replace(key,'')));
     if (document.activeElement === document.body) addWidget.focus({preventScroll:true});
   };
@@ -178,7 +193,7 @@ el('widgets').addEventListener('keydown', e => {
   if (e.key === 'Escape' && !library.hidden) { showLibrary(false); addWidget.focus(); }
 });
 function renderWidgets(d, ready) {
-  const pages = validPages(d) ? d.pages : '', hidden = [...(github(d) ? 'rbpvi' : 'rb')].filter(key => !pages.includes(key));
+  const pages = validPages(d) ? d.pages : '', hidden = [...widgetKeys(d)].filter(key => !pages.includes(key));
   const layout = pages ? pages + 's' : '';
   if (layout !== previewLayout) {
     previewLayout = layout;
@@ -186,7 +201,7 @@ function renderWidgets(d, ready) {
     el('preview').hidden = !layout;
     previewPage(0);
   }
-  const signature = JSON.stringify([d?.id,pages,!!ready,github(d)?.state]);
+  const signature = JSON.stringify([d?.id,d?.widgets,pages,!!ready,github(d)?.state]);
   if (signature !== tileSignature) {
     tileSignature = signature; cancelDrag();
     order.replaceChildren(...(pages ? [...pages,'s'].map((key,i) => makeTile(key,i,pages,ready)) : []));
@@ -197,20 +212,25 @@ function renderWidgets(d, ready) {
       reorderFocus = null;
     }
     el('widget-hidden').replaceChildren();
-    if (pages) for (const [label,keys] of [['Harness','rb'],['GitHub','pvi']]) {
+    const groups = expanded(d) ? [['GitHub',githubKeys],['Harness',harnessKeys],['System','z']] : [['Harness','rb'],['GitHub','pvi']];
+    if (pages) for (const [label,keys] of groups) {
       if (label === 'GitHub' && !github(d)) continue;
       const group = node('li','library-group');
-      const heading = node('h4','library-group-title',label);
+      const container = expanded(d) ? node('details','library-category') : group;
+      if (expanded(d)) container.open = false;
+      const available = hidden.filter(key => keys.includes(key));
+      const heading = node(expanded(d) ? 'summary' : 'h4','library-group-title',label + (expanded(d) ? ` · ${available.length} available` : ''));
       if (label === 'GitHub') {
         heading.classList.add('github-label');
         heading.prepend(document.querySelector('#github-title .github-mark').cloneNode(true));
       }
-      group.append(heading);
+      container.append(heading);
       const list = node('ul','library-tiles'); list.setAttribute('aria-label',`${label} widgets`);
       list.append(...hidden.filter(key => keys.includes(key)).map(key => makeTile(key,-1,pages,ready)));
-      group.append(list);
-      if (!list.children.length) group.append(node('p','library-empty','All widgets added'));
+      container.append(list);
+      if (!list.children.length) container.append(node('p','library-empty','All widgets added'));
 
+      if (container !== group) group.append(container);
       el('widget-hidden').append(group);
     }
     showLibrary(false); addWidget.disabled = !pages || !ready;

@@ -3,6 +3,7 @@
 #include "meter_rotation.h"
 #include "meter_key.h"
 #include "meter_github.h"
+#include "meter_widgets.h"
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -124,8 +125,7 @@ static void apply_theme(void)
     lv_obj_invalidate(theme_root);
 }
 static bool auto_dim = true;
-static uint16_t page_layout;
-#define ACTIVE_LAYOUT meter_layout_text(page_layout, (char[6]){0})
+static char page_layout[METER_ORDER_SIZE] = "rb";
 static meter_ui_save_display_t save_display;
 static const char *firmware_version = "Simulator";
 static bool (*request_factory_reset)(void);
@@ -148,7 +148,7 @@ void meter_ui_configure_display(meter_display_preferences_t prefs,
     night_mode = prefs.night;
     light_mode = prefs.light;
     auto_dim = prefs.auto_dim;
-    page_layout = prefs.pages;
+    strcpy(page_layout, meter_order_valid(prefs.order) ? prefs.order : meter_layout_text(prefs.pages, (char[6]){0}));
     save_display = save;
     if (version) firmware_version = version;
 }
@@ -447,7 +447,7 @@ static void layout_header(bool show_status);
 
 static void render_github(void)
 {
-    if (s_active_page < 3 || !github_page) return;
+    if (s_active_page < 3 || s_active_page > 5 || !github_page) return;
     unsigned i = s_active_page - 3;
     static const char *const titles[] = {"Pull requests", "Review requests", "Assigned issues"};
     static const char *const captions[] = {"OPENED BY YOU", "AWAITING YOUR REVIEW", "ASSIGNED TO YOU"};
@@ -479,6 +479,55 @@ static void render_github(void)
     }
 }
 
+static lv_obj_t *widget_page;
+static meter_widget_data_t tiles[sizeof(METER_WIDGET_KEYS)-1];
+static uint32_t tile_ticks[sizeof(METER_WIDGET_KEYS)-1];
+static void widget_render(char key, const meter_widget_data_t *data);
+
+char meter_widget_active(void) { return METER_PAGE_KEYS[s_active_page]; }
+
+static void render_tile(void)
+{
+    if (s_active_page < 6) return;
+    char key = meter_widget_active();
+    if (strchr(METER_GITHUB_EXTRA, key) && !strcmp(gh.state, "off")) {
+        const meter_widget_data_t disconnected = {.label="Connect GitHub", .detail="Open Account in Settings", .note="On your phone or computer"};
+        widget_render(key, &disconnected);
+    } else widget_render(key, &tiles[s_active_page-6]);
+}
+
+static void forget_github_tiles(void)
+{
+    memset(tiles, 0, (sizeof(METER_GITHUB_EXTRA)-1) * sizeof(tiles[0]));
+    render_tile();
+}
+
+bool meter_widgets_receive(char *text)
+{
+    char seq[12];
+    snprintf(seq, sizeof(seq), "%lu", (unsigned long)gh_seq);
+    size_t n = strcspn(text, "~");
+    if (*gh_action || strlen(seq) != n || memcmp(text, seq, n)) return false;
+    const char *keys = METER_WIDGET_KEYS;
+    char *next = text + n;
+    while (*next) {
+        char *record = next + 1;
+        next = record + strcspn(record, "~");
+        char end = *next;
+        *next = 0;
+        meter_widget_data_t data = {0};
+        if (!meter_widget_parse(record, &data)) return false;
+        unsigned i = (unsigned)(strchr(keys, *record) - keys);
+        if (strchr(page_layout, *record)) {
+            tiles[i] = data;
+            tile_ticks[i] = lv_tick_get();
+        }
+        *next = end;
+    }
+    render_tile();
+    return true;
+}
+
 const meter_github_t *meter_github_view(void) { return &gh; }
 int meter_github_request(char *dst, size_t size)
 {
@@ -491,16 +540,20 @@ void meter_github_receive(uint32_t sequence, const meter_github_t *data)
     gh_action[0] = 0;
     if (!gh_stale && !memcmp(&gh, data, sizeof(gh))) return;
     gh_stale = false;
+    if (strcmp(gh.login, data->login) || !*data->login) forget_github_tiles();
     gh = *data;
+    render_tile();
     render_github();
 }
 
 static void set_active_page(uint8_t page)
 {
-    s_active_page = page <= 5 && page != 2 ? page : 0;
+    s_active_page = page < sizeof(METER_PAGE_KEYS)-1 && page != 2 ? page : 0;
     lv_obj_set_flag(s_ui.overview_page, LV_OBJ_FLAG_HIDDEN, s_active_page != 0);
     lv_obj_set_flag(s_ui.details_page, LV_OBJ_FLAG_HIDDEN, s_active_page != 1);
-    lv_obj_set_flag(github_page, LV_OBJ_FLAG_HIDDEN, s_active_page < 3);
+    lv_obj_set_flag(github_page, LV_OBJ_FLAG_HIDDEN, s_active_page < 3 || s_active_page > 5);
+    lv_obj_set_flag(widget_page, LV_OBJ_FLAG_HIDDEN, s_active_page < 6);
+    render_tile();
     layout_header(quota_status && s_active_page < 3);
     render_github();
 }
@@ -593,7 +646,7 @@ static void page_event_cb(lv_event_t *event)
     }
 
     lv_obj_t *target = lv_event_get_current_target_obj(event);
-    bool on_usage_page = target == s_ui.overview_page || target == s_ui.details_page || target == github_page;
+    bool on_usage_page = target == s_ui.overview_page || target == s_ui.details_page || target == github_page || target == widget_page;
     if (code == LV_EVENT_LONG_PRESSED && on_usage_page &&
         s_press_action != METER_ACTIVITY_WAKE && s_recovery_callback) {
         const meter_activity_action_t action =
@@ -645,6 +698,12 @@ static void page_event_cb(lv_event_t *event)
 
 static void idle_timer_cb(lv_timer_t *timer)
 {
+    for (unsigned i = 0; i < sizeof(METER_WIDGET_KEYS)-1; ++i) {
+        if (*tiles[i].value && !tiles[i].stale && lv_tick_elaps(tile_ticks[i]) > 90000) {
+            tiles[i].stale = true;
+            if (s_active_page == i+6) render_tile();
+        }
+    }
     if (!gh_stale && *gh.state && lv_tick_elaps(gh_time) > 90000) {
         gh_stale = true;
         if (*gh_action || *gh.code) {
@@ -1027,6 +1086,8 @@ static void show_single_provider(int provider)
     apply_primary_level(s_primary_level);
 }
 
+#include "meter_widget_view.h"
+
 static lv_obj_t *gh_line(lv_obj_t *parent, int y, const lv_font_t *font, uint32_t color)
 {
     lv_obj_t *label = make_label(parent, "", font, lv_color_hex(color));
@@ -1180,12 +1241,12 @@ static void cycle_page(int direction)
 {
     bool settings = !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
     if (settings && settings_section != SETTINGS_HOME) return;
-    unsigned count = strlen(ACTIVE_LAYOUT) + 1;
+    unsigned count = strlen(page_layout) + 1;
     unsigned index = 0;
     uint8_t current = settings ? 2 : s_active_page;
-    while (index < count && meter_display_page(page_layout, index) != current) ++index;
+    while (index < count && meter_order_page(page_layout, index) != current) ++index;
     index = (index + count + direction) % count;
-    uint8_t next = meter_display_page(page_layout, index);
+    uint8_t next = meter_order_page(page_layout, index);
     if (next == 2) show_settings(SETTINGS_HOME);
     else {
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
@@ -1293,10 +1354,17 @@ static void show_brightness(void)
     }
 }
 
+static meter_display_preferences_t preferences(uint8_t level, bool night, bool dim, const char *order, bool light)
+{
+    meter_display_preferences_t prefs = {.brightness=level, .night=night, .auto_dim=dim, .light=light};
+    strcpy(prefs.order, order);
+    return prefs;
+}
+
 static bool set_preferences(uint8_t level, bool night, bool dim)
 {
-    meter_display_preferences_t old = {active_brightness, night_mode, auto_dim, page_layout, light_mode};
-    meter_display_preferences_t prefs = {level, night, dim, page_layout, light_mode};
+    meter_display_preferences_t old = preferences(active_brightness, night_mode, auto_dim, page_layout, light_mode);
+    meter_display_preferences_t prefs = preferences(level, night, dim, page_layout, light_mode);
     active_brightness = level;
     night_mode = night;
     auto_dim = dim;
@@ -1397,7 +1465,7 @@ static void run_key(char action)
     case 'n': case 'p': if (step_account) step_account(action == 'n' ? 1 : -1); break;
     case 'f': case 'b': cycle_page(action == 'f' ? 1 : -1); break;
     case 'r': case 'u':
-        if (!strchr(ACTIVE_LAYOUT, action == 'r' ? 'r' : 'b')) break;
+        if (!strchr(page_layout, action == 'r' ? 'r' : 'b')) break;
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
         set_active_page(action == 'r' ? 0 : 1);
         break;
@@ -1437,7 +1505,7 @@ int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok)
 #endif
     return snprintf(dst, size, "%u:%d:%d:%d:%d:%d:%s:%d:%s:%s%s%s", (unsigned)active_brightness,
                     night_mode, auto_dim, flags, account_index, account_total, ack, ok, ota,
-                    ACTIVE_LAYOUT, *bindings ? ":" : "", bindings);
+                    page_layout, *bindings ? ":" : "", bindings);
 }
 
 bool meter_ui_remote_action(const char *action)
@@ -1447,6 +1515,7 @@ bool meter_ui_remote_action(const char *action)
         if (!*gh.state || (gh_stale && strcmp(action, "gh-off"))) return false;
         ++gh_seq;
         strcpy(gh_action, action);
+        forget_github_tiles();
         gh = (meter_github_t){.state="loading"};
         gh_time = lv_tick_get();
         gh_stale = false;
@@ -1467,7 +1536,7 @@ bool meter_ui_remote_action(const char *action)
 #endif
     if (!strcmp(action, "theme-light") || !strcmp(action, "theme-dark")) {
         bool light = !strcmp(action, "theme-light");
-        meter_display_preferences_t prefs = {active_brightness, night_mode, auto_dim, page_layout, light};
+        meter_display_preferences_t prefs = preferences(active_brightness, night_mode, auto_dim, page_layout, light);
         if (light == light_mode) return true;
         if (save_display && !save_display(prefs)) return false;
         light_mode = light;
@@ -1477,13 +1546,13 @@ bool meter_ui_remote_action(const char *action)
         return true;
     }
     if (!strncmp(action, "pages-", 6)) {
-        uint16_t layout;
-        if (!meter_layout_parse(action + 6, &layout)) return false;
-        meter_display_preferences_t prefs = {active_brightness, night_mode, auto_dim, layout, light_mode};
+        const char *layout = action + 6;
+        if (!meter_order_valid(layout)) return false;
+        meter_display_preferences_t prefs = preferences(active_brightness, night_mode, auto_dim, layout, light_mode);
         if (save_display && !save_display(prefs)) return false;
-        page_layout = layout;
+        strcpy(page_layout, layout);
         // Keep every open settings section, including the phone session, intact.
-        set_active_page(meter_display_page(page_layout, 0));
+        set_active_page(meter_order_page(page_layout, 0));
         if (settings_section == SETTINGS_WIDGETS && !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN))
             show_settings(SETTINGS_WIDGETS);
         return true;
@@ -1576,13 +1645,13 @@ static void settings_click(lv_event_t *event)
         leave_phone();
 #endif
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
-        set_active_page(meter_display_page(page_layout, 0));
+        set_active_page(meter_order_page(page_layout, 0));
         (void)meter_activity_policy_on_touch(&s_activity_policy, monotonic_ms());
         return;
     }
     if (action == SETTINGS_SETUP && s_recovery_callback) {
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
-        set_active_page(meter_display_page(page_layout, 0));
+        set_active_page(meter_order_page(page_layout, 0));
         s_recovery_callback(s_recovery_context);
         return;
     }
@@ -1960,10 +2029,10 @@ static void show_settings(int section)
 #endif
     case SETTINGS_WIDGETS: {
         static const char *const layouts[] = {"Rings then bars", "Bars then rings", "Rings only", "Bars only"};
-        settings_value = settings_text(page_layout > 3 ? "GitHub active · replace layout?" : "Choose your screen order", 77);
+        settings_value = settings_text(strpbrk(page_layout, "pvi" METER_WIDGET_KEYS) ? "Replace custom layout?" : "Choose your screen order", 77);
         for (int i = 0; i < 4; ++i) {
             char label[48];
-            snprintf(label, sizeof(label), "%s%s", page_layout == i ? LV_SYMBOL_OK "  " : "", layouts[i]);
+            snprintf(label, sizeof(label), "%s%s", !strcmp(page_layout,meter_classic_layout(i)) ? LV_SYMBOL_OK "  " : "", layouts[i]);
             settings_button(settings_page, 44, 123 + i * 69, 392, 60, label, SETTINGS_LAYOUT_0 + i);
         }
         break;
@@ -2054,6 +2123,13 @@ void meter_ui_create(lv_display_t *display)
     create_overview_page(layer);
     create_details_page(layer);
     create_github_page(layer);
+    widget_page = make_page(layer);
+    lv_obj_add_event_cb(widget_page, page_event_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(widget_page, page_event_cb, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(widget_page, page_event_cb, LV_EVENT_PRESS_LOST, NULL);
+    lv_obj_add_event_cb(widget_page, page_event_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(widget_page, page_event_cb, LV_EVENT_LONG_PRESSED, NULL);
+    widget_create(widget_page);
     create_header(layer);
     lv_obj_move_foreground(s_ui.header);
     settings_page = make_page(layer);
@@ -2067,7 +2143,7 @@ void meter_ui_create(lv_display_t *display)
 #if !CONFIG_METER_WIFI_STANDALONE && !CONFIG_METER_TRANSPORT_BLE
     create_onboarding(layer);
 #endif
-    set_active_page(meter_display_page(page_layout, 0));
+    set_active_page(meter_order_page(page_layout, 0));
     apply_primary_level(QUOTA_LEVEL_UNKNOWN);
     apply_extra_level(QUOTA_LEVEL_UNKNOWN);
     apply_link_state(METER_LINK_CONNECTING);
@@ -2318,7 +2394,11 @@ void meter_ui_render(
 void meter_ui_simulator_set_page(uint8_t page)
 {
     if (reset_restarting) return;
-    if (page >= 100 && page <= 102) {
+    if (page >= 110 && page-110 < (int)sizeof(METER_WIDGET_KEYS)-1) {
+        tiles[page-110] = widget_fixture(METER_WIDGET_KEYS[page-110]);
+        lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+        set_active_page(page-110+6);
+    } else if (page >= 100 && page <= 102) {
         char sample[] = "0|connected|octocat||7|CodexUsageDisplay|128|3|dev-tools|42|12|design-system|216";
         meter_github_t data;
         uint32_t seq;

@@ -16,6 +16,7 @@
 #include "meter_battery_model.h"
 #include "meter_ui.h"
 #include "meter_github.h"
+#include "meter_widgets.h"
 #include "usage_model.h"
 #if CONFIG_METER_WIFI_STANDALONE
 #include "meter_wifi_phone.h"
@@ -542,6 +543,11 @@ static bool page_from_name(const char *name, uint8_t *page)
         return false;
     }
     const char *github[] = {"github-pr", "github-reviews", "github-issues"};
+    const char *keys = METER_WIDGET_KEYS;
+    if (!strncmp(name, "widget-", 7) && name[7] && !name[8] && strchr(keys, name[7])) {
+        *page = 110 + (strchr(keys, name[7]) - keys);
+        return true;
+    }
     for (unsigned i = 0; i < 3; ++i) {
         if (!strcmp(name, github[i])) { *page = 100 + i; return true; }
     }
@@ -714,9 +720,14 @@ int main(int argc, char **argv)
     meter_ui_simulator_set_page(initial_page);
     lv_refr_now(display);
     if (settings_fixture) {
-        char action[280], report[200];
+        char action[800], report[200];
         while (fgets(action, sizeof(action), stdin)) {
             action[strcspn(action, "\r\n")] = 0;
+            if (!strncmp(action, "widgets-in ", 11)) {
+                puts(meter_widgets_receive(action + 11) ? "accepted" : "invalid");
+                fflush(stdout);
+                continue;
+            }
             if (!strncmp(action, "github-in ", 10)) {
                 meter_github_t view;
                 uint32_t seq;

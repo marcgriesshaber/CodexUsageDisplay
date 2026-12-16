@@ -10,6 +10,7 @@
 #include "esp_lv_adapter.h"
 #include "meter_ui.h"
 #include "meter_github.h"
+#include "meter_widgets.h"
 #include "esp_check.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -42,7 +43,8 @@ static const char *TAG = "meter_wifi";
 typedef struct {
     char data[HTTP_BUFFER_SIZE];
     char response_signature[SHA256_HEX_LENGTH + 1];
-    char command[64], command_proof[65];
+    char command[72], command_proof[65];
+    char widgets[768], widgets_proof[65];
     char github[256], github_proof[65];
     size_t length;
     bool overflow;
@@ -170,7 +172,7 @@ static bool accepted;
 
 static bool settings_mac(const char *kind, const char *nonce, const char *text, char mac[65])
 {
-    char canonical[352];
+    char canonical[840];
     int n = snprintf(canonical, sizeof(canonical), METER_AUTH_DOMAIN "\nsettings-%s\n%s\n%s", kind, nonce, text);
     return n > 0 && (size_t)n < sizeof(canonical) && hmac_sha256_hex(s_config.pairing_token, canonical, mac);
 }
@@ -182,17 +184,38 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
         esp_fill_random(bytes, sizeof(bytes));
         bytes_to_hex(bytes, sizeof(bytes), panel_session);
     }
-    char report[256], proof[65];
+    char report[288], proof[65];
     memcpy(report, panel_session, 16);
     report[16] = ':';
     if (esp_lv_adapter_lock(100) != ESP_OK) return;
     int n = meter_ui_remote_state(report + 17, sizeof(report) - 17, acknowledged, accepted);
     int extra = 0;
     if (n > 0 && n < 180) extra = meter_github_request(report + 17 + n, sizeof(report) - 17 - n);
+    char active = meter_widget_active();
     esp_lv_adapter_unlock();
-    if (extra <= 0 || (size_t)(n + extra) >= sizeof(report) - 17 || !settings_mac("report", nonce, report, proof)) return;
-    esp_http_client_set_header(client, "X-Meter-Settings-V4", report);
-    esp_http_client_set_header(client, "X-Meter-Settings-V4-Proof", proof);
+    if (extra <= 0 || (size_t)(n + extra) >= sizeof(report) - 19) return;
+    size_t pos = 17 + n + extra;
+    snprintf(report + pos, sizeof(report)-pos, "|%c", active);
+    if (!settings_mac("report", nonce, report, proof)) return;
+    esp_http_client_set_header(client, "X-Meter-Settings-V5", report);
+    esp_http_client_set_header(client, "X-Meter-Settings-V5-Proof", proof);
+    report[pos] = 0;
+    char *suffix = report + 17 + n;
+    *suffix = 0;
+    char *order = strrchr(report, ':');
+#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18
+    if (!order) return;
+    *order = 0;
+    char *bindings = order;
+    order = strrchr(report, ':');
+    *bindings = ':';
+#endif
+    *suffix = '|';
+    if (order && order[1+strspn(order+1, "rbpvi")] != 0 && strchr(":|", order[1+strspn(order+1, "rbpvi")]) &&
+        settings_mac("report", nonce, report, proof)) {
+        esp_http_client_set_header(client, "X-Meter-Settings-V4", report);
+        esp_http_client_set_header(client, "X-Meter-Settings-V4-Proof", proof);
+    }
     report[17 + n] = 0;
     // Older companions cannot edit mixed layouts. In that case send only v1
     // (brightness etc.) alongside v4 rather than a fictitious page order.
@@ -230,6 +253,8 @@ static void receive_settings(http_buffer_t *buffer, const char *nonce)
         meter_github_t view;
         if (meter_github_parse(buffer->github, &sequence, &view) && esp_lv_adapter_lock(100) == ESP_OK) {
             meter_github_receive(sequence, &view);
+            if (*buffer->widgets && settings_mac("widgets", nonce, buffer->widgets, proof) &&
+                constant_time_equal(buffer->widgets_proof, proof, 64)) meter_widgets_receive(buffer->widgets);
             esp_lv_adapter_unlock();
         }
     }
@@ -264,6 +289,10 @@ static esp_err_t http_event_handler(esp_http_client_event_t *event)
     }
 
     if (event->event_id == HTTP_EVENT_ON_HEADER && event->header_key && event->header_value) {
+        if (!strcasecmp(event->header_key, "X-Meter-Widgets") && strlen(event->header_value) < sizeof(buffer->widgets))
+            strcpy(buffer->widgets, event->header_value);
+        if (!strcasecmp(event->header_key, "X-Meter-Widgets-Proof") && strlen(event->header_value) == 64)
+            memcpy(buffer->widgets_proof, event->header_value, 65);
         if (!strcasecmp(event->header_key, "X-Meter-GitHub") && strlen(event->header_value) < sizeof(buffer->github))
             strcpy(buffer->github, event->header_value);
         if (!strcasecmp(event->header_key, "X-Meter-GitHub-Proof") && strlen(event->header_value) == 64)

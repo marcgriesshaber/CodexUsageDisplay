@@ -57,6 +57,9 @@ src/device-payload.mjs
 src/device-response.mjs
 src/display-settings.mjs
 src/github.mjs
+src/github-widgets.mjs
+src/harness-widgets.mjs
+src/system-monitor.mjs
 src/host-identity.mjs
 src/mdns-advertiser.mjs
 src/multi-account-meter.mjs

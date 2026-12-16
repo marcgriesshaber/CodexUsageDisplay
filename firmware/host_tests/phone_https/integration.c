@@ -326,7 +326,7 @@ int main(int argc, char **argv)
     CHECK(argc == 2);
     FILE *asset_file = fopen(argv[1], "rb");
     CHECK(asset_file);
-    unsigned char expected_asset[65536];
+    static unsigned char expected_asset[131072];
     size_t expected_length = fread(expected_asset, 1, sizeof(expected_asset), asset_file);
     CHECK(feof(asset_file) && !ferror(asset_file));
     fclose(asset_file);
