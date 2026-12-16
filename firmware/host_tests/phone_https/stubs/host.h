@@ -105,7 +105,7 @@ typedef struct {
     int fd;
     header_t in[8], out[16];
     int out_n;
-    char status[32], response[32768];
+    char status[32], response[65536];
     size_t response_len;
 } httpd_req_t;
 static inline int httpd_req_to_sockfd(httpd_req_t *r) { return r->fd; }

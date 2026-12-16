@@ -55,6 +55,7 @@ src/daemon-worker.mjs
 src/device-payload.mjs
 src/device-response.mjs
 src/display-settings.mjs
+src/github.mjs
 src/host-identity.mjs
 src/mdns-advertiser.mjs
 src/multi-account-meter.mjs

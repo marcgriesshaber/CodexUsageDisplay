@@ -40,6 +40,19 @@ int main(void)
             if (page > 1 || (layout == 2 && page != 0) || (layout == 3 && page != 1)) return 7;
         }
     }
-    puts("All four page layouts, legacy preferences and independent setting preservation verified.");
+    for (unsigned raw = 0; raw < 32768; raw++) {
+        uint16_t layout = raw | 0x8000, parsed;
+        char text[6];
+        const char *order = meter_layout_text(layout, text);
+        if (!meter_layout_parse(order, &parsed)) return 8;
+        if (parsed == 0) continue; // malformed orders default to rb
+        meter_display_preferences_t p = {45, true, true, layout, true};
+        if (parsed != layout || meter_display_preferences_decode(meter_display_preferences_encode(p)).pages != layout) return 9;
+        if (meter_display_page(layout, strlen(order)) != 2) return 10;
+    }
+    uint16_t mixed;
+    if (!meter_layout_parse("irpvb", &mixed) || meter_display_page(mixed, 0) != 5 ||
+        meter_layout_parse("ip", &mixed) || meter_layout_parse("bvv", &mixed)) return 11;
+    puts("Legacy and mixed page layouts, preferences and independent setting preservation verified.");
     return 0;
 }

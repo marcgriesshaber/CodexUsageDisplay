@@ -13,6 +13,8 @@ static int fake_getsockname(int fd, struct sockaddr *out, socklen_t *len)
     return 0;
 }
 #include "../../main/meter_phone_server.c"
+static meter_github_t gh_fixture;
+const meter_github_t *meter_github_view(void) { return &gh_fixture; }
 #undef getsockname
 int64_t test_now = 100;
 char header_values[16][512];
@@ -324,7 +326,7 @@ int main(int argc, char **argv)
     CHECK(argc == 2);
     FILE *asset_file = fopen(argv[1], "rb");
     CHECK(asset_file);
-    unsigned char expected_asset[32768];
+    unsigned char expected_asset[65536];
     size_t expected_length = fread(expected_asset, 1, sizeof(expected_asset), asset_file);
     CHECK(feof(asset_file) && !ferror(asset_file));
     fclose(asset_file);
@@ -389,6 +391,12 @@ int main(int argc, char **argv)
     report_override = "65:0:1:127:1:1:-:1:idle:rb:fst";
     list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
     CHECK(strstr(list.response, "\"bindings\":\"fst\""));
+    report_override = "65:0:1:127:1:1:-:1:idle:prvib:fst";
+    gh_fixture = (meter_github_t){.state="connected", .login="octocat"};
+    list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+    CHECK(strstr(list.response, "\"pages\":\"prvib\""));
+    CHECK(strstr(list.response, "\"github\":{\"state\":\"connected\",\"login\":\"octocat\"}"));
+    gh_fixture = (meter_github_t){0};
     const char *bad_reports[] = {
         "65:0:1:127:1:1:-:1:idle:rb:xyz", "65:0:1:127:1:1:-:1:idle:rb:np0:abc",
         "65:0:1:128:1:1:-:1:idle:rb", "65:0:1:63:1:1:-:1:idle:rb",

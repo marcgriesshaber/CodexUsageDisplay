@@ -1,6 +1,8 @@
 /* Temporary HTTP endpoint for one phone on trusted home Wi-Fi. */
 #include "meter_phone_server.h"
 #include "meter_key.h"
+#include "meter_display_preferences.h"
+#include "meter_github.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -229,15 +231,18 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     }
     bool ok = true;
     char report[200];
+    meter_github_t gh = {0};
     int n = -1;
     if (r->method == HTTP_POST) {
-        char query[96], id[12], action[32];
+        char query[96], id[12], action[48];
         ok = httpd_req_get_url_query_str(r, query, sizeof(query)) == ESP_OK &&
              httpd_query_key_value(query, "id", id, sizeof(id)) == ESP_OK && !strcmp(id, "local") &&
              httpd_query_key_value(query, "action", action, sizeof(action)) == ESP_OK &&
              meter_ui_remote_action(action);
-    } else
+    } else {
         n = meter_ui_remote_state(report, sizeof(report), "-", true);
+        gh = *meter_github_view();
+    }
     esp_lv_adapter_unlock();
     if (!ok) {
         httpd_resp_set_status(r, "409 Conflict");
@@ -273,7 +278,8 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
             *bindings++ = '\0';
             if (!meter_key_valid(bindings)) return ESP_FAIL;
         }
-        if (strcmp(pages, "rb") && strcmp(pages, "br") && strcmp(pages, "r") && strcmp(pages, "b"))
+        uint16_t layout;
+        if (!meter_layout_parse(pages, &layout))
             return ESP_FAIL;
     }
     size_t ota_len = strlen(tail);
@@ -288,6 +294,13 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
     }
     cJSON_AddItemToArray(devices, d);
     cJSON_AddStringToObject(d, "id", "local");
+    if (*gh.state || (pages && strpbrk(pages, "pvi"))) {
+        cJSON *account = cJSON_AddObjectToObject(d, "github");
+        if (!account) { cJSON_Delete(root); return ESP_ERR_NO_MEM; }
+        cJSON_AddStringToObject(account, "state", *gh.state ? gh.state : "error");
+        if (*gh.login) cJSON_AddStringToObject(account, "login", gh.login);
+        if (*gh.code) cJSON_AddStringToObject(account, "code", gh.code);
+    }
     cJSON_AddStringToObject(d, "address", address);
     cJSON_AddBoolToObject(d, "online", true);
     cJSON_AddNumberToObject(d, "brightness", b);

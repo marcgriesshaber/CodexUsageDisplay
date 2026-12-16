@@ -15,6 +15,7 @@
 #include "src/drivers/sdl/lv_sdl_window.h"
 #include "meter_battery_model.h"
 #include "meter_ui.h"
+#include "meter_github.h"
 #include "usage_model.h"
 #if CONFIG_METER_WIFI_STANDALONE
 #include "meter_wifi_phone.h"
@@ -540,6 +541,10 @@ static bool page_from_name(const char *name, uint8_t *page)
     if (!name || !page) {
         return false;
     }
+    const char *github[] = {"github-pr", "github-reviews", "github-issues"};
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!strcmp(name, github[i])) { *page = 100 + i; return true; }
+    }
     if (strcmp(name, "overview") == 0) {
         *page = 0;
         return true;
@@ -709,9 +714,27 @@ int main(int argc, char **argv)
     meter_ui_simulator_set_page(initial_page);
     lv_refr_now(display);
     if (settings_fixture) {
-        char action[64], report[200];
+        char action[280], report[200];
         while (fgets(action, sizeof(action), stdin)) {
             action[strcspn(action, "\r\n")] = 0;
+            if (!strncmp(action, "github-in ", 10)) {
+                meter_github_t view;
+                uint32_t seq;
+                if (!meter_github_parse(action + 10, &seq, &view)) puts("invalid");
+                else {
+                    meter_github_receive(seq, &view);
+                    const meter_github_t *g = meter_github_view();
+                    printf("%s:%s:%s:%s:%s\n", g->state, g->login, g->item[0].count, g->item[1].count, g->item[2].count);
+                }
+                fflush(stdout);
+                continue;
+            }
+            if (!strcmp(action, "github-out")) {
+                meter_github_request(report, sizeof(report));
+                puts(report);
+                fflush(stdout);
+                continue;
+            }
             bool ok = !strcmp(action, "read") || meter_ui_remote_action(action);
             if (ok && (!strcmp(action, "next") || !strcmp(action, "previous"))) render_fixture(&state);
             meter_ui_remote_state(report, sizeof(report), "-", ok);

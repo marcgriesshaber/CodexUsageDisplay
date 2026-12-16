@@ -43,6 +43,7 @@
 #define ROTATION_APPLY_PERIOD_MS 100
 #define DISPLAY_STORE "display"
 #define DISPLAY_PREFERENCES "preferences"
+#define DISPLAY_WIDGETS "preferences_v2"
 #define KEY_BINDINGS "key18"
 #define RESET_PENDING "reset_pending"
 
@@ -248,7 +249,7 @@ static bool save_display_settings(meter_display_preferences_t prefs)
 {
     nvs_handle_t handle;
     if (nvs_open(DISPLAY_STORE, NVS_READWRITE, &handle) != ESP_OK) return false;
-    esp_err_t result = nvs_set_u16(handle, DISPLAY_PREFERENCES, meter_display_preferences_encode(prefs));
+    esp_err_t result = nvs_set_u32(handle, DISPLAY_WIDGETS, meter_display_preferences_encode(prefs));
     if (result == ESP_OK) result = nvs_commit(handle);
     nvs_close(handle);
     return result == ESP_OK;
@@ -268,10 +269,12 @@ static void load_display_settings(void)
 {
     char map[4] = {0};
     size_t size = sizeof(map);
-    uint16_t value = CONFIG_METER_BRIGHTNESS;
+    uint32_t value = CONFIG_METER_BRIGHTNESS;
     nvs_handle_t handle;
     if (nvs_open(DISPLAY_STORE, NVS_READONLY, &handle) == ESP_OK) {
-        (void)nvs_get_u16(handle, DISPLAY_PREFERENCES, &value);
+        uint16_t legacy;
+        if (nvs_get_u32(handle, DISPLAY_WIDGETS, &value) != ESP_OK &&
+            nvs_get_u16(handle, DISPLAY_PREFERENCES, &legacy) == ESP_OK) value = legacy;
         if (nvs_get_str(handle, KEY_BINDINGS, map, &size) != ESP_OK) map[0] = 0;
         nvs_close(handle);
     }
@@ -326,6 +329,8 @@ static const char *apply_pending_factory_reset(void)
     result = nvs_open(DISPLAY_STORE, NVS_READWRITE, &handle);
     if (result != ESP_OK) goto failed;
     result = nvs_erase_key(handle, DISPLAY_PREFERENCES);
+    if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
+    if (result == ESP_OK) result = nvs_erase_key(handle, DISPLAY_WIDGETS);
     if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
     if (result == ESP_OK) result = nvs_erase_key(handle, KEY_BINDINGS);
     if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;

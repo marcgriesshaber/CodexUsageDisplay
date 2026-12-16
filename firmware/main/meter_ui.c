@@ -1,6 +1,7 @@
 #include "meter_ui.h"
 #include "meter_rotation.h"
 #include "meter_key.h"
+#include "meter_github.h"
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -100,6 +101,9 @@ static lv_color_t light_palette(const lv_color_filter_dsc_t *filter, lv_color_t 
     case COLOR_PRIMARY_TEXT: return lv_color_hex(0x102B22);
     case COLOR_SECONDARY_TEXT: return lv_color_hex(0x365447);
     case COLOR_TERTIARY_TEXT: return lv_color_hex(0x50665E);
+    case 0x61E5AE: return lv_color_hex(0x00744A);
+    case 0xC19BFF: return lv_color_hex(0x6940A6);
+    case 0x68C8FF: return lv_color_hex(0x005B9E);
     case COLOR_HEALTHY: return lv_color_hex(0x00744A);
     case COLOR_ATTENTION: return lv_color_hex(0x915000);
     case COLOR_CRITICAL: return lv_color_hex(0xB52B20);
@@ -119,7 +123,8 @@ static void apply_theme(void)
     lv_obj_invalidate(theme_root);
 }
 static bool auto_dim = true;
-static uint8_t page_layout;
+static uint16_t page_layout;
+#define ACTIVE_LAYOUT meter_layout_text(page_layout, (char[6]){0})
 static meter_ui_save_display_t save_display;
 static const char *firmware_version = "Simulator";
 static bool (*request_factory_reset)(void);
@@ -142,7 +147,7 @@ void meter_ui_configure_display(meter_display_preferences_t prefs,
     night_mode = prefs.night;
     light_mode = prefs.light;
     auto_dim = prefs.auto_dim;
-    page_layout = prefs.pages & 3;
+    page_layout = prefs.pages;
     save_display = save;
     if (version) firmware_version = version;
 }
@@ -432,16 +437,65 @@ static lv_color_t quota_value_color(quota_level_t level)
                                         : lv_color_hex(COLOR_PRIMARY_TEXT);
 }
 
+static lv_obj_t *github_page, *gh_title, *gh_user, *gh_count, *gh_caption, *gh_repo, *gh_note, *gh_accent;
+static meter_github_t gh;
+static uint32_t gh_seq, gh_time;
+static char gh_action[48];
+static bool gh_stale, quota_status;
+static void layout_header(bool show_status);
+
+static void render_github(void)
+{
+    if (s_active_page < 3 || !github_page) return;
+    unsigned i = s_active_page - 3;
+    static const char *const titles[] = {"Pull requests", "Review requests", "Assigned issues"};
+    static const char *const captions[] = {"OPENED BY YOU", "AWAITING YOUR REVIEW", "ASSIGNED TO YOU"};
+    static const uint32_t palette[] = {0x61E5AE, 0xC19BFF, 0x68C8FF};
+    lv_color_t color = lv_color_hex(palette[i]);
+    lv_obj_set_style_bg_color(gh_accent, color, 0);
+    lv_obj_set_style_text_color(gh_count, color, 0);
+    lv_obj_set_style_text_color(gh_caption, color, 0);
+    lv_label_set_text(gh_title, titles[i]);
+    bool data = gh.item[i].count[0] != 0;
+    bool cached = gh_stale || !strcmp(gh.state, "cached");
+    lv_label_set_text_fmt(gh_user, "%s%s%s", cached && data ? "CACHED   " : "", *gh.login ? "@" : "", gh.login);
+    lv_label_set_text(gh_count, data ? gh.item[i].count : "--");
+    lv_obj_set_style_text_font(gh_count, strlen(gh.item[i].count) > 5 ? &lv_font_montserrat_48 : &meter_font_digits_84, 0);
+    lv_label_set_text(gh_caption, captions[i]);
+    if (data && gh.item[i].repo[0]) {
+        lv_label_set_text(gh_note, "LAST UPDATED");
+        lv_label_set_text_fmt(gh_repo, "%s  #%s", gh.item[i].repo, gh.item[i].number);
+    } else {
+        lv_label_set_text(gh_note, data ? "ALL CLEAR" : "GITHUB");
+        lv_label_set_text(gh_repo, data ? "Nothing open" : gh_stale || !*gh.state ? "Waiting for companion" :
+            !strcmp(gh.state, "loading") ? "Loading..." : !strcmp(gh.state, "error") ? "GitHub unavailable" : "Connect in Account settings");
+    }
+}
+
+const meter_github_t *meter_github_view(void) { return &gh; }
+int meter_github_request(char *dst, size_t size)
+{
+    return snprintf(dst, size, "|%lu|%s", (unsigned long)gh_seq, *gh_action ? gh_action : "-");
+}
+void meter_github_receive(uint32_t sequence, const meter_github_t *data)
+{
+    if (sequence != gh_seq) return;
+    gh_time = lv_tick_get();
+    gh_action[0] = 0;
+    if (!gh_stale && !memcmp(&gh, data, sizeof(gh))) return;
+    gh_stale = false;
+    gh = *data;
+    render_github();
+}
+
 static void set_active_page(uint8_t page)
 {
-    s_active_page = page > 0 ? 1 : 0;
-    if (s_active_page == 0) {
-        lv_obj_remove_flag(s_ui.overview_page, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(s_ui.details_page, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(s_ui.overview_page, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_remove_flag(s_ui.details_page, LV_OBJ_FLAG_HIDDEN);
-    }
+    s_active_page = page <= 5 && page != 2 ? page : 0;
+    lv_obj_set_flag(s_ui.overview_page, LV_OBJ_FLAG_HIDDEN, s_active_page != 0);
+    lv_obj_set_flag(s_ui.details_page, LV_OBJ_FLAG_HIDDEN, s_active_page != 1);
+    lv_obj_set_flag(github_page, LV_OBJ_FLAG_HIDDEN, s_active_page < 3);
+    layout_header(quota_status && s_active_page < 3);
+    render_github();
 }
 
 static uint32_t monotonic_ms(void)
@@ -532,7 +586,7 @@ static void page_event_cb(lv_event_t *event)
     }
 
     lv_obj_t *target = lv_event_get_current_target_obj(event);
-    bool on_usage_page = target == s_ui.overview_page || target == s_ui.details_page;
+    bool on_usage_page = target == s_ui.overview_page || target == s_ui.details_page || target == github_page;
     if (code == LV_EVENT_LONG_PRESSED && on_usage_page &&
         s_press_action != METER_ACTIVITY_WAKE && s_recovery_callback) {
         const meter_activity_action_t action =
@@ -584,6 +638,15 @@ static void page_event_cb(lv_event_t *event)
 
 static void idle_timer_cb(lv_timer_t *timer)
 {
+    if (!gh_stale && *gh.state && lv_tick_elaps(gh_time) > 90000) {
+        gh_stale = true;
+        if (*gh_action || *gh.code) {
+            ++gh_seq;
+            gh_action[0] = 0;
+            gh = (meter_github_t){.state="error"};
+        } else if (*gh.item[0].count) strcpy(gh.state, "cached");
+        render_github();
+    }
     (void)timer;
     apply_pending_motion_activity();
     if (!auto_dim || CONFIG_METER_IDLE_DIM_SECONDS == 0 ||
@@ -957,6 +1020,38 @@ static void show_single_provider(int provider)
     apply_primary_level(s_primary_level);
 }
 
+static lv_obj_t *gh_line(lv_obj_t *parent, int y, const lv_font_t *font, uint32_t color)
+{
+    lv_obj_t *label = make_label(parent, "", font, lv_color_hex(color));
+    lv_obj_set_width(label, 390);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(label, font->line_height + 2);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(label, LV_ALIGN_TOP_MID, 0, y);
+    return label;
+}
+
+static void create_github_page(lv_obj_t *screen)
+{
+    github_page = make_page(screen);
+    lv_obj_add_event_cb(github_page, page_event_cb, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(github_page, page_event_cb, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(github_page, page_event_cb, LV_EVENT_PRESS_LOST, NULL);
+    lv_obj_add_event_cb(github_page, page_event_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(github_page, page_event_cb, LV_EVENT_LONG_PRESSED, NULL);
+    lv_obj_set_pos(make_label(github_page, "GitHub", &lv_font_montserrat_24, lv_color_hex(COLOR_PRIMARY_TEXT)), 38, 24);
+    gh_user = gh_line(github_page, 76, &lv_font_montserrat_18, COLOR_SECONDARY_TEXT);
+    gh_title = gh_line(github_page, 109, &lv_font_montserrat_24, COLOR_PRIMARY_TEXT);
+    gh_count = gh_line(github_page, 169, &meter_font_digits_84, COLOR_PRIMARY_TEXT);
+    gh_caption = gh_line(github_page, 261, &lv_font_montserrat_16, COLOR_SECONDARY_TEXT);
+    lv_obj_t *card = make_card(github_page, 32, 317, 416, 115);
+    lv_obj_remove_flag(card, LV_OBJ_FLAG_CLICKABLE);
+    gh_accent = make_card(card, 182, 0, 52, 4);
+    lv_obj_remove_flag(gh_accent, LV_OBJ_FLAG_CLICKABLE);
+    gh_note = gh_line(card, 24, &lv_font_montserrat_14, COLOR_SECONDARY_TEXT);
+    gh_repo = gh_line(card, 55, &lv_font_montserrat_24, COLOR_PRIMARY_TEXT);
+}
+
 static void create_details_page(lv_obj_t *screen)
 {
     s_ui.details_page = make_page(screen);
@@ -1071,7 +1166,7 @@ static void cycle_page(int direction)
 {
     bool settings = !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
     if (settings && settings_section != SETTINGS_HOME) return;
-    unsigned count = page_layout < 2 ? 3 : 2;
+    unsigned count = strlen(ACTIVE_LAYOUT) + 1;
     unsigned index = 0;
     uint8_t current = settings ? 2 : s_active_page;
     while (index < count && meter_display_page(page_layout, index) != current) ++index;
@@ -1288,7 +1383,7 @@ static void run_key(char action)
     case 'n': case 'p': if (step_account) step_account(action == 'n' ? 1 : -1); break;
     case 'f': case 'b': cycle_page(action == 'f' ? 1 : -1); break;
     case 'r': case 'u':
-        if (!strchr(meter_display_layout(page_layout), action == 'r' ? 'r' : 'b')) break;
+        if (!strchr(ACTIVE_LAYOUT, action == 'r' ? 'r' : 'b')) break;
         lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
         set_active_page(action == 'r' ? 0 : 1);
         break;
@@ -1328,12 +1423,22 @@ int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok)
 #endif
     return snprintf(dst, size, "%u:%d:%d:%d:%d:%d:%s:%d:%s:%s%s%s", (unsigned)active_brightness,
                     night_mode, auto_dim, flags, account_index, account_total, ack, ok, ota,
-                    meter_display_layout(page_layout), *bindings ? ":" : "", bindings);
+                    ACTIVE_LAYOUT, *bindings ? ":" : "", bindings);
 }
 
 bool meter_ui_remote_action(const char *action)
 {
     if (!action || !settings_page || reset_restarting || reset_boot_error) return false;
+    if (meter_github_action_valid(action)) {
+        if (!*gh.state || (gh_stale && strcmp(action, "gh-off"))) return false;
+        ++gh_seq;
+        strcpy(gh_action, action);
+        gh = (meter_github_t){.state="loading"};
+        gh_time = lv_tick_get();
+        gh_stale = false;
+        render_github();
+        return true;
+    }
 #if CONFIG_METER_ACCOUNT_BUTTON_GPIO18
     if (!strcmp(action, "identify-key")) return identify_key();
     if (!strncmp(action, "key-", 4)) {
@@ -1358,10 +1463,8 @@ bool meter_ui_remote_action(const char *action)
         return true;
     }
     if (!strncmp(action, "pages-", 6)) {
-        uint8_t layout;
-        for (layout = 0; layout < 4; ++layout)
-            if (!strcmp(action + 6, meter_display_layout(layout))) break;
-        if (layout == 4) return false;
+        uint16_t layout;
+        if (!meter_layout_parse(action + 6, &layout)) return false;
         meter_display_preferences_t prefs = {active_brightness, night_mode, auto_dim, layout, light_mode};
         if (save_display && !save_display(prefs)) return false;
         page_layout = layout;
@@ -1480,7 +1583,7 @@ static void settings_click(lv_event_t *event)
     }
     if (action >= SETTINGS_LAYOUT_0 && action <= SETTINGS_LAYOUT_3) {
         char command[12];
-        snprintf(command, sizeof(command), "pages-%s", meter_display_layout(action - SETTINGS_LAYOUT_0));
+        snprintf(command, sizeof(command), "pages-%s", meter_classic_layout(action - SETTINGS_LAYOUT_0));
         if (!meter_ui_remote_action(command)) lv_label_set_text(settings_value, "Could not save layout.");
         return;
     }
@@ -1843,7 +1946,7 @@ static void show_settings(int section)
 #endif
     case SETTINGS_WIDGETS: {
         static const char *const layouts[] = {"Rings then bars", "Bars then rings", "Rings only", "Bars only"};
-        settings_value = settings_text("Choose your screen order", 77);
+        settings_value = settings_text(page_layout > 3 ? "GitHub active · replace layout?" : "Choose your screen order", 77);
         for (int i = 0; i < 4; ++i) {
             char label[48];
             snprintf(label, sizeof(label), "%s%s", page_layout == i ? LV_SYMBOL_OK "  " : "", layouts[i]);
@@ -1936,6 +2039,7 @@ void meter_ui_create(lv_display_t *display)
     lv_obj_remove_flag(layer, LV_OBJ_FLAG_CLICKABLE);
     create_overview_page(layer);
     create_details_page(layer);
+    create_github_page(layer);
     create_header(layer);
     lv_obj_move_foreground(s_ui.header);
     settings_page = make_page(layer);
@@ -2031,7 +2135,8 @@ void meter_ui_render(
         for (int i = 0; i < 2; i++)
             if (pair[i]->valid && pair[i]->link_state != METER_LINK_LIVE) cached = true;
     }
-    layout_header(cached || (!snapshot->valid && !dual));
+    quota_status = cached || (!snapshot->valid && !dual);
+    layout_header(s_active_page < 3 && quota_status);
     set_label_text(s_ui.header_status, cached ? "CACHED" : snapshot->link_state == METER_LINK_LIVE ? "NO DATA" : lv_label_get_text(s_ui.link_state));
     lv_obj_set_flag(s_ui.sync, LV_OBJ_FLAG_HIDDEN, snapshot->valid && !reset_boot_error);
     if (reset_boot_error) {
@@ -2199,7 +2304,14 @@ void meter_ui_render(
 void meter_ui_simulator_set_page(uint8_t page)
 {
     if (reset_restarting) return;
-    if (page < 2) {
+    if (page >= 100 && page <= 102) {
+        char sample[] = "0|connected|octocat||7|CodexUsageDisplay|128|3|dev-tools|42|12|design-system|216";
+        meter_github_t data;
+        uint32_t seq;
+        if (meter_github_parse(sample, &seq, &data)) meter_github_receive(seq, &data);
+        lv_obj_add_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+        set_active_page(page - 97);
+    } else if (page < 2) {
 #if CONFIG_METER_PHONE_SETTINGS
         leave_phone();
 #endif

@@ -9,6 +9,7 @@
 #include "esp_app_desc.h"
 #include "esp_lv_adapter.h"
 #include "meter_ui.h"
+#include "meter_github.h"
 #include "esp_check.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -42,6 +43,7 @@ typedef struct {
     char data[HTTP_BUFFER_SIZE];
     char response_signature[SHA256_HEX_LENGTH + 1];
     char command[64], command_proof[65];
+    char github[256], github_proof[65];
     size_t length;
     bool overflow;
     bool has_response_signature;
@@ -168,7 +170,7 @@ static bool accepted;
 
 static bool settings_mac(const char *kind, const char *nonce, const char *text, char mac[65])
 {
-    char canonical[288];
+    char canonical[352];
     int n = snprintf(canonical, sizeof(canonical), METER_AUTH_DOMAIN "\nsettings-%s\n%s\n%s", kind, nonce, text);
     return n > 0 && (size_t)n < sizeof(canonical) && hmac_sha256_hex(s_config.pairing_token, canonical, mac);
 }
@@ -180,26 +182,39 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
         esp_fill_random(bytes, sizeof(bytes));
         bytes_to_hex(bytes, sizeof(bytes), panel_session);
     }
-    char report[200], proof[65];
+    char report[256], proof[65];
     memcpy(report, panel_session, 16);
     report[16] = ':';
     if (esp_lv_adapter_lock(100) != ESP_OK) return;
     int n = meter_ui_remote_state(report + 17, sizeof(report) - 17, acknowledged, accepted);
+    int extra = 0;
+    if (n > 0 && n < 180) extra = meter_github_request(report + 17 + n, sizeof(report) - 17 - n);
     esp_lv_adapter_unlock();
-    if (n <= 0 || (size_t)n >= sizeof(report) - 17 || !settings_mac("report", nonce, report, proof)) return;
-    /* Each generation has its own signature. Do not change the legacy payloads. */
+    if (extra <= 0 || (size_t)(n + extra) >= sizeof(report) - 17 || !settings_mac("report", nonce, report, proof)) return;
+    esp_http_client_set_header(client, "X-Meter-Settings-V4", report);
+    esp_http_client_set_header(client, "X-Meter-Settings-V4-Proof", proof);
+    report[17 + n] = 0;
+    // Older companions cannot edit mixed layouts. In that case send only v1
+    // (brightness etc.) alongside v4 rather than a fictitious page order.
+    char *end = report + 17 + n;
 #if CONFIG_METER_ACCOUNT_BUTTON_GPIO18
-    esp_http_client_set_header(client, "X-Meter-Settings-V3", report);
-    esp_http_client_set_header(client, "X-Meter-Settings-V3-Proof", proof);
-    char *key = strrchr(report, ':');
-    if (!key) return;
-    *key = '\0';
-    if (!settings_mac("report", nonce, report, proof)) return;
+    end = strrchr(report, ':');
+    if (!end) return;
 #endif
-    esp_http_client_set_header(client, "X-Meter-Settings-V2", report);
-    esp_http_client_set_header(client, "X-Meter-Settings-V2-Proof", proof);
-    char *layout = strrchr(report, ':');
-    if (!layout) return;
+    char *layout = end;
+    while (layout > report && *--layout != ':') {}
+    if (layout == report) return;
+    if (strspn(layout + 1, "rb") == (size_t)(end - layout - 1)) {
+#if CONFIG_METER_ACCOUNT_BUTTON_GPIO18
+        if (!settings_mac("report", nonce, report, proof)) return;
+        esp_http_client_set_header(client, "X-Meter-Settings-V3", report);
+        esp_http_client_set_header(client, "X-Meter-Settings-V3-Proof", proof);
+#endif
+        *end = 0;
+        if (!settings_mac("report", nonce, report, proof)) return;
+        esp_http_client_set_header(client, "X-Meter-Settings-V2", report);
+        esp_http_client_set_header(client, "X-Meter-Settings-V2-Proof", proof);
+    }
     *layout = '\0';
     if (!settings_mac("report", nonce, report, proof)) return;
     esp_http_client_set_header(client, "X-Meter-Settings", report);
@@ -209,6 +224,15 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
 static void receive_settings(http_buffer_t *buffer, const char *nonce)
 {
     char *cmd = buffer->command, proof[65];
+    if (*buffer->github && settings_mac("github", nonce, buffer->github, proof) &&
+        constant_time_equal(buffer->github_proof, proof, 64)) {
+        uint32_t sequence;
+        meter_github_t view;
+        if (meter_github_parse(buffer->github, &sequence, &view) && esp_lv_adapter_lock(100) == ESP_OK) {
+            meter_github_receive(sequence, &view);
+            esp_lv_adapter_unlock();
+        }
+    }
     if (strlen(cmd) <= 34 || cmd[16] != ':' || cmd[33] != ':' || memcmp(cmd, panel_session, 16) ||
         !settings_mac("command", nonce, cmd, proof) || !constant_time_equal(buffer->command_proof, proof, 64)) return;
     cmd[33] = 0;
@@ -240,6 +264,10 @@ static esp_err_t http_event_handler(esp_http_client_event_t *event)
     }
 
     if (event->event_id == HTTP_EVENT_ON_HEADER && event->header_key && event->header_value) {
+        if (!strcasecmp(event->header_key, "X-Meter-GitHub") && strlen(event->header_value) < sizeof(buffer->github))
+            strcpy(buffer->github, event->header_value);
+        if (!strcasecmp(event->header_key, "X-Meter-GitHub-Proof") && strlen(event->header_value) == 64)
+            memcpy(buffer->github_proof, event->header_value, 65);
         if (!strcasecmp(event->header_key, "X-Meter-Command") && strlen(event->header_value) < sizeof(buffer->command))
             strcpy(buffer->command, event->header_value);
         if (!strcasecmp(event->header_key, "X-Meter-Command-Proof") && strlen(event->header_value) == 64)
@@ -310,7 +338,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_
         .user_data = buffer,
         .timeout_ms = 8000,
         .buffer_size = 1024,
-        .buffer_size_tx = 2048,
+        .buffer_size_tx = 2560,
         .disable_auto_redirect = true,
     };
 

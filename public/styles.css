@@ -461,9 +461,9 @@ footer {
 .settings #widgets-hint { margin:12px 4px 18px; color:#aab8af; font-size:.8rem; line-height:1.6; }
 .settings #widget-order, .settings #widget-hidden { display:grid; gap:10px; margin:0; padding:0; list-style:none; }
 .settings .widget-tile { position:relative; display:grid; grid-template-columns:clamp(100px, 26vw, 116px) minmax(0, 1fr) 44px; grid-template-rows:minmax(56px, auto) 44px; column-gap:12px; padding:10px; border:1px solid #38463e; border-radius:14px; background:#1b2420; box-shadow:0 3px 12px #00000018; transition:border-color .15s, background .15s, opacity .15s; }
-.settings .tile-preview { grid-column:1; grid-row:1 / 3; align-self:center; width:100%; aspect-ratio:1; border-radius:11px; background-image:url('/tiles.webp'); background-size:300% 200%; background-repeat:no-repeat; background-position:left top; border:1px solid var(--line); }
-.settings [data-key="b"] > .tile-preview { background-position-x:center; }
-.settings [data-key="s"] > .tile-preview { background-position-x:right; }
+.settings .tile-preview { grid-column:1; grid-row:1 / 3; align-self:center; width:100%; aspect-ratio:1; border-radius:11px; background-image:url('/tiles.webp'); background-size:600% 200%; background-repeat:no-repeat; background-position:left top; border:1px solid var(--line); }
+.settings [data-key="b"] > .tile-preview { background-position-x:20%; }
+.settings [data-key="s"] > .tile-preview { background-position-x:40%; }
 [data-theme=light] .settings .tile-preview { background-position-y:bottom; }
 .settings .tile-copy { grid-column:2; grid-row:1 / 3; align-self:center; min-width:0; display:flex; flex-direction:column; gap:5px; }
 .settings .tile-kicker { color:#9ce2bb; font-size:.58rem; font-weight:700; letter-spacing:.14em; }
@@ -482,7 +482,7 @@ footer {
 .settings #widget-hidden-wrap h3 { margin:0; color:#dbf4e3; font-size:1rem; }
 .settings #library-hint { margin:5px 0 0; color:#b5c8bb; font-size:.8rem; }
 .settings #widget-hidden .widget-tile { margin-top:10px; grid-template-columns:64px minmax(0,1fr) 44px; grid-template-rows:auto; background:#203928; box-shadow:none; }
-.settings #widget-hidden .tile-toggle { grid-row:1 / 3; align-self:center; color:#b3edc8; }
+.settings #widget-hidden .tile-toggle { grid-row:1 / 3; align-self:center; color:var(--accent); background:var(--wash); }
 .settings #widget-order .tile-toggle { background:transparent; border-color:transparent; color:var(--sub); }
 .settings #widget-order .tile-toggle svg { width:18px; height:18px; }
 .settings #widget-order .tile-toggle:hover:enabled { color:#ffc0b8; background:#382927; }
@@ -573,8 +573,8 @@ footer {
 .preferences .settings .themes button[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); background:var(--wash); }
 .preferences .themes button[aria-pressed=true]::after { background:var(--accent); border-color:var(--accent); box-shadow:inset 0 0 0 3px var(--wash); }
 .sample { display:flex; align-items:center; justify-content:center; gap:10px; padding:12px; border-radius:8px; background:#000; margin-bottom:9px; }
-.sample span { width:min(45%,96px); aspect-ratio:1; background:url('/tiles.webp') left top / 300% 200%; border-radius:12%; }
-.sample span + span { background-position-x:center; }
+.sample span { width:min(45%,96px); aspect-ratio:1; background:url('/tiles.webp') left top / 600% 200%; border-radius:12%; }
+.sample span + span { background-position-x:20%; }
 [data-action=theme-light] .sample { background:#eff5f2; }
 [data-action=theme-light] .sample span { background-position-y:bottom; }
 @media (max-width:950px) { .sample span { width:min(100%,84px); } .sample span + span { display:none; } }
@@ -632,4 +632,33 @@ footer {
   .sample { gap:6px; }
   .settings #widget-order .widget-tile:not([data-key=s]) .tile-copy { grid-row:1; }
   .settings .tile-arrows { grid-column:2; grid-row:2; }
+}
+
+/* Six columns: Harness rings/bars, system Settings, then GitHub p/v/i. */
+.settings [data-key="p"] > .tile-preview { background-position-x:60%; }
+.settings [data-key="v"] > .tile-preview { background-position-x:80%; }
+.settings [data-key="i"] > .tile-preview { background-position-x:100%; }
+.settings .library-tiles { list-style:none; margin:0; padding:0; }
+.settings .library-group + .library-group { border-top:1px solid var(--line); padding-top:14px; margin-top:4px; }
+.settings .library-group-title { color:var(--ink); margin:8px 0 4px; font-size:.8rem; letter-spacing:.03em; }
+.settings .library-empty { font-size:.8rem; margin:6px 0; }
+.settings .library-group > .back { font-size:.8rem; margin:10px 0 0; }
+.settings .github-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.settings #github-settings label { font-size:.88rem; font-weight:650; }
+.settings .github-input-row { display:flex; gap:10px; margin-top:10px; }
+.settings .github-input-row input { min-width:0; width:100%; flex:1; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:var(--inset); color:var(--ink); font:inherit; font-size:.9rem; }
+.settings .github-input-row button { flex-shrink:0; }
+.preferences .settings #github-user-connect { background:var(--solid); color:var(--on-solid); }
+.settings .github-advanced { margin-top:24px; padding-top:18px; border-top:1px solid var(--line); font-size:.87rem; }
+.settings .github-advanced summary { cursor:pointer; color:var(--accent); padding:4px 0; }
+.settings .github-advanced p { font-size:.85rem; }
+.settings #github-pending { margin:18px 0; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--wash); }
+.settings #github-code { display:block; font:700 1.8rem ui-monospace,monospace; letter-spacing:.12em; margin:8px 0 12px; overflow-wrap:anywhere; }
+.settings #github-pending .back { margin:0; }
+@media (max-width:760px) {
+  .settings .github-input-row { flex-direction:column; }
+  .settings #preview:not([hidden]) { display:block; margin:0 0 6px; padding:12px; border:1px solid var(--line); border-radius:14px; }
+  .settings #preview-frame { width:100px; }
+  .settings .preview-controls { margin-top:10px; }
+  .settings #preview small { margin-top:3px; }
 }

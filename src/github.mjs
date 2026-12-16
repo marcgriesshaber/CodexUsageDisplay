@@ -1,0 +1,155 @@
+import { readFileSync, writeFileSync, unlinkSync, statSync } from 'node:fs';
+
+const username = s => typeof s === 'string' && /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(s) && !s.includes('--');
+const integer = n => Number.isSafeInteger(n) && n >= 0;
+const stale = Symbol('stale');
+
+// No network activity is awaited by action/snapshot. Timers are unref'ed; gh-off
+// also acts as disposal. Persistence contains only {login}, never OAuth material.
+export function createGitHub({ fetchImpl = globalThis.fetch, path, now = Date.now,
+  setTimeoutImpl = setTimeout, clearTimeoutImpl = clearTimeout,
+  refreshMs = 300000, timeoutMs = 10000 } = {}) {
+  refreshMs = Math.max(60000, Math.min(3600000, refreshMs || 300000));
+  timeoutMs = Math.max(100, Math.min(30000, timeoutMs || 10000));
+  let value = { state: 'off' }, generation = 0, timer, token, tokenUntil = Infinity;
+  const active = new Set();
+  const check = g => { if (g !== generation) throw stale; };
+  function reset() {
+    generation++; clearTimeoutImpl(timer); timer = undefined;
+    for (const c of active) c.abort();
+    active.clear(); token = undefined; tokenUntil = Infinity;
+  }
+  function persist(login) {
+    if (!path) return;
+    try { if (login) writeFileSync(path, JSON.stringify({ login }), { mode: 0o600 }); else unlinkSync(path); } catch { /* Optional local persistence is best effort. */ }
+  }
+  function later(g, fn, delay) {
+    check(g); timer = setTimeoutImpl(() => { if (g === generation) void fn(); }, delay); timer?.unref?.();
+  }
+  async function request(g, url, fields, bearer) {
+    check(g);
+    const controller = new AbortController(); active.add(controller);
+    let deadline;
+    try {
+      const result = await Promise.race([
+        (async () => {
+          const headers = { Accept: 'application/json' };
+          if (bearer) headers.Authorization = `Bearer ${bearer}`;
+          if (fields) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+          const response = await fetchImpl(url, { method: fields ? 'POST' : 'GET', headers,
+            ...(fields ? { body: new URLSearchParams(fields).toString() } : {}),
+            redirect: 'error', signal: controller.signal });
+          check(g);
+          if (!response.ok) throw new Error('request');
+          const scopes = response.headers?.get('x-oauth-scopes');
+          if (scopes?.trim()) throw new Error('scopes');
+          if (+response.headers?.get('content-length') > 65536) throw new Error('size');
+          let text = '';
+          if (!response.body?.getReader) throw new Error('body');
+          const reader = response.body.getReader();
+          try {
+            let size = 0;
+            const decoder = new TextDecoder();
+            for (;;) {
+              const { done, value: chunk } = await reader.read();
+              check(g); if (done) break;
+              size += chunk.byteLength; if (size > 65536) throw new Error('size');
+              text += decoder.decode(chunk, { stream: true });
+            }
+            text += decoder.decode();
+          } finally { await reader.cancel().catch(() => {}); }
+          check(g); return JSON.parse(text);
+        })(),
+        new Promise((_, reject) => { deadline = setTimeoutImpl(() => { controller.abort(); reject(new Error('timeout')); }, timeoutMs); deadline?.unref?.(); }),
+      ]);
+      check(g); return result;
+    } finally { clearTimeoutImpl(deadline); active.delete(controller); }
+  }
+  function fail(g) {
+    if (g !== generation) return;
+    value = value.prs !== undefined ? { ...value, state: 'cached' } : { state: 'error', ...(value.login ? { login: value.login } : {}) };
+    if (value.login) later(g, () => refresh(g, value.login), refreshMs);
+  }
+  async function refresh(g, login) {
+    try {
+      check(g);
+      if (token && now() >= tokenUntil) { token = undefined; value = { state: 'expired', login }; return; }
+      const identity = await request(g, `https://api.github.com/${token ? 'user' : `users/${encodeURIComponent(login)}`}`, null, token);
+      if (!username(identity.login) || identity.type !== 'User' || identity.login.toLowerCase() !== login.toLowerCase()) throw new Error('identity');
+      const result = { state: 'connected', login: identity.login };
+      for (const [count, repo, num, query] of [
+        ['prs', 'prRepo', 'prNum', `is:pr author:${login}`],
+        ['reviews', 'reviewRepo', 'reviewNum', `is:pr review-requested:${login}`],
+        ['issues', 'issueRepo', 'issueNum', `is:issue assignee:${login}`],
+      ]) {
+        const params = new URLSearchParams({ q: `is:public is:open ${query}`, sort: 'updated', order: 'desc', per_page: '1' });
+        // Public searches deliberately never receive a token.
+        const data = await request(g, `https://api.github.com/search/issues?${params}`);
+        if (!integer(data.total_count) || data.incomplete_results !== false || !Array.isArray(data.items) || data.items.length > 1 || (data.total_count === 0) !== (data.items.length === 0)) throw new Error('search');
+        result[count] = data.total_count;
+        if (data.items.length) {
+          const item = data.items[0];
+          const match = /^https:\/\/api\.github\.com\/repos\/[A-Za-z\d_.-]+\/([A-Za-z\d_.-]+)$/.exec(item.repository_url);
+          if (!match || !integer(item.number) || item.number === 0) throw new Error('item');
+          result[repo] = match[1].slice(0, 22); result[num] = item.number;
+        }
+      }
+      check(g); value = result; persist(result.login);
+      later(g, () => refresh(g, result.login), refreshMs);
+    } catch { fail(g); }
+  }
+  async function authorize(g, clientId) {
+    try {
+      const device = await request(g, 'https://github.com/login/device/code', { client_id: clientId });
+      check(g);
+      if (!/^[A-Za-z\d-]{4,16}$/.test(device.user_code) || !/^[A-Za-z\d_-]{20,256}$/.test(device.device_code) || device.verification_uri !== 'https://github.com/login/device' || !integer(device.expires_in) || device.expires_in < 1 || device.expires_in > 1800 || !integer(device.interval) || device.interval < 1 || device.interval > 60) throw new Error('device');
+      const expires = now() + device.expires_in * 1000;
+      let interval = Math.max(5, device.interval) * 1000;
+      value = { state: 'pending', code: device.user_code };
+      const poll = async () => {
+        try {
+          check(g);
+          if (now() >= expires) { value = { state: 'expired' }; return; }
+          const data = await request(g, 'https://github.com/login/oauth/access_token', { client_id: clientId, device_code: device.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
+          check(g);
+          if (now() >= expires) { value = { state: 'expired' }; return; }
+          if (data.error === 'authorization_pending' || data.error === 'slow_down') {
+            if (data.error === 'slow_down') interval += 5000;
+            later(g, poll, Math.min(interval, expires - now())); return;
+          }
+          if (data.error === 'access_denied' || data.error === 'expired_token') { value = { state: data.error === 'access_denied' ? 'denied' : 'expired' }; return; }
+          if (data.error || data.scope !== '' || data.token_type?.toLowerCase() !== 'bearer' || typeof data.access_token !== 'string' || !/^[\x21-\x7e]{1,2048}$/.test(data.access_token)) throw new Error('token');
+          token = data.access_token;
+          if (data.expires_in !== undefined) {
+            if (!integer(data.expires_in) || data.expires_in < 1) throw new Error('expiry');
+            tokenUntil = now() + Math.min(data.expires_in, 86400) * 1000;
+          }
+          const user = await request(g, 'https://api.github.com/user', null, token);
+          check(g);
+          if (!username(user.login) || user.type !== 'User') throw new Error('identity');
+          value = { state: 'loading', login: user.login };
+          await refresh(g, user.login);
+        } catch { if (g === generation) { token = undefined; value = { state: 'error' }; } }
+      };
+      later(g, poll, Math.min(interval, expires - now()));
+    } catch { if (g === generation) value = { state: 'error' }; }
+  }
+  function action(input) {
+    if (input === 'gh-off') { reset(); value = { state: 'off' }; persist(); return true; }
+    if (typeof input !== 'string') return false;
+    const auth = /^gh-auth-([A-Za-z\d]{10,32})$/.exec(input);
+    const login = input.startsWith('gh-user-') ? input.slice(8) : null;
+    if (!auth && !username(login)) return false;
+    reset(); persist(); value = { state: auth ? 'pending' : 'loading', ...(auth ? {} : { login }) };
+    if (auth) void authorize(generation, auth[1]); else void refresh(generation, login);
+    return true;
+  }
+  if (path) {
+    try {
+      if (statSync(path).size > 256) throw new Error('size');
+      const raw = readFileSync(path, 'utf8');
+      if (raw.length <= 256) { const saved = JSON.parse(raw); if (username(saved.login)) { value = { state: 'loading', login: saved.login }; void refresh(generation, saved.login); } }
+    } catch { /* No saved public connection. */ }
+  }
+  return { action, snapshot: () => ({ ...value }) };
+}

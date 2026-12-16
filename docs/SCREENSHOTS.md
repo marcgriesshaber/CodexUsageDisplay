@@ -18,6 +18,12 @@ Codex uses a blue gradient ring; Claude Code uses an orange one. With both conne
 
 The overview shows the main Codex quota. The details show how much was used and when it resets, plus the model-specific quota when available.
 
+## GitHub widgets
+
+<img src="assets/companion/github-pr-dark.png" width="240" alt="Open pull requests"> <img src="assets/companion/github-reviews-dark.png" width="240" alt="Reviews requested from you"> <img src="assets/companion/github-issues-dark.png" width="240" alt="Open issues assigned to you">
+
+Synthetic public-profile data, rendered by the same simulator as the widget library. [Connect GitHub](COMPANION-SETUP.md#github-widgets) and add any combination of the three pages.
+
 ## Wi-Fi setup
 
 <img src="assets/companion/wifi-setup.png" width="280" alt="First Wi-Fi setup step with an English instruction and a QR code for the demo access point">

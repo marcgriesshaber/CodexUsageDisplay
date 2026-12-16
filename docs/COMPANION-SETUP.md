@@ -13,6 +13,16 @@ On the companion computer open `http://127.0.0.1:8787/` → **Device settings**.
 - **Software update:** check for a signed update and review an offered installation on the display. Confirm installation there.
 - **System:** view the reported release or open the factory-reset confirmation on the display. Nothing is erased from the browser.
 
+### GitHub widgets
+
+Update **both** the Wi-Fi display and companion. Wait for the first successful sync. On desktop or in the [phone editor](#from-an-iphone-on-the-same-wi-fi), go to **Account → GitHub**. Enter a public username and select **Connect username**. This follows a public profile; it does not verify ownership or require a token.
+
+To identify your own account through GitHub instead, use **Connect with GitHub authorization**. Register your own [OAuth App](https://github.com/settings/developers), enable Device Flow and enter only its **public client ID**. Open `https://github.com/login/device`, enter the one-time code and check the app name before approving. No extra scopes are requested; do not approve additional permissions. Never enter a password, token or app secret in the settings editor. Use only a trusted LAN: phone settings and the signed local companion link are not encrypted.
+
+Under **Widgets → + Add widget**, browse **Harness** and **GitHub**. Mix the pages in any order. GitHub pages show counts and the most recently updated item (repository and number) for your open PRs, open PRs awaiting your review, or open issues assigned to you. Private repositories are excluded in both modes. The companion reads GitHub about every five minutes and marks stale results as cached. It never writes issues, reviews or repository data.
+
+One public profile is shared across displays paired to this companion. The OAuth token stays in companion memory only. Only the public login is saved for subsequent starts, which resume in public-profile mode. **Disconnect GitHub** clears the local connection, not your GitHub app authorization; revoke that separately in [GitHub settings](https://github.com/settings/applications). Existing GitHub tiles show connection instructions until removed or reconnected. Resetting the display does not reset the companion. Older displays retain the original usage-only editor.
+
 ### From an iPhone on the same Wi-Fi
 
 Stay on the same trusted home Wi-Fi. Open **Settings → Phone settings** on the display, scan the QR code, and enter the four digits shown on the display in your phone browser. No certificate, app or second tap on the display is needed. The QR contains only the local address. The PIN is single-use, expires after 90 seconds and closes after three wrong guesses. To try again, leave and reopen Phone settings on the display. End access from the phone or leave the display's phone screen; sessions also end after ten minutes.

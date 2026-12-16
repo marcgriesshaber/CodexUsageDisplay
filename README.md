@@ -5,7 +5,8 @@ See how much Codex and Claude Code subscription usage you have left, and when it
 ## Features
 
 - **Both providers at a glance:** Show Codex and Claude Code together, or use either one on its own. Tap the display for quota windows and reset times.
-- **Choose your display pages:** In [Device settings → Screen lineup](docs/COMPANION-SETUP.md#change-device-settings-in-the-browser), use **+ Add widget** to choose a usage screen, drag to reorder, or tap the bin to remove it from the lineup. Settings stays last.
+- **Choose your display pages:** In [Device settings → Screen lineup](docs/COMPANION-SETUP.md#change-device-settings-in-the-browser), use **+ Add widget** to browse Harness and GitHub, drag to reorder, or tap the bin to remove a page. Settings stays last.
+- **[Read-only GitHub](docs/COMPANION-SETUP.md#github-widgets):** Connect a public profile from desktop or phone. See your open pull requests, requested reviews and assigned issues.
 - **Local companion:** Runs on Windows, macOS, or Linux and sends quota data over home Wi-Fi. Account credentials stay on the companion computer, which must be awake for fresh readings.
 - **Signed firmware updates:** Check for updates on the display and install them when you confirm.
 

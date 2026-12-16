@@ -20,7 +20,7 @@ def main():
     args = parser.parse_args()
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
-    for layout in ('rb', 'br', 'r', 'b'):
+    for layout in ('prvib', 'rb', 'br', 'r', 'b'):
         events, expected = [], []
         tick = 100
 
@@ -34,6 +34,8 @@ def main():
             event('shot', path)
             expected.append((path, page))
 
+        if 'p' in layout:
+            event('page', '100')  # load sample before exercising real navigation
         event('remote', 'pages-' + layout)
         pages, index = layout + 's', 0
         shot('start', pages[0])
@@ -88,6 +90,9 @@ def main():
             frame.save(path.with_suffix('.png'))
             words = checks.text(frame)
             actual = 'b' if 'usage details' in words else 's' if 'settings' in words else 'r'
+            if 'pull requests' in words: actual = 'p'
+            if 'review requests' in words: actual = 'v'
+            if 'assigned issues' in words: actual = 'i'
             if page == 'b':
                 assert 'overview' not in words and 'settings' not in words, (path.name, words)
             assert actual == page, (path.name, page, words)
@@ -96,7 +101,7 @@ def main():
         before_words = checks.text(Image.open(path.parent / f'{layout}-display.bmp'))
         after_words = checks.text(Image.open(after))
         assert 'screen: 65%' in before_words and before_words == after_words, (before_words, after_words)
-    print('All four layouts: first view, both swipe directions, wrap, Settings last, usage taps, Close to first page, clickable settings rows, subpage drag suppression passed.')
+    print('Mixed GitHub and all four classic layouts: both swipe directions, wrap, Settings last, taps, Close, clickable rows and subpage drag suppression passed.')
 
 
 if __name__ == '__main__':

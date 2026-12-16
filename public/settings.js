@@ -36,8 +36,9 @@ function expired(r) {
 }
 let panels = [], selected = '', edited = false, sending = false;
 const current = () => panels.find(d => d.id === selected);
-const validPages = d => typeof d?.pages === 'string' && /^(rb|br|r|b)$/.test(d.pages);
-const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings'};
+const github = d => d?.github && ['off','pending','connected','cached','error','denied','expired','loading'].includes(d.github.state) ? d.github : null;
+const validPages = d => typeof d?.pages === 'string' && /^[rbpvi]{1,5}$/.test(d.pages) && new Set(d.pages).size === d.pages.length && /[rb]/.test(d.pages) && (github(d) || !/[pvi]/.test(d.pages));
+const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull requests', v:'Review requests', i:'Assigned issues'};
 // Browse the last confirmed layout locally. Previewing never sends a display command.
 let previewLayout = '', previewIndex = 0;
 function previewPage(delta) {
@@ -51,7 +52,7 @@ function previewPage(delta) {
 }
 el('preview-prev').onclick = () => previewPage(-1);
 el('preview-next').onclick = () => previewPage(1);
-const tileNotes = {r:'Quota at a glance', b:'Usage by time window', s:'Always last'};
+const tileNotes = {r:'Quota at a glance', b:'Usage by time window', s:'Always last', p:'Your open pull requests', v:'Waiting for your review', i:'Issues assigned to you'};
 const glyphs = {
   up:'<path d="M12 20V4m-7 7 7-7 7 7"/>',
   down:'<path d="M12 4v16m-7-7 7 7 7-7"/>',
@@ -71,14 +72,14 @@ function icon(tag, cls, glyph, label) {
   n.innerHTML = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${glyphs[glyph]}</svg>`;
   return n;
 }
-let tileSignature, drag;
+let tileSignature, drag, dragFrame;
 let reorderFocus;
 function makeTile(key, index, pages, ready) {
   const fixed = key === 's', hidden = index < 0, name = tileNames[key];
   const card = node('li', 'widget-tile'); card.dataset.key = key;
   const preview = node('span','tile-preview'); preview.setAttribute('aria-hidden','true');
   const copy = node('span','tile-copy');
-  copy.append(node('span','tile-kicker', hidden ? 'AVAILABLE' : `PAGE 0${index+1}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
+  copy.append(node('span','tile-kicker', fixed ? 'SYSTEM' : hidden ? (/[rb]/.test(key) ? 'HARNESS' : 'GITHUB') : `PAGE 0${index+1} · ${/[rb]/.test(key) ? 'HARNESS' : 'GITHUB'}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
   card.append(preview, copy);
   if (fixed) { card.append(icon('span','tile-lock','lock','Settings is always last')); return card; }
   if (!hidden) {
@@ -108,8 +109,8 @@ function makeTile(key, index, pages, ready) {
     card.append(grip, arrows);
   }
   const toggle = icon('button','tile-toggle',hidden ? 'plus' : 'bin',`${hidden ? 'Add' : 'Remove'} ${name}`);
-  toggle.disabled = !ready || (!hidden && pages.length === 1);
-  if (toggle.disabled && ready) toggle.title = 'Keep at least one usage page visible';
+  toggle.disabled = !ready || (hidden && /[pvi]/.test(key) && !['connected','cached'].includes(github(current())?.state)) || (!hidden && /[rb]/.test(key) && [...pages].filter(k => /[rb]/.test(k)).length === 1);
+  if (toggle.disabled && ready) toggle.title = hidden ? 'Connect GitHub in Account to add this widget' : 'Keep at least one Harness usage widget visible';
   toggle.onclick = async () => {
     await sendAction('pages-' + (hidden ? pages + key : pages.replace(key,'')));
     if (document.activeElement === document.body) addWidget.focus({preventScroll:true});
@@ -118,34 +119,48 @@ function makeTile(key, index, pages, ready) {
 }
 function cancelDrag() {
   if (!drag) return;
-  const {card, target, pid} = drag; drag = null;
+  const {card, pid} = drag; drag = null;
+  cancelAnimationFrame(dragFrame);
   card.classList.remove('is-dragging'); card.style.removeProperty('transform');
-  target.classList.remove('drop-before','drop-after');
+  for (const tile of order.children) tile.classList.remove('drop-before','drop-after');
   if (card.hasPointerCapture(pid)) card.releasePointerCapture(pid);
 }
 const order = el('widget-order');
 order.onpointerdown = e => {
   const card = e.target.closest('.widget-tile'), grip = card?.querySelector('.tile-grip');
   if (drag || !e.isPrimary || e.button !== 0 || !grip || grip.disabled || e.target.closest('.tile-toggle, .tile-arrows')) return;
-  const pages = current().pages, index = pages.indexOf(card.dataset.key), target = order.children[1-index];
-  const rect = target.getBoundingClientRect();
-  drag = {card,target,pid:e.pointerId,y:e.clientY,scroll:window.scrollY,mid:(rect.top+rect.bottom)/2+window.scrollY,index,swap:false};
+  const pages = current().pages;
+  drag = {card,pid:e.pointerId,y:e.clientY,scroll:window.scrollY,pages,index:pages.indexOf(card.dataset.key),target:pages.indexOf(card.dataset.key)};
   card.setPointerCapture(e.pointerId);
 };
+function scrollDrag() {
+  if (!drag) return;
+  const y = drag.pointerY, edge = 70;
+  const speed = y < edge ? -Math.ceil((edge-y)/5) : y > innerHeight-edge ? Math.ceil((y-innerHeight+edge)/5) : 0;
+  if (speed) { window.scrollBy(0, Math.max(-22,Math.min(22,speed))); moveTile({pointerId:drag.pid,clientY:y}); }
+  dragFrame = requestAnimationFrame(scrollDrag);
+}
 function moveTile(e) {
   if (!drag || drag.pid !== e.pointerId) return;
-  const {card,target,y,scroll,mid,index} = drag, dy = e.clientY-y + window.scrollY-scroll;
+  const {card,y,scroll,index,pages} = drag, dy = e.clientY-y + window.scrollY-scroll;
   if (Math.abs(dy) < 4 && !card.classList.contains('is-dragging')) return;
+  if (!card.classList.contains('is-dragging')) dragFrame = requestAnimationFrame(scrollDrag);
+  drag.pointerY = e.clientY;
   card.classList.add('is-dragging'); card.style.transform = `translateY(${dy}px)`;
-  // Accept a drop on the middle of the neighbouring tile, including subpixel rounding.
-  drag.swap = index ? e.clientY+window.scrollY <= mid+2 : e.clientY+window.scrollY >= mid-2;
-  target.classList.toggle(index ? 'drop-before':'drop-after',drag.swap);
+  const others = [...order.children].filter(tile => tile !== card && tile.dataset.key !== 's');
+  // Accept exact midpoint drops in either direction, including subpixel rounding.
+  drag.target = others.filter(tile => { const r = tile.getBoundingClientRect(); return e.clientY >= (r.top+r.bottom)/2 + (pages.indexOf(tile.dataset.key) < index ? 2 : -2); }).length;
+  for (const tile of order.children) tile.classList.remove('drop-before','drop-after');
+  if (drag.target !== index) {
+    const target = order.querySelector(`[data-key="${pages[drag.target]}"]`);
+    target?.classList.add(drag.target < index ? 'drop-before' : 'drop-after');
+  }
 }
 order.onpointermove = moveTile;
 order.onpointerup = e => {
   if (!drag || drag.pid !== e.pointerId) return;
-  moveTile(e); const {swap} = drag; cancelDrag();
-  if (swap) sendAction('pages-' + [...current().pages].reverse().join(''));
+  moveTile(e); const {index,target,pages,card} = drag, key = card.dataset.key; cancelDrag();
+  if (target !== index) { const next = [...pages]; next.splice(index,1); next.splice(target,0,key); sendAction('pages-' + next.join('')); }
 };
 order.onlostpointercapture = order.onpointercancel = e => { if (drag?.pid === e.pointerId && e.target === drag.card) cancelDrag(); };
 const addWidget = el('widget-add'), library = el('widget-hidden-wrap');
@@ -157,7 +172,7 @@ el('widgets').addEventListener('keydown', e => {
   if (e.key === 'Escape' && !library.hidden) { showLibrary(false); addWidget.focus(); }
 });
 function renderWidgets(d, ready) {
-  const pages = validPages(d) ? d.pages : '', hidden = [...'rb'].filter(key => !pages.includes(key));
+  const pages = validPages(d) ? d.pages : '', hidden = [...(github(d) ? 'rbpvi' : 'rb')].filter(key => !pages.includes(key));
   const layout = pages ? pages + 's' : '';
   if (layout !== previewLayout) {
     previewLayout = layout;
@@ -165,7 +180,7 @@ function renderWidgets(d, ready) {
     el('preview').hidden = !layout;
     previewPage(0);
   }
-  const signature = JSON.stringify([d?.id,pages,!!ready]);
+  const signature = JSON.stringify([d?.id,pages,!!ready,github(d)?.state]);
   if (signature !== tileSignature) {
     tileSignature = signature; cancelDrag();
     order.replaceChildren(...(pages ? [...pages,'s'].map((key,i) => makeTile(key,i,pages,ready)) : []));
@@ -175,7 +190,20 @@ function renderWidgets(d, ready) {
       }
       reorderFocus = null;
     }
-    el('widget-hidden').replaceChildren(...(pages ? hidden.map(key => makeTile(key,-1,pages,ready)) : []));
+    el('widget-hidden').replaceChildren();
+    if (pages) for (const [label,keys] of [['Harness','rb'],['GitHub','pvi']]) {
+      if (label === 'GitHub' && !github(d)) continue;
+      const group = node('li','library-group');
+      group.append(node('h4','library-group-title',label));
+      const list = node('ul','library-tiles'); list.setAttribute('aria-label',`${label} widgets`);
+      list.append(...hidden.filter(key => keys.includes(key)).map(key => makeTile(key,-1,pages,ready)));
+      group.append(list);
+      if (!list.children.length) group.append(node('p','library-empty','All widgets added'));
+      if (label === 'GitHub' && !['connected','cached'].includes(github(d)?.state)) {
+        const link = node('a','back','Connect GitHub in Account →'); link.href = '#account'; group.append(link);
+      }
+      el('widget-hidden').append(group);
+    }
     showLibrary(false); addWidget.disabled = !pages || !ready;
     el('library-hint').textContent = hidden.length ? 'Add a widget to your display.' : 'All available widgets are already on your display.';
     el('widgets-count').textContent = pages ? `Your display · ${pages.length+1} pages` : 'Your display';
@@ -229,10 +257,49 @@ el('key-defaults').onclick = () => editKey('np0');
 el('key-save').onclick = () => sendAction('key-' + keyDraft);
 el('identify-key').onclick = () => sendAction('identify-key');
 
+const usernamePattern = /^(?=.{1,39}$)[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/;
+const clientPattern = /^[a-zA-Z0-9]{10,32}$/;
+const githubMessages = {
+  off:'Connect a public GitHub username to show your work on the display.',
+  pending:'Enter the code on GitHub to finish connecting. Keep this page open for status updates.',
+  connected:'GitHub is connected. Add GitHub widgets from the widget library.',
+  cached:'Showing the last saved GitHub data. New data will appear when the display reconnects.',
+  error:'GitHub could not connect. Check your details and try again.',
+  denied:'Authorization was declined. You can try connecting again.',
+  expired:'The authorization code expired. Start a new connection to try again.',
+  loading:'Loading GitHub data…'
+};
+function renderGithub(d, ready) {
+  const gh = github(d);
+  el('github-settings').hidden = !gh;
+  if (!gh) return;
+  el('github-status').textContent = gh.state === 'connected' && gh.login ? `Connected · @${gh.login}` : gh.state === 'cached' && gh.login ? `Cached · @${gh.login}` : gh.state[0].toUpperCase()+gh.state.slice(1);
+  el('github-info').textContent = githubMessages[gh.state];
+  const pending = gh.state === 'pending';
+  el('github-pending').hidden = !pending;
+  el('github-code').textContent = typeof gh.code === 'string' && /^[A-Z0-9-]{1,32}$/i.test(gh.code) ? gh.code : 'Waiting for code…';
+  const active = ['connected','cached','pending','loading'].includes(gh.state);
+  el('github-connect-options').hidden = active;
+  el('github-off').hidden = !active;
+  el('github-off').textContent = pending || gh.state === 'loading' ? 'Cancel connection' : 'Disconnect GitHub';
+  for (const id of ['github-user','github-client','github-user-connect','github-auth','github-off']) el(id).disabled = !ready;
+}
+function connectGithub(inputId, pattern, prefix, message) {
+  const input = el(inputId), value = input.value.trim();
+  input.setCustomValidity(pattern.test(value) ? '' : message);
+  if (!input.reportValidity()) return;
+  sendAction(prefix + value);
+}
+el('github-user-form').onsubmit = e => { e.preventDefault(); connectGithub('github-user',usernamePattern,'gh-user-','Use 1–39 letters or numbers, with single hyphens between them.'); };
+el('github-client-form').onsubmit = e => { e.preventDefault(); connectGithub('github-client',clientPattern,'gh-auth-','Use a public OAuth App client ID of 10–32 letters or numbers.'); };
+for (const id of ['github-user','github-client']) el(id).oninput = () => el(id).setCustomValidity('');
+el('github-off').onclick = () => sendAction('gh-off');
+
 function render() {
   const d = current(), ready = d?.online && !d.pending && !sending;
   renderWidgets(d, ready);
   renderKey(d, ready);
+  renderGithub(d, ready);
   el('picker').hidden = panels.length < 2;
   el('link').textContent = d?.online ? 'Connected' : d ? 'Offline' : 'Waiting';
   el('feedback').textContent = !d ? 'No compatible display yet. Pair over Wi-Fi and update both the companion and display. Firmware 1.2.9 cannot report settings.' : !d.online ? 'Last reported settings. Reconnect your display to make changes.' : d.pending ? 'Waiting for the display to acknowledge the request…' : d.result || 'Settings reported by your paired display.';

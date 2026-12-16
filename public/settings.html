@@ -33,7 +33,7 @@
 <section data-page="widgets" id="widgets" aria-labelledby="widgets-title">
 <div class="widgets-heading"><div><p id="widgets-count" class="eyebrow">Your display</p><h2 id="widgets-title">Screen lineup</h2></div><button id="widget-add" type="button" aria-expanded="false" aria-controls="widget-hidden-wrap" disabled><span aria-hidden="true">+</span> Add widget</button></div>
 <div id="widget-hidden-wrap" hidden><h3>Widget library</h3><p id="library-hint"></p><ul id="widget-hidden" aria-label="Available widgets"></ul></div>
-<p id="widgets-hint">Drag or use ↑ and ↓ to reorder. Keep at least one usage widget.</p>
+<p id="widgets-hint">Drag or use ↑ and ↓ to reorder. Keep at least one Harness usage widget. Settings stays last.</p>
 <ol id="widget-order" aria-label="Display screen order" aria-describedby="widgets-hint">
 
 </ol>
@@ -51,7 +51,7 @@
 <div class="setting-row"><label for="night-switch">Night mode<small id="night-hint">Limit brightness to 20%.</small></label><button id="night-switch" type="button" role="switch" aria-label="Night mode" aria-describedby="night-hint" aria-checked="false" data-action="night" disabled hidden></button></div>
 <div class="setting-row"><label for="dim-switch">Auto-dim<small id="dim-hint">Dim the screen when idle.</small></label><button id="dim-switch" type="button" role="switch" aria-label="Auto-dim" aria-describedby="dim-hint" aria-checked="false" data-action="dim" disabled hidden></button></div></section>
 </div>
-<section data-page="account" hidden>
+<div data-page="account" hidden><section>
   <h2>Quota source</h2>
   <p>Choose which account to show on your display.</p>
   <div class="source-row">
@@ -59,8 +59,26 @@
     <strong id="account">No account reported.</strong>
     <div class="setting-actions"><button data-action="previous" disabled>← Previous</button><button data-action="next" disabled>Next →</button></div>
   </div>
-  <small id="account-hint">To add an account, sign in to Codex or Claude Code on this computer.</small>
+  <small id="account-hint">To add an account, sign in to Codex on this computer.</small>
 </section>
+<section id="github-settings" hidden aria-labelledby="github-title">
+  <div class="github-heading"><h2 id="github-title">GitHub</h2><span class="status" id="github-status" role="status">Off</span></div>
+  <p id="github-info"></p>
+  <div id="github-connect-options">
+    <form id="github-user-form">
+      <label for="github-user">Public username</label>
+      <small id="github-user-hint">Quick connect to public pull requests, review requests and assigned issues.</small>
+      <div class="github-input-row"><input id="github-user" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="39" required aria-describedby="github-user-hint" placeholder="octocat"><button id="github-user-connect" type="submit">Connect username</button></div>
+    </form>
+    <details class="github-advanced"><summary>Optional · Connect with GitHub authorization</summary>
+      <p>Use your own public OAuth App client ID with device flow enabled. No scopes are requested. The token stays in memory on the companion computer. Never enter a token or client secret here.</p>
+      <a class="back" href="https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow" target="_blank" rel="noopener noreferrer">GitHub device flow setup ↗</a>
+      <form id="github-client-form"><label for="github-client">Public OAuth App client ID</label><div class="github-input-row"><input id="github-client" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="10" maxlength="32" required placeholder="Public client ID"><button id="github-auth" type="submit">Start device flow</button></div></form>
+    </details>
+  </div>
+  <div id="github-pending" hidden><small>Your one-time code</small><strong id="github-code"></strong><a class="back" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">Continue on GitHub ↗</a></div>
+  <button id="github-off" type="button" hidden>Disconnect GitHub</button>
+</section></div>
 <div data-page="button" hidden>
   <section class="key-intro">
     <div class="key-device" aria-hidden="true">

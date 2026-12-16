@@ -215,7 +215,7 @@ def run(browser, sim, screenshot, widgets_screenshot):
     library_button = page.get_by_role('button', name='Add widget', exact=True)
     library_button.click()
     expect(page.locator('#library-hint')).to_contain_text('All available widgets are already on your display')
-    expect(hidden.locator('li')).to_have_count(0)
+    expect(hidden.locator('li.widget-tile')).to_have_count(0)
     library_button.press('Escape'); expect(library_button).to_have_attribute('aria-expanded','false')
     before = len(widget_commands)
     start, end = points('b', 'r')
