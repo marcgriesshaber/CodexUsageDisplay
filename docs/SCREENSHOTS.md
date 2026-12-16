@@ -22,7 +22,13 @@ The overview shows the main Codex quota. The details show how much was used and 
 
 <img src="assets/companion/github-pr-dark.png" width="240" alt="Open pull requests"> <img src="assets/companion/github-reviews-dark.png" width="240" alt="Reviews requested from you"> <img src="assets/companion/github-issues-dark.png" width="240" alt="Open issues assigned to you">
 
-Synthetic public-profile data, rendered by the same simulator as the widget library. [Connect GitHub](COMPANION-SETUP.md#github-widgets) and add any combination of the three pages.
+Synthetic public-profile data, rendered by the same simulator as the widget library. [Connect GitHub](COMPANION-SETUP.md#github-widgets) to choose among 14 GitHub pages.
+
+## Expanded widget library
+
+Examples from GitHub, Harness and System, with simulator data:
+
+![Actions, PR health, review requests, contributions, agent status, forecast, activity heatmap and system monitor](assets/companion/widget-gallery.png)
 
 ## Wi-Fi setup
 
