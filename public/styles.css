@@ -644,6 +644,16 @@ footer {
 .settings .library-empty { font-size:.8rem; margin:6px 0; }
 .settings .library-group > .back { font-size:.8rem; margin:10px 0 0; }
 .settings .github-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.settings .github-label { display:flex; align-items:center; gap:.45em; }
+.settings .github-mark { width:1.25em; height:1.25em; fill:white; flex:none; }
+.settings .tile-title svg { width:1.15em; height:1.15em; vertical-align:-.2em; margin-right:.35em; fill:currentColor; }
+.settings .github-p { color:#61e5ae; }
+.settings .github-v { color:#c19bff; }
+.settings .github-i { color:#68c8ff; }
+[data-theme=light] .settings .github-p { color:#00744a; }
+[data-theme=light] .settings .github-v { color:#6940a6; }
+[data-theme=light] .settings .github-i { color:#005b9e; }
+[data-theme=light] .settings .github-mark { fill:black; }
 .settings #github-settings label { font-size:.88rem; font-weight:650; }
 .settings .github-input-row { display:flex; gap:10px; margin-top:10px; }
 .settings .github-input-row input { min-width:0; width:100%; flex:1; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:var(--inset); color:var(--ink); font:inherit; font-size:.9rem; }

@@ -1,4 +1,5 @@
 #include "meter_ui.h"
+#include "github_mark.h"
 #include "meter_rotation.h"
 #include "meter_key.h"
 #include "meter_github.h"
@@ -437,7 +438,7 @@ static lv_color_t quota_value_color(quota_level_t level)
                                         : lv_color_hex(COLOR_PRIMARY_TEXT);
 }
 
-static lv_obj_t *github_page, *gh_title, *gh_user, *gh_count, *gh_caption, *gh_repo, *gh_note, *gh_accent;
+static lv_obj_t *github_page, *gh_title, *gh_user, *gh_count, *gh_caption, *gh_repo, *gh_note, *gh_accent, *gh_symbol;
 static meter_github_t gh;
 static uint32_t gh_seq, gh_time;
 static char gh_action[48];
@@ -456,6 +457,12 @@ static void render_github(void)
     lv_obj_set_style_text_color(gh_count, color, 0);
     lv_obj_set_style_text_color(gh_caption, color, 0);
     lv_label_set_text(gh_title, titles[i]);
+    static const lv_image_dsc_t *const symbols[] = {&github_p, &github_v, &github_i};
+    lv_image_set_src(gh_symbol, symbols[i]);
+    lv_obj_set_style_image_recolor(gh_symbol, color, 0);
+    lv_obj_align(gh_title, LV_ALIGN_TOP_MID, 21, 109);
+    lv_obj_update_layout(gh_title);
+    lv_obj_align_to(gh_symbol, gh_title, LV_ALIGN_OUT_LEFT_MID, -10, -1);
     bool data = gh.item[i].count[0] != 0;
     bool cached = gh_stale || !strcmp(gh.state, "cached");
     lv_label_set_text_fmt(gh_user, "%s%s%s", cached && data ? "CACHED   " : "", *gh.login ? "@" : "", gh.login);
@@ -1039,9 +1046,16 @@ static void create_github_page(lv_obj_t *screen)
     lv_obj_add_event_cb(github_page, page_event_cb, LV_EVENT_PRESS_LOST, NULL);
     lv_obj_add_event_cb(github_page, page_event_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(github_page, page_event_cb, LV_EVENT_LONG_PRESSED, NULL);
-    lv_obj_set_pos(make_label(github_page, "GitHub", &lv_font_montserrat_24, lv_color_hex(COLOR_PRIMARY_TEXT)), 38, 24);
+    lv_obj_t *github_icon = lv_image_create(github_page);
+    lv_image_set_src(github_icon, &github_mark);
+    lv_obj_set_style_image_recolor(github_icon, lv_color_hex(COLOR_PRIMARY_TEXT), 0);
+    lv_obj_set_style_image_recolor_opa(github_icon, LV_OPA_COVER, 0);
+    lv_obj_set_pos(github_icon, 38, 21);
+    lv_obj_set_pos(make_label(github_page, "GitHub", &lv_font_montserrat_24, lv_color_hex(COLOR_PRIMARY_TEXT)), 80, 24);
     gh_user = gh_line(github_page, 76, &lv_font_montserrat_18, COLOR_SECONDARY_TEXT);
-    gh_title = gh_line(github_page, 109, &lv_font_montserrat_24, COLOR_PRIMARY_TEXT);
+    gh_title = make_label(github_page, "", &lv_font_montserrat_24, lv_color_hex(COLOR_PRIMARY_TEXT));
+    gh_symbol = lv_image_create(github_page);
+    lv_obj_set_style_image_recolor_opa(gh_symbol, LV_OPA_COVER, 0);
     gh_count = gh_line(github_page, 169, &meter_font_digits_84, COLOR_PRIMARY_TEXT);
     gh_caption = gh_line(github_page, 261, &lv_font_montserrat_16, COLOR_SECONDARY_TEXT);
     lv_obj_t *card = make_card(github_page, 32, 317, 416, 115);

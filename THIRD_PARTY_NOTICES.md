@@ -4,6 +4,7 @@ The imported [Waveshare CodexMeter source and simulator](https://github.com/wave
 
 | Component | Source of versions and notices |
 | --- | --- |
+| GitHub Octicons | [Primer Octicons](https://github.com/primer/octicons) `mark-github`, `git-pull-request`, `code-review`, `issue-opened` (24px SVG and derived display masks), [MIT](LICENSE-Octicons), Copyright (c) 2026 GitHub Inc. |
 | ESP-IDF, Waveshare BSP, and other firmware components | [Firmware lockfile](firmware/dependencies.lock) and each resolved component's license and notices |
 | Simulator LVGL and cJSON | [Simulator dependency pins](ui-simulator/CMakeLists.txt), [LVGL license](https://github.com/lvgl/lvgl/blob/85aa60d18b3d5e5588d7b247abf90198f07c8a63/LICENCE.txt), and [cJSON license](https://github.com/DaveGamble/cJSON/blob/c859b25da02955fef659d658b8f324b5cde87be3/LICENSE) |
 | Optional legacy Windows BLE helper dependencies | [Windows requirements](ble/requirements-windows.txt) and each installed package's license; fetched separately, not bundled as Python wheels |

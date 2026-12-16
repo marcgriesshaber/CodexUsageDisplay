@@ -80,6 +80,10 @@ function makeTile(key, index, pages, ready) {
   const preview = node('span','tile-preview'); preview.setAttribute('aria-hidden','true');
   const copy = node('span','tile-copy');
   copy.append(node('span','tile-kicker', fixed ? 'SYSTEM' : hidden ? (/[rb]/.test(key) ? 'HARNESS' : 'GITHUB') : `PAGE 0${index+1} · ${/[rb]/.test(key) ? 'HARNESS' : 'GITHUB'}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
+  if ('pvi'.includes(key)) {
+    const glyph = el('github-icons').content.querySelector('.github-' + key);
+    copy.querySelector('.tile-title').prepend(glyph.cloneNode(true));
+  }
   card.append(preview, copy);
   if (fixed) { card.append(icon('span','tile-lock','lock','Settings is always last')); return card; }
   if (!hidden) {
@@ -194,7 +198,12 @@ function renderWidgets(d, ready) {
     if (pages) for (const [label,keys] of [['Harness','rb'],['GitHub','pvi']]) {
       if (label === 'GitHub' && !github(d)) continue;
       const group = node('li','library-group');
-      group.append(node('h4','library-group-title',label));
+      const heading = node('h4','library-group-title',label);
+      if (label === 'GitHub') {
+        heading.classList.add('github-label');
+        heading.prepend(document.querySelector('#github-title .github-mark').cloneNode(true));
+      }
+      group.append(heading);
       const list = node('ul','library-tiles'); list.setAttribute('aria-label',`${label} widgets`);
       list.append(...hidden.filter(key => keys.includes(key)).map(key => makeTile(key,-1,pages,ready)));
       group.append(list);

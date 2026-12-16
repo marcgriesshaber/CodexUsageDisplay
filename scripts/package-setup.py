@@ -11,6 +11,7 @@ NAME = 'CodexMeter-Setup.zip'
 # Explicit allowlist: never pick up local state or new files by walking a directory.
 FILES = sorted('''
 LICENSE
+LICENSE-Octicons
 THIRD_PARTY_NOTICES.md
 ble/bridge.py
 ble/protocol.py
