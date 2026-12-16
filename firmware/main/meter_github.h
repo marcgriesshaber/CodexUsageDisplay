@@ -17,12 +17,11 @@ void meter_github_receive(uint32_t sequence, const meter_github_t *data);
 #define GH_ALNUM "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 static inline bool meter_github_action_valid(const char *action)
 {
-    if (!strcmp(action, "gh-off")) return true;
-    bool auth = !strncmp(action, "gh-auth-", 8);
-    if (!auth && strncmp(action, "gh-user-", 8)) return false;
+    if (!strcmp(action, "gh-off") || !strcmp(action, "gh-connect")) return true;
+    if (strncmp(action, "gh-user-", 8)) return false;
     const char *s = action + 8;
     size_t n = strlen(s);
-    if (auth) return n >= 10 && n <= 32 && strspn(s, GH_ALNUM) == n;
+
     return n && n <= 39 && *s != '-' && s[n-1] != '-' && !strstr(s, "--") && strspn(s, GH_ALNUM "-") == n;
 }
 
@@ -40,7 +39,7 @@ static inline bool meter_github_parse(char *text, uint32_t *seq, meter_github_t 
     unsigned long long id = strtoull(fields[0], NULL, 10);
     if (id > UINT32_MAX) return false;
     *seq = (uint32_t)id;
-    static const char *const states[] = {"off","loading","pending","connected","cached","error","denied","expired",NULL};
+    static const char *const states[] = {"off","username","loading","pending","connected","cached","error","denied","expired",NULL};
     unsigned s = 0;
     while (states[s] && strcmp(fields[1], states[s])) ++s;
     if (!states[s]) return false;

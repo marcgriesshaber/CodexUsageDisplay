@@ -10,7 +10,7 @@ const response = (data, headers) => new Response(JSON.stringify(data), { headers
 function harness(handler) {
   let time = 0, id = 0;
   const timers = new Map(), calls = [];
-  const options = { now: () => time,
+  const options = { clientId:'1234567890', now: () => time,
     setTimeoutImpl: (fn, delay) => { timers.set(++id, { fn, at: time + delay }); return id; },
     clearTimeoutImpl: id => timers.delete(id),
     fetchImpl: async (url, opts) => { calls.push({ url, ...opts }); return handler(url, opts, calls); } };
@@ -56,7 +56,7 @@ test('refresh caches verified data on failure; unknown results and organizations
 test('device flow: no scopes, slowdown, authenticated identity and token privacy', async () => {
   let polls = 0;
   const h = harness(url => url.endsWith('/device/code') ? response(device) : url.endsWith('/access_token') ? response(++polls === 1 ? { error: 'slow_down' } : { access_token: 'synthetic-only-token', scope: '', token_type: 'bearer' }) : publicData(url));
-  const gh = createGitHub(h.options); gh.action('gh-auth-1234567890'); await tick();
+  const gh = createGitHub(h.options); gh.action('gh-connect'); await tick();
   assert.deepEqual(gh.snapshot(), { state: 'pending', code: 'ABCD-EFGH' });
   await h.advance(5000); await h.advance(5000); assert.equal(polls, 1); await h.advance(5000);
   assert.equal(gh.snapshot().state, 'connected');
@@ -69,11 +69,23 @@ test('device flow: no scopes, slowdown, authenticated identity and token privacy
 test('granted scopes, denial and expiry stop authorization', async () => {
   for (const [reply, expected] of [[{ error: 'access_denied' }, 'denied'], [{ error: 'expired_token' }, 'expired'], [{ access_token: 'synthetic', scope: 'repo', token_type: 'bearer' }, 'error']]) {
     const h = harness(url => response(url.endsWith('/device/code') ? device : reply));
-    const gh = createGitHub(h.options); gh.action('gh-auth-1234567890'); await tick(); await h.advance(5000);
+    const gh = createGitHub(h.options); gh.action('gh-connect'); await tick(); await h.advance(5000);
     assert.deepEqual(gh.snapshot(), { state: expected }); await h.advance(60000); assert.equal(h.calls.length, 2); gh.action('gh-off');
   }
   const h = harness(() => response(device)), gh = createGitHub(h.options);
-  gh.action('gh-auth-1234567890'); await tick(); await h.advance(30000); assert.deepEqual(gh.snapshot(), { state: 'expired' }); assert.equal(h.calls.length, 1);
+  gh.action('gh-connect'); await tick(); await h.advance(30000); assert.deepEqual(gh.snapshot(), { state: 'expired' }); assert.equal(h.calls.length, 1);
+});
+
+test('one-button public connection, username fallback and cancellation', async () => {
+  const h = harness(publicData);
+  let login = 'Example';
+  const gh = createGitHub({...h.options,clientId:'',getLogin:async()=>login});
+  assert.equal(gh.action('gh-auth-1234567890'), false);
+  gh.action('gh-connect'); await tick(); assert.equal(gh.snapshot().state,'connected');
+  gh.action('gh-off'); login = '';
+  gh.action('gh-connect'); await tick(); assert.deepEqual(gh.snapshot(),{state:'username'});
+  login = 'Example'; gh.action('gh-connect'); gh.action('gh-off'); await tick();
+  assert.deepEqual(gh.snapshot(),{state:'off'}); assert.equal(h.calls.length,4);
 });
 
 test('disconnect and account switch ignore late responses', async () => {

@@ -659,10 +659,12 @@ footer {
 .settings .github-input-row { display:flex; gap:10px; margin-top:10px; }
 .settings .github-input-row input { min-width:0; width:100%; flex:1; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:var(--inset); color:var(--ink); font:inherit; font-size:.9rem; }
 .settings .github-input-row button { flex-shrink:0; }
-.preferences .settings #github-user-connect { background:var(--solid); color:var(--on-solid); }
-.settings .github-advanced { margin-top:24px; padding-top:18px; border-top:1px solid var(--line); font-size:.87rem; }
-.settings .github-advanced summary { cursor:pointer; color:var(--accent); padding:4px 0; }
-.settings .github-advanced p { font-size:.85rem; }
+.preferences .settings :is(#github-user-connect,#github-connect) { background:var(--solid); color:var(--on-solid); }
+.settings #github-dialog { width:min(390px,90vw); padding:24px; color:var(--ink); background:var(--inset); border:1px solid var(--line); border-radius:22px; box-shadow:0 20px 70px #0004; }
+.settings #github-dialog::backdrop { background:#09130e80; backdrop-filter:blur(4px); }
+.settings #github-dialog #github-settings { margin:18px 0 10px; padding:16px 0 0; background:none; box-shadow:none; border:none; border-top:1px solid var(--line); border-radius:0; }
+.settings #github-dialog :is(#github-connect,#github-back) { width:100%; }
+.settings #github-user-form { margin-bottom:12px; }
 .settings #github-pending { margin:18px 0; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--wash); }
 .settings #github-code { display:block; font:700 1.8rem ui-monospace,monospace; letter-spacing:.12em; margin:8px 0 12px; overflow-wrap:anywhere; }
 .settings #github-pending .back { margin:0; }

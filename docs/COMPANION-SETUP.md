@@ -15,9 +15,11 @@ On the companion computer open `http://127.0.0.1:8787/` → **Device settings**.
 
 ### GitHub widgets
 
-Update **both** the Wi-Fi display and companion. Wait for the first successful sync. On desktop or in the [phone editor](#from-an-iphone-on-the-same-wi-fi), go to **Account → GitHub**. Enter a public username and select **Connect username**. This follows a public profile; it does not verify ownership or require a token.
+Update **both** the Wi-Fi display and companion. After the first successful sync, choose **Account → Connect GitHub** on desktop or in the [phone editor](#from-an-iphone-on-the-same-wi-fi). The companion looks up the active GitHub CLI username on the computer. If unavailable, enter just a public username. Following a public profile does not verify ownership or require a token.
 
-To identify your own account through GitHub instead, use **Connect with GitHub authorization**. Register your own [OAuth App](https://github.com/settings/developers), enable Device Flow and enter only its **public client ID**. Open `https://github.com/login/device`, enter the one-time code and check the app name before approving. No extra scopes are requested; do not approve additional permissions. Never enter a password, token or app secret in the settings editor. Use only a trusted LAN: phone settings and the signed local companion link are not encrypted.
+You can also tap **+** on a GitHub widget before connecting. Choose **Connect GitHub** in the dialog and keep the editor open. After connection the selected widget is added once, just before Settings. Cancel to leave the layout unchanged.
+
+Optional for operators: to use GitHub device authorization instead of username discovery, set `METER_GITHUB_CLIENT_ID` in the companion process environment to the public client ID of your own [OAuth App](https://github.com/settings/developers) with Device Flow enabled. Restart the companion. Users press the same button, then enter the one-time code at `https://github.com/login/device` and confirm the app name. No extra scopes are requested. Never enter passwords, tokens or client secrets in the editor. Use only a trusted LAN: phone settings and the signed local companion link are not encrypted.
 
 Under **Widgets → + Add widget**, browse **Harness** and **GitHub**. Mix the pages in any order. GitHub pages show counts and the most recently updated item (repository and number) for your open PRs, open PRs awaiting your review, or open issues assigned to you. Private repositories are excluded in both modes. The companion reads GitHub about every five minutes and marks stale results as cached. It never writes issues, reviews or repository data.
 

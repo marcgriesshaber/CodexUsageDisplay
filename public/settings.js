@@ -36,7 +36,8 @@ function expired(r) {
 }
 let panels = [], selected = '', edited = false, sending = false;
 const current = () => panels.find(d => d.id === selected);
-const github = d => d?.github && ['off','pending','connected','cached','error','denied','expired','loading'].includes(d.github.state) ? d.github : null;
+const github = d => d?.github && ['off','username','pending','connected','cached','error','denied','expired','loading'].includes(d.github.state) ? d.github : null;
+const connected = d => ['connected','cached'].includes(github(d)?.state);
 const validPages = d => typeof d?.pages === 'string' && /^[rbpvi]{1,5}$/.test(d.pages) && new Set(d.pages).size === d.pages.length && /[rb]/.test(d.pages) && (github(d) || !/[pvi]/.test(d.pages));
 const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull requests', v:'Review requests', i:'Assigned issues'};
 // Browse the last confirmed layout locally. Previewing never sends a display command.
@@ -113,9 +114,10 @@ function makeTile(key, index, pages, ready) {
     card.append(grip, arrows);
   }
   const toggle = icon('button','tile-toggle',hidden ? 'plus' : 'bin',`${hidden ? 'Add' : 'Remove'} ${name}`);
-  toggle.disabled = !ready || (hidden && /[pvi]/.test(key) && !['connected','cached'].includes(github(current())?.state)) || (!hidden && /[rb]/.test(key) && [...pages].filter(k => /[rb]/.test(k)).length === 1);
-  if (toggle.disabled && ready) toggle.title = hidden ? 'Connect GitHub in Account to add this widget' : 'Keep at least one Harness usage widget visible';
+  toggle.disabled = !ready || (!hidden && /[rb]/.test(key) && [...pages].filter(k => /[rb]/.test(k)).length === 1);
+  if (toggle.disabled && ready) toggle.title = 'Keep at least one Harness usage widget visible';
   toggle.onclick = async () => {
+    if (hidden && /[pvi]/.test(key) && !connected(current())) return requestWidget(key);
     await sendAction('pages-' + (hidden ? pages + key : pages.replace(key,'')));
     if (document.activeElement === document.body) addWidget.focus({preventScroll:true});
   };
@@ -208,9 +210,7 @@ function renderWidgets(d, ready) {
       list.append(...hidden.filter(key => keys.includes(key)).map(key => makeTile(key,-1,pages,ready)));
       group.append(list);
       if (!list.children.length) group.append(node('p','library-empty','All widgets added'));
-      if (label === 'GitHub' && !['connected','cached'].includes(github(d)?.state)) {
-        const link = node('a','back','Connect GitHub in Account →'); link.href = '#account'; group.append(link);
-      }
+
       el('widget-hidden').append(group);
     }
     showLibrary(false); addWidget.disabled = !pages || !ready;
@@ -267,10 +267,38 @@ el('key-save').onclick = () => sendAction('key-' + keyDraft);
 el('identify-key').onclick = () => sendAction('identify-key');
 
 const usernamePattern = /^(?=.{1,39}$)[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/;
-const clientPattern = /^[a-zA-Z0-9]{10,32}$/;
+const dialog = el('github-dialog'), githubCard = el('github-settings'), accountPage = githubCard.parentElement;
+let wanted = null;
+function requestWidget(key) {
+  wanted = {key, id:selected, started:false};
+  el('github-widget-title').textContent = 'Add ' + tileNames[key];
+  el('github-slot').append(githubCard);
+  render();
+  dialog.showModal();
+}
+function closeWidget() {
+  wanted = null;
+  dialog.close();
+  accountPage.append(githubCard);
+}
+function cancelWidget() {
+  const stop = wanted?.started && !connected(current());
+  closeWidget();
+  if (stop) void sendAction('gh-off');
+  else render();
+}
+dialog.oncancel = event => { event.preventDefault(); cancelWidget(); };
+el('github-back').onclick = cancelWidget;
+window.addEventListener('hashchange', () => { if (wanted) cancelWidget(); });
+async function beginGithub(action) {
+  if (wanted) wanted.started = true;
+  await sendAction(action);
+}
+el('github-connect').onclick = () => beginGithub('gh-connect');
 const githubMessages = {
-  off:'Connect a public GitHub username to show your work on the display.',
-  pending:'Enter the code on GitHub to finish connecting. Keep this page open for status updates.',
+  off:'Show your public pull requests, reviews and issues. Read-only.',
+  username:'Enter your public username. No password needed.',
+  pending:'Enter this code on GitHub, then return here.',
   connected:'GitHub is connected. Add GitHub widgets from the widget library.',
   cached:'Showing the last saved GitHub data. New data will appear when the display reconnects.',
   error:'GitHub could not connect. Check your details and try again.',
@@ -280,28 +308,43 @@ const githubMessages = {
 };
 function renderGithub(d, ready) {
   const gh = github(d);
+  if (wanted && (!gh || !d.online || wanted.id !== d.id || !validPages(d))) closeWidget();
   el('github-settings').hidden = !gh;
   if (!gh) return;
+  if (wanted && ready && connected(d)) {
+    const {key,started} = wanted;
+    closeWidget();
+    if (started && !d.pages.includes(key)) {
+      // Re-read the acknowledged layout, not the order at dialog open.
+      queueMicrotask(() => {
+        if (current() === d && connected(d)) void sendAction('pages-' + d.pages + key);
+      });
+    }
+  }
+  el('github-status').hidden = !connected(d);
   el('github-status').textContent = gh.state === 'connected' && gh.login ? `Connected · @${gh.login}` : gh.state === 'cached' && gh.login ? `Cached · @${gh.login}` : gh.state[0].toUpperCase()+gh.state.slice(1);
-  el('github-info').textContent = githubMessages[gh.state];
+  el('github-info').textContent = wanted && gh.state === 'off' ? `Connect GitHub to add ${tileNames[wanted.key]}. Read-only, public data only.` : githubMessages[gh.state];
   const pending = gh.state === 'pending';
   el('github-pending').hidden = !pending;
   el('github-code').textContent = typeof gh.code === 'string' && /^[A-Z0-9-]{1,32}$/i.test(gh.code) ? gh.code : 'Waiting for code…';
-  const active = ['connected','cached','pending','loading'].includes(gh.state);
-  el('github-connect-options').hidden = active;
-  el('github-off').hidden = !active;
-  el('github-off').textContent = pending || gh.state === 'loading' ? 'Cancel connection' : 'Disconnect GitHub';
-  for (const id of ['github-user','github-client','github-user-connect','github-auth','github-off']) el(id).disabled = !ready;
+  const nameNeeded = gh.state === 'username' || (gh.state === 'error' && !!gh.login);
+  const busy = pending || gh.state === 'loading';
+  el('github-user-form').hidden = !nameNeeded;
+  if (gh.state === 'off' || connected(d)) el('github-user').value = '';
+  el('github-connect').hidden = connected(d) || nameNeeded || busy;
+  el('github-off').hidden = !!wanted || !(connected(d) || nameNeeded || busy);
+  el('github-off').textContent = connected(d) ? 'Disconnect GitHub' : 'Cancel';
+  for (const id of ['github-user','github-user-connect','github-connect','github-off']) el(id).disabled = !ready;
+  el('github-back').disabled = sending;
 }
-function connectGithub(inputId, pattern, prefix, message) {
-  const input = el(inputId), value = input.value.trim();
-  input.setCustomValidity(pattern.test(value) ? '' : message);
+el('github-user-form').onsubmit = e => {
+  e.preventDefault();
+  const input = el('github-user'), value = input.value.trim();
+  input.setCustomValidity(usernamePattern.test(value) ? '' : 'Use 1–39 letters or numbers, with single hyphens between them.');
   if (!input.reportValidity()) return;
-  sendAction(prefix + value);
-}
-el('github-user-form').onsubmit = e => { e.preventDefault(); connectGithub('github-user',usernamePattern,'gh-user-','Use 1–39 letters or numbers, with single hyphens between them.'); };
-el('github-client-form').onsubmit = e => { e.preventDefault(); connectGithub('github-client',clientPattern,'gh-auth-','Use a public OAuth App client ID of 10–32 letters or numbers.'); };
-for (const id of ['github-user','github-client']) el(id).oninput = () => el(id).setCustomValidity('');
+  beginGithub('gh-user-' + value);
+};
+el('github-user').oninput = () => el('github-user').setCustomValidity('');
 el('github-off').onclick = () => sendAction('gh-off');
 
 function render() {
@@ -363,6 +406,7 @@ async function sendAction(a) {
   if (!failed && a.startsWith('brightness-')) edited=false;
   await refresh();
   if (failed) {
+    if (wanted) { wanted.started = false; el('github-info').textContent = 'Connection failed. Please try again.'; }
     el('feedback').hidden=false;
     el('feedback').textContent='Request not accepted. Check the display connection and retry.';
   }

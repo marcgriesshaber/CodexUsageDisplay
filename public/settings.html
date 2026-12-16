@@ -70,22 +70,20 @@
   <div class="github-heading"><h2 id="github-title" class="github-label">
     <!-- primer/octicons: mark-github-24.svg (MIT, see LICENSE-Octicons) -->
     <svg class="github-mark" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg>GitHub</h2><span class="status" id="github-status" role="status">Off</span></div>
-  <p id="github-info"></p>
-  <div id="github-connect-options">
-    <form id="github-user-form">
-      <label for="github-user">Public username</label>
-      <small id="github-user-hint">Quick connect to public pull requests, review requests and assigned issues.</small>
-      <div class="github-input-row"><input id="github-user" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="39" required aria-describedby="github-user-hint" placeholder="octocat"><button id="github-user-connect" type="submit">Connect username</button></div>
-    </form>
-    <details class="github-advanced"><summary>Optional · Connect with GitHub authorization</summary>
-      <p>Use your own public OAuth App client ID with device flow enabled. No scopes are requested. The token stays in memory on the companion computer. Never enter a token or client secret here.</p>
-      <a class="back" href="https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow" target="_blank" rel="noopener noreferrer">GitHub device flow setup ↗</a>
-      <form id="github-client-form"><label for="github-client">Public OAuth App client ID</label><div class="github-input-row"><input id="github-client" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="10" maxlength="32" required placeholder="Public client ID"><button id="github-auth" type="submit">Start device flow</button></div></form>
-    </details>
-  </div>
+  <p id="github-info" aria-live="polite"></p>
+  <button type="button" id="github-connect" disabled>Connect GitHub</button>
+  <form id="github-user-form" hidden>
+    <label for="github-user">GitHub username</label>
+    <div class="github-input-row"><input id="github-user" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="39" required placeholder="octocat"><button id="github-user-connect" type="submit">Connect</button></div>
+  </form>
   <div id="github-pending" hidden><small>Your one-time code</small><strong id="github-code"></strong><a class="back" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">Continue on GitHub ↗</a></div>
   <button id="github-off" type="button" hidden>Disconnect GitHub</button>
 </section></div>
+<dialog id="github-dialog" aria-labelledby="github-widget-title">
+  <h2 id="github-widget-title"></h2>
+  <div id="github-slot"></div>
+  <button id="github-back" type="button">Cancel</button>
+</dialog>
 <div data-page="button" hidden>
   <section class="key-intro">
     <div class="key-device" aria-hidden="true">

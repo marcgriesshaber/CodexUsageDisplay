@@ -1,4 +1,14 @@
 import { readFileSync, writeFileSync, unlinkSync, statSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+// Request only the public login from the installed CLI, never credentials.
+async function activeLogin() {
+  const {stdout} = await promisify(execFile)('gh', ['auth','status','--active','--hostname','github.com',
+    '--json','hosts','--jq','.hosts["github.com"][] | select(.active and .state == "success") | .login'],
+    {timeout:6000, windowsHide:true, maxBuffer:4096, env:{...process.env, GH_PROMPT_DISABLED:'1', GH_NO_UPDATE_NOTIFIER:'1'}});
+  return stdout.trim();
+}
 
 const username = s => typeof s === 'string' && /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(s) && !s.includes('--');
 const integer = n => Number.isSafeInteger(n) && n >= 0;
@@ -7,6 +17,7 @@ const stale = Symbol('stale');
 // No network activity is awaited by action/snapshot. Timers are unref'ed; gh-off
 // also acts as disposal. Persistence contains only {login}, never OAuth material.
 export function createGitHub({ fetchImpl = globalThis.fetch, path, now = Date.now,
+  getLogin = activeLogin, clientId = process.env.METER_GITHUB_CLIENT_ID,
   setTimeoutImpl = setTimeout, clearTimeoutImpl = clearTimeout,
   refreshMs = 300000, timeoutMs = 10000 } = {}) {
   refreshMs = Math.max(60000, Math.min(3600000, refreshMs || 300000));
@@ -134,14 +145,27 @@ export function createGitHub({ fetchImpl = globalThis.fetch, path, now = Date.no
       later(g, poll, Math.min(interval, expires - now()));
     } catch { if (g === generation) value = { state: 'error' }; }
   }
+  async function connect(g) {
+    if (clientId && /^[A-Za-z\d]{10,32}$/.test(clientId)) return authorize(g, clientId);
+    let login;
+    try { login = await getLogin(); } catch { /* No signed-in CLI. */ }
+    if (g !== generation) return;
+    if (!username(login)) { value = {state:'username'}; return; }
+    value = {state:'loading',login};
+    await refresh(g,login);
+  }
   function action(input) {
     if (input === 'gh-off') { reset(); value = { state: 'off' }; persist(); return true; }
     if (typeof input !== 'string') return false;
-    const auth = /^gh-auth-([A-Za-z\d]{10,32})$/.exec(input);
+    if (input === 'gh-connect') {
+      reset(); persist(); value = {state:'loading'};
+      void connect(generation);
+      return true;
+    }
     const login = input.startsWith('gh-user-') ? input.slice(8) : null;
-    if (!auth && !username(login)) return false;
-    reset(); persist(); value = { state: auth ? 'pending' : 'loading', ...(auth ? {} : { login }) };
-    if (auth) void authorize(generation, auth[1]); else void refresh(generation, login);
+    if (!username(login)) return false;
+    reset(); persist(); value = { state:'loading', login };
+    void refresh(generation, login);
     return true;
   }
   if (path) {

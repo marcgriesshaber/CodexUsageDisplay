@@ -18,6 +18,7 @@ def run(browser, screenshots):
                   ota='Up to date', release='Synthetic preview', pages='rb', bindings='np0',
                   github=dict(state='connected', login='octocat', code=''))
     actions, external = [], []
+    connect_state = 'username'
     page = browser.new_page(viewport=dict(width=1280, height=1050), device_scale_factor=1)
 
     def route(request):
@@ -43,8 +44,8 @@ def run(browser, screenshots):
                     device['pages'] = pages
                 elif action.startswith('gh-user-'):
                     device['github'] = dict(state='connected', login=action[8:], code='')
-                elif action.startswith('gh-auth-'):
-                    device['github'] = dict(state='pending', login='', code='ABCD-EFGH')
+                elif action == 'gh-connect':
+                    device['github'] = dict(state=connect_state, login='', code='ABCD-EFGH' if connect_state == 'pending' else '')
                 elif action == 'gh-off':
                     device['github'] = dict(state='off', login='', code='')
                 else:
@@ -149,7 +150,14 @@ def run(browser, screenshots):
     load('account')
     # Form validation must reject invalid input without sending any command.
     username = page.locator('#github-user')
-    client = page.locator('#github-client')
+    connect = page.locator('#github-connect')
+    expect(username).to_be_hidden()
+    expect(connect).to_be_visible()
+    assert not page.locator('#github-client').count()
+    page.set_viewport_size(dict(width=1280, height=1050))
+    capture('desktop-account-connect')
+    connect.click()
+    expect(username).to_be_visible()
     before = len(actions)
     for value in ['', '-octocat', 'octocat-', 'octo--cat', 'octo_cat', 'octo cat']:
         username.fill(value)
@@ -161,31 +169,47 @@ def run(browser, screenshots):
     assert actions[-1] == 'gh-user-octocat'
     page.locator('#github-off').click()
     expect(page.locator('#github-status')).to_contain_text('Off')
-    page.locator('details.github-advanced summary').click()
-    before = len(actions)
-    for value in ['', 'short', 'abcdefghij-', 'abcdefghij_']:
-        client.fill(value)
-        page.locator('#github-auth').click()
-        assert len(actions) == before, value
-    username.fill('octocat')
-    client.fill('Ov23liSynthetic12345')
-    page.locator('#github-title').click()
-    page.set_viewport_size(dict(width=1280, height=1050))
-    capture('desktop-account-connect')
     page.set_viewport_size(dict(width=390, height=844))
     load('account', phone=True)
-    page.locator('details.github-advanced summary').click()
-    username.fill('octocat')
-    client.fill('Ov23liSynthetic12345')
-    page.locator('#github-title').click()
     capture('phone-account-connect')
-    page.locator('#github-auth').click()
+    connect_state = 'pending'
+    connect.click()
     expect(page.locator('#github-settings')).to_contain_text('ABCD-EFGH')
     expect(page.locator('a[href="https://github.com/login/device"]')).to_be_visible()
-    assert actions[-1] == 'gh-auth-Ov23liSynthetic12345'
+    assert actions[-1] == 'gh-connect'
     page.locator('#github-off').click()
     expect(page.locator('#github-status')).to_have_text('Off')
     assert actions[-1] == 'gh-off'
+    load(phone=True)
+    before = len(actions)
+    add('Review requests')
+    dialog = page.locator('#github-dialog')
+    expect(dialog).to_be_visible()
+    if screenshots: page.screenshot(path=str(screenshots/'phone-add-github.png'))
+    page.locator('#github-back').click()
+    expect(dialog).to_be_hidden()
+    assert len(actions) == before
+    check('rbs')
+    add('Assigned issues'); connect.click()
+    expect(page.locator('#github-code')).to_be_visible()
+    page.locator('#github-back').click()
+    expect(dialog).to_be_hidden()
+    expect(page.locator('#widget-add')).to_be_enabled()
+    assert actions[-1] == 'gh-off'
+    check('rbs')
+    add('Review requests'); connect.click()
+    expect(page.locator('#github-code')).to_be_visible()
+    device['pages'] = 'br'
+    device['github'] = dict(state='connected',login='octocat')
+    expect(dialog).to_be_hidden(timeout=7000)
+    expect(order.locator('[data-key="v"]')).to_be_visible()
+    saved('brv')
+    assert actions[-2:] == ['gh-connect','pages-brv']
+    device['pages'] = 'rb'; device['github'] = dict(state='off')
+    load(); connect_state = 'username'; add('Pull requests'); connect.click()
+    username.fill('octocat'); page.locator('#github-user-connect').click()
+    expect(order.locator('[data-key="p"]')).to_be_visible(); saved('rbp')
+    device['pages'] = 'rb'
     for state in ['cached', 'error', 'denied', 'expired', 'loading']:
         device['github'] = dict(state=state, login='octocat', code='')
         load('account', phone=True)
@@ -196,8 +220,7 @@ def run(browser, screenshots):
         page.locator('#widget-add').click()
         expect(page.locator('.library-group-title .github-mark')).to_be_visible()
         button = page.get_by_role('button', name='Add Pull requests', exact=True)
-        if state == 'cached': expect(button).to_be_enabled()
-        else: expect(button).to_be_disabled()
+        expect(button).to_be_enabled()
     assert not external
     assert page.evaluate('localStorage.length === 0 && sessionStorage.length === 0')
     page.close()
