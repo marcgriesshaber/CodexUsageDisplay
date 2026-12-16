@@ -646,7 +646,8 @@ footer {
 .settings .github-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .settings .github-label { display:flex; align-items:center; gap:.45em; }
 .settings .github-mark { width:1.25em; height:1.25em; fill:white; flex:none; }
-.settings .tile-title svg { width:1.15em; height:1.15em; vertical-align:-.2em; margin-right:.35em; fill:currentColor; }
+.settings .tile-title:has(svg) { display:flex; align-items:center; gap:.35em; }
+.settings .tile-title svg { width:1.15em; height:1.15em; fill:currentColor; }
 .settings .github-p { color:#61e5ae; }
 .settings .github-v { color:#c19bff; }
 .settings .github-i { color:#68c8ff; }
