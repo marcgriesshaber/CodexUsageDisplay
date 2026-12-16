@@ -316,10 +316,10 @@ async function beginGithub(action) {
 }
 el('github-connect').onclick = () => beginGithub('gh-connect');
 const githubMessages = {
-  off:'Show your public pull requests, reviews and issues. Read-only.',
-  username:'Enter your public username. No password needed.',
+  off:'Read-only access to your public and authorized private repositories. All displays paired with this computer share this connection.',
+  username:'Public only. For private repositories, sign in with GitHub CLI on your computer, then cancel and reconnect.',
   pending:'Enter this code on GitHub, then return here.',
-  connected:'GitHub is connected. Add GitHub widgets from the widget library.',
+  connected:'Public profile only. Disconnect and reconnect after signing in on the companion computer to include private repositories.',
   cached:'Showing the last saved GitHub data. New data will appear when the display reconnects.',
   error:'GitHub could not connect. Check your details and try again.',
   denied:'Authorization was declined. You can try connecting again.',
@@ -343,7 +343,9 @@ function renderGithub(d, ready) {
   }
   el('github-status').hidden = !connected(d);
   el('github-status').textContent = gh.state === 'connected' && gh.login ? `Connected · @${gh.login}` : gh.state === 'cached' && gh.login ? `Cached · @${gh.login}` : gh.state[0].toUpperCase()+gh.state.slice(1);
-  el('github-info').textContent = wanted && gh.state === 'off' ? `Connect GitHub to add ${tileNames[wanted.key]}. Read-only, public data only.` : githubMessages[gh.state];
+  el('github-info').textContent = gh.authenticated && gh.state === 'connected'
+    ? 'Signed in · Read-only. Includes private and organization repositories you have authorized.'
+    : wanted && gh.state === 'off' ? `Connect GitHub to add ${tileNames[wanted.key]}. ${githubMessages.off}` : githubMessages[gh.state];
   const pending = gh.state === 'pending';
   el('github-pending').hidden = !pending;
   el('github-code').textContent = typeof gh.code === 'string' && /^[A-Z0-9-]{1,32}$/i.test(gh.code) ? gh.code : 'Waiting for code…';

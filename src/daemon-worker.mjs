@@ -350,12 +350,16 @@ async function sendStatic(response, fileName, contentType) {
 const gitTiles = createGitHubWidgets();
 const harness = createHarnessWidgets({stateDirectory});
 const monitor = createSystemMonitor();
-const panels = displaySettings(identity.pairingToken, Date.now,
-  createGitHub({path: path.join(stateDirectory, 'github.json')}), (g, pages) => {
+const github = createGitHub({path: path.join(stateDirectory, 'github.json')});
+const panels = displaySettings(identity.pairingToken, Date.now, github, (g, pages) => {
     const result = {};
     // Keep optional data sources independent of quota delivery.
     for (const read of [
-      () => gitTiles.snapshot(['connected','cached'].includes(g.state) ? g.login : '',pages),
+      () => {
+        const credential = g.authenticated ? github.credential() : undefined;
+        const ready = ['connected','cached'].includes(g.state) && (!g.authenticated || credential);
+        return gitTiles.snapshot(ready ? g.login : '', pages, credential);
+      },
       () => /[AFBRPSHMCT]/.test(pages) ? harness.snapshot({accounts:state.accounts,snapshot:state.snapshot,claude:currentClaude(claude)},pages) : {},
       () => pages.includes('z') ? {z:monitor.snapshot()} : {},
     ]) {

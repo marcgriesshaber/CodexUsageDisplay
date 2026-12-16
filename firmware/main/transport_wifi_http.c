@@ -10,6 +10,7 @@
 #include "esp_lv_adapter.h"
 #include "meter_ui.h"
 #include "meter_github.h"
+#include "meter_private_header.h"
 #include "meter_widgets.h"
 #include "esp_check.h"
 #include "esp_event.h"
@@ -44,8 +45,8 @@ typedef struct {
     char data[HTTP_BUFFER_SIZE];
     char response_signature[SHA256_HEX_LENGTH + 1];
     char command[72], command_proof[65];
-    char widgets[768], widgets_proof[65];
-    char github[256], github_proof[65];
+    char widgets[1024], widgets_proof[65];
+    char github[384], github_proof[65];
     size_t length;
     bool overflow;
     bool has_response_signature;
@@ -247,14 +248,16 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
 static void receive_settings(http_buffer_t *buffer, const char *nonce)
 {
     char *cmd = buffer->command, proof[65];
-    if (*buffer->github && settings_mac("github", nonce, buffer->github, proof) &&
+    if (*buffer->github && meter_private_open(buffer->github, s_config.pairing_token, nonce, "github") &&
+        settings_mac("github", nonce, buffer->github, proof) &&
         constant_time_equal(buffer->github_proof, proof, 64)) {
         uint32_t sequence;
         meter_github_t view;
+        bool widgets_ok = *buffer->widgets && meter_private_open(buffer->widgets, s_config.pairing_token, nonce, "widgets") &&
+            settings_mac("widgets", nonce, buffer->widgets, proof) && constant_time_equal(buffer->widgets_proof, proof, 64);
         if (meter_github_parse(buffer->github, &sequence, &view) && esp_lv_adapter_lock(100) == ESP_OK) {
             meter_github_receive(sequence, &view);
-            if (*buffer->widgets && settings_mac("widgets", nonce, buffer->widgets, proof) &&
-                constant_time_equal(buffer->widgets_proof, proof, 64)) meter_widgets_receive(buffer->widgets);
+            if (widgets_ok) meter_widgets_receive(buffer->widgets);
             esp_lv_adapter_unlock();
         }
     }
@@ -366,7 +369,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_
         .event_handler = http_event_handler,
         .user_data = buffer,
         .timeout_ms = 8000,
-        .buffer_size = 1024,
+        .buffer_size = 1536,
         .buffer_size_tx = 2560,
         .disable_auto_redirect = true,
     };

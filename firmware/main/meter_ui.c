@@ -540,7 +540,8 @@ void meter_github_receive(uint32_t sequence, const meter_github_t *data)
     gh_action[0] = 0;
     if (!gh_stale && !memcmp(&gh, data, sizeof(gh))) return;
     gh_stale = false;
-    if (strcmp(gh.login, data->login) || !*data->login) forget_github_tiles();
+    if (gh.authenticated != data->authenticated || strcmp(gh.login, data->login) || !*data->login ||
+        (strcmp(data->state, "connected") && strcmp(data->state, "cached"))) forget_github_tiles();
     gh = *data;
     render_tile();
     render_github();
@@ -706,7 +707,8 @@ static void idle_timer_cb(lv_timer_t *timer)
     }
     if (!gh_stale && *gh.state && lv_tick_elaps(gh_time) > 90000) {
         gh_stale = true;
-        if (*gh_action || *gh.code) {
+        if (gh.authenticated || *gh_action || *gh.code) {
+            forget_github_tiles();
             ++gh_seq;
             gh_action[0] = 0;
             gh = (meter_github_t){.state="error"};

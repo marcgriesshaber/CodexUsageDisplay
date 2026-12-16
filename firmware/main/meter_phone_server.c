@@ -299,6 +299,7 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
         if (!account) { cJSON_Delete(root); return ESP_ERR_NO_MEM; }
         cJSON_AddStringToObject(account, "state", *gh.state ? gh.state : "error");
         if (*gh.login) cJSON_AddStringToObject(account, "login", gh.login);
+        if (gh.authenticated) cJSON_AddBoolToObject(account, "authenticated", true);
         if (*gh.code) cJSON_AddStringToObject(account, "code", gh.code);
     }
     cJSON_AddStringToObject(d, "address", address);

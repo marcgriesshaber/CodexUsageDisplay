@@ -13,7 +13,7 @@ BASE = 'http://display.invalid'
 
 
 def run(browser, screenshots):
-    device = dict(id='synthetic', online=True, address='192.0.2.10', brightness=70,
+    device: dict = dict(id='synthetic', online=True, address='192.0.2.10', brightness=70,
                   night=False, autoDim=True, flags=127, index=1, count=2,
                   ota='Up to date', release='Synthetic preview', pages='rb', bindings='np0',
                   github=dict(state='connected', login='octocat', code=''))
@@ -137,6 +137,16 @@ def run(browser, screenshots):
     page.locator('#widget-add').click(); capture('phone-library')
     load('account', phone=True)
     capture('phone-account-connected')
+    expect(page.locator('#github-info')).to_contain_text('Public profile only')
+    device['github'] = dict(state='connected', login='octocat', authenticated=True)
+    load('account', phone=True)
+    expect(page.locator('#github-info')).to_contain_text('private and organization')
+    capture('phone-authenticated')
+    page.set_viewport_size(dict(width=1280, height=1050))
+    load('account')
+    expect(page.locator('#github-info')).to_contain_text('Read-only')
+    capture('desktop-authenticated')
+    page.set_viewport_size(dict(width=390, height=844))
     # Unknown or absent capability must not expose GitHub controls or addable tiles.
     device.pop('github')
     device['pages'] = 'rb'

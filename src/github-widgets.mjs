@@ -1,44 +1,55 @@
-// Standalone public-data provider. No persistence, background polling, or CLI credentials.
+// Read-only provider. Credentials are verified and supplied by the coordinator.
 const letters = 'ahmngctoldx';
+const calendarQuery = 'query($login:String!){user(login:$login){contributionsCollection{contributionCalendar{weeks{contributionDays{date contributionCount contributionLevel}}}}}}';
 const userOK = s => typeof s === 'string' && /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(s) && !s.includes('--');
 const repoOK = s => typeof s === 'string' && s.split('/').length === 2 && userOK(s.split('/')[0]) && /^[\w.-]{1,100}$/.test(s.split('/')[1]) && !['.', '..'].includes(s.split('/')[1]);
 const num = n => { if (!Number.isSafeInteger(n) || n < 0) throw Error('Invalid data'); return n; };
 const clean = (s, n) => String(s).replace(/[^\x20-\x7e]|[|~]/g, ' ').slice(0, n);
 const field = (value, label, detail = '', note = '', extra = {}) => ({ value: clean(value, 12), label: clean(label, 26), detail: clean(detail, 28), note: clean(note, 28), ...extra });
-const unavailable = reason => field('--', 'Unavailable', reason, 'Public data only');
+const unavailable = reason => field('--', 'Unavailable', reason, 'No verified data');
 
 export function createGitHubWidgets({ fetchImpl = globalThis.fetch, now = Date.now,
   env = process.env, refreshMs = 300000, timeoutMs = 8000,
   setTimeoutImpl = setTimeout, clearTimeoutImpl = clearTimeout } = {}) {
-  const token = typeof env.METER_GITHUB_READ_TOKEN === 'string' && /^[\x21-\x7e]{1,2048}$/.test(env.METER_GITHUB_READ_TOKEN) ? env.METER_GITHUB_READ_TOKEN : '';
   const override = env.METER_GITHUB_REPO;
   refreshMs = Math.max(60000, Math.min(3600000, Number(refreshMs) || 300000));
   timeoutMs = Math.max(100, Math.min(30000, Number(timeoutMs) || 8000));
+  let credentialKey = '', denied = false;
   let identity = '', selection = '', generation = 0, running = false, expires = 0, blockedUntil = 0, values = {};
   const active = new Set();
   let budgetStart = now(), budgetUsed = 0, priorStars;
   function reset() { generation++; for (const c of active) c.abort(); active.clear(); running = false; values = {}; expires = 0; priorStars = undefined; }
-  async function refresh(g, login, keys) {
+  async function refresh(g, login, keys, credential) {
+    const token = credential?.token;
     let requests = 0;
     const check = () => { if (g !== generation) throw Error('Cancelled'); };
-    async function get(path, auth = false, html = false) {
+    async function get(path, auth = !!token, html = false) {
       check();
       if (now() - budgetStart >= 3600000) { budgetStart = now(); budgetUsed = 0; }
-      if (++requests > 48 || now() < blockedUntil) throw Error('Rate limited');
-      if (budgetUsed >= 50) { blockedUntil = Math.max(blockedUntil, budgetStart + 3600000); throw Error('Local hourly request limit'); }
+      if (++requests > (token ? 128 : 48) || now() < blockedUntil) throw Error('Rate limited');
+      if (budgetUsed >= (token ? 4000 : 50)) { blockedUntil = Math.max(blockedUntil, budgetStart + 3600000); throw Error('Local hourly request limit'); }
       budgetUsed++;
       const url = html ? `https://github.com/users/${login}/contributions` : `https://api.github.com${path}`;
       const controller = new AbortController(); active.add(controller); let timer;
       try {
         return await Promise.race([(async () => {
-          const response = await fetchImpl(url, { method: 'GET', redirect: 'error', signal: controller.signal,
-            headers: { Accept: html ? 'text/html' : 'application/vnd.github+json', ...(auth ? { Authorization: `Bearer ${token}` } : {}) } });
+          const graphql = path === '/graphql' && auth && !html;
+          const response = await fetchImpl(url, { method: graphql ? 'POST' : 'GET', redirect: 'error', signal: controller.signal,
+            ...(graphql ? {body:JSON.stringify({query:calendarQuery,variables:{login}})} : {}),
+            headers: { Accept: html ? 'text/html' : 'application/vnd.github+json', ...(graphql ? {'Content-Type':'application/json'} : {}), ...(auth ? { Authorization: `Bearer ${token}` } : {}) } });
           check();
-          if (response.status === 429 || response.status === 403 || response.headers?.get('x-ratelimit-remaining') === '0') {
+          if (response.redirected) throw Error('Redirect rejected');
+          const limited = response.status === 429 || response.headers?.get('retry-after') || response.headers?.get('x-ratelimit-remaining') === '0';
+          if (limited || (!token && response.status === 403)) {
             const retry = Number(response.headers?.get('retry-after'));
             const resetAt = Number(response.headers?.get('x-ratelimit-reset')) * 1000;
             blockedUntil = Math.max(blockedUntil, now() + 60000, Number.isFinite(retry) ? now() + Math.min(retry, 86400) * 1000 : 0,
               Number.isFinite(resetAt) ? Math.min(resetAt, now() + 86400000) : 0);
+          }
+          // A missing release or lack of Dependabot permission must not disable every widget.
+          if (token && (response.status === 401 || (!limited && [403,404].includes(response.status) &&
+              (path.startsWith('/user/repos?') || /^\/repos\/[^/]+\/[^/]+$/.test(path))))) {
+            denied = true; values = {}; priorStars = undefined; throw Error('Access lost');
           }
           if (!response.ok) throw Error(response.status === 403 ? 'Permission or rate limit' : response.status === 404 ? 'Not available' : 'GitHub request failed');
           if (Number(response.headers?.get('content-length')) > 1048576) throw Error('Response too large');
@@ -52,24 +63,43 @@ export function createGitHubWidgets({ fetchImpl = globalThis.fetch, now = Date.n
     }
     const memo = new Map();
     const once = (key, fn) => { if (!memo.has(key)) memo.set(key, fn()); return memo.get(key); };
-    const owner = () => once('owner', async () => { if (!token) throw Error('Read token required'); const u = await get('/user', true); if (u.type !== 'User' || u.login?.toLowerCase() !== login.toLowerCase()) throw Error('Token owner mismatch'); return true; });
+    const owner = async () => { if (!token) throw Error('Credential required'); };
     const repository = () => once('repo', async () => {
       let name = override;
       if (name !== undefined && !repoOK(name)) throw Error('Invalid repository override');
       if (!name) {
-        const list = await get(`/users/${login}/repos?type=owner&sort=pushed&direction=desc&per_page=100`);
+        const list = await get(token ? '/user/repos?affiliation=owner,collaborator,organization_member&sort=pushed&direction=desc&per_page=100' : `/users/${login}/repos?type=owner&sort=pushed&direction=desc&per_page=100`);
         if (!Array.isArray(list)) throw Error('Invalid repositories');
-        name = list.find(r => r.private === false && r.fork === false && r.owner?.login?.toLowerCase() === login.toLowerCase())?.full_name;
+        name = list.find(r => r.fork === false && (token || r.private === false && r.owner?.login?.toLowerCase() === login.toLowerCase()))?.full_name;
       }
-      if (!repoOK(name)) throw Error('No public repository');
-      // Always verify visibility anonymously, including overrides, before token use.
+      if (!repoOK(name)) throw Error('No repository');
+      // Verify the exact selected repository through the same authorization context.
       const r = await get(`/repos/${name}`);
-      if (r.private !== false || r.visibility && r.visibility !== 'public' || r.full_name?.toLowerCase() !== name.toLowerCase()) throw Error('Public repository required');
+      if (!validRepo(r, name)) throw Error('Invalid repository metadata');
       return { ...r, path: `/repos/${name}` };
     });
+    const validRepo = (r, name) => r && typeof r.private === 'boolean' && repoOK(r.full_name) &&
+      r.full_name.toLowerCase() === name.toLowerCase() && userOK(r.owner?.login) &&
+      r.owner.login.toLowerCase() === name.split('/')[0].toLowerCase() &&
+      (!r.visibility || r.visibility === (r.private ? 'private' : 'public') || token && r.private && r.visibility === 'internal') && (token || r.private === false);
     const pulls = () => once('pulls', async () => { const r = await repository(); const list = await get(`${r.path}/pulls?state=open&per_page=20`); if (!Array.isArray(list)) throw Error('Invalid pull requests'); return { r, list }; });
     const calendar = () => once('calendar', async () => {
-      const html = await get('', false, true), days = new Map();
+      const days = new Map();
+      if (token) {
+        const result = await get('/graphql');
+        const weeks = result.data?.user?.contributionsCollection?.contributionCalendar?.weeks;
+        if (result.errors || !Array.isArray(weeks)) throw Error('Calendar unavailable');
+        const levels = ['NONE', 'FIRST_QUARTILE', 'SECOND_QUARTILE', 'THIRD_QUARTILE', 'FOURTH_QUARTILE'];
+        for (const week of weeks) {
+          if (!Array.isArray(week.contributionDays)) throw Error('Invalid calendar');
+          for (const d of week.contributionDays) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date) || !levels.includes(d.contributionLevel)) throw Error('Invalid calendar');
+            num(d.contributionCount);
+            if (d.date <= new Date(now()).toISOString().slice(0, 10)) days.set(d.date, levels.indexOf(d.contributionLevel));
+          }
+        }
+      }
+      const html = token ? '' : await get('', false, true);
       for (const tag of html.matchAll(/<[^>]+\bdata-date="\d{4}-\d{2}-\d{2}"[^>]*>/g)) {
         const date = /data-date="([^"]+)"/.exec(tag[0])[1], level = /data-level="([0-4])"/.exec(tag[0]);
         if (level && date <= new Date(now()).toISOString().slice(0, 10)) days.set(date, +level[1]);
@@ -81,14 +111,13 @@ export function createGitHubWidgets({ fetchImpl = globalThis.fetch, now = Date.n
       if (key === 'n') {
         if (!token) return unavailable('Needs notifications access');
         await owner();
-        const r = await repository();
-        const threads = await get(`${r.path}/notifications?all=false&per_page=100`, true);
+        const threads = await get('/notifications?all=false&per_page=100');
         if (!Array.isArray(threads)) throw Error('Invalid notifications');
-        const unread = threads.filter(t => t.unread === true && t.repository?.private === false &&
-          t.repository.full_name?.toLowerCase() === r.full_name.toLowerCase());
+        if (threads.some(t => !repoOK(t.repository?.full_name) || typeof t.repository?.private !== 'boolean')) throw Error('Invalid notifications');
+        const unread = threads.filter(t => t.unread === true);
         const mentions = unread.filter(t => ['mention','team_mention'].includes(t.reason)).length;
         const reviews = unread.filter(t => t.reason === 'review_requested').length;
-        return field(unread.length, 'Unread notifications', `${mentions} mentions ${reviews} reviews`, 'Public repo; first 100');
+        return field(unread.length, 'Unread notifications', `${mentions} mentions ${reviews} reviews`, 'All repos; first 100');
       }
       if (key === 'g' || key === 'c') {
         const days = await calendar();
@@ -107,14 +136,14 @@ export function createGitHubWidgets({ fetchImpl = globalThis.fetch, now = Date.n
         return field(current, 'Current streak', `Record ${record} days`, 'Record in calendar window');
       }
       if (key === 't') {
-        const events = await get(`/users/${login}/events/public?per_page=100`); if (!Array.isArray(events)) throw Error('Invalid events');
+        const events = await get(`/users/${login}/events${token ? '' : '/public'}?per_page=100`); if (!Array.isArray(events)) throw Error('Invalid events');
         const today = new Date(now()).toISOString().slice(0, 10); let commits = 0, prs = 0, reviews = 0;
         for (const e of events.filter(e => e.created_at?.slice(0, 10) === today && e.actor?.login?.toLowerCase() === login.toLowerCase())) {
           if (e.type === 'PushEvent') { if (!Array.isArray(e.payload?.commits)) throw Error('Commit count unavailable'); commits += e.payload.commits.length; }
           if (e.type === 'PullRequestEvent' && e.payload?.action === 'opened') prs++;
           if (e.type === 'PullRequestReviewEvent' && e.payload?.action === 'created') reviews++;
         }
-        return field(commits, 'Public commits today', `${prs} PRs ${reviews} reviews`, 'Latest 100 events UTC');
+        return field(commits, token ? 'Commits today' : 'Public commits today', `${prs} PRs ${reviews} reviews`, 'Latest 100 events UTC');
       }
       const r = await repository();
       if (key === 'o') {
@@ -144,7 +173,7 @@ export function createGitHubWidgets({ fetchImpl = globalThis.fetch, now = Date.n
         for (const p of list.slice(0, 8)) {
           const number = num(p.number); if (!number) throw Error('Invalid PR');
           const pr = await once(`pr:${number}`, () => get(`${r.path}/pulls/${number}`));
-          if (pr.base?.repo?.private !== false || pr.base?.repo?.full_name?.toLowerCase() !== r.full_name.toLowerCase()) throw Error('Public PR required');
+          if (!validRepo(pr.base?.repo, r.full_name) || pr.base.repo.private !== r.private) throw Error('Invalid PR base');
           if (pr.mergeable === false || pr.mergeable_state === 'dirty') conflicts++;
           if (key === 'm') { if (pr.state === 'open' && pr.draft === false && pr.mergeable === true && pr.mergeable_state === 'clean') ready++; }
           else {
@@ -172,19 +201,27 @@ export function createGitHubWidgets({ fetchImpl = globalThis.fetch, now = Date.n
       // Sequential widgets bound concurrent load; shared prerequisites are memoized.
       for (const key of keys) {
         check();
-        try { const result = await load(key); check(); values[key] = result; }
-        catch (e) { check(); values[key] = values[key] && values[key].value !== '--' ? { ...values[key], stale: true, note: clean(e.message, 28) } : unavailable(e.message); }
+        try { if (denied) throw Error('Access lost'); const result = await load(key); check(); if (denied) throw Error('Access lost'); values[key] = result; }
+        catch (e) {
+          check();
+          // Never send exception strings containing private paths, response fragments or headers.
+          const hint = token ? (denied ? 'Access lost' : 'Check access or data') : e.message;
+          values[key] = !token && values[key] && values[key].value !== '--' ? { ...values[key], stale: true, note: clean(hint, 28) } : unavailable(hint);
+        }
       }
     } catch { /* Cancelled generations never publish. */ }
     finally { if (g === generation) { running = false; expires = now() + refreshMs; } }
   }
-  return { snapshot(login, pages) {
+  return { snapshot(login, pages, credential) {
+    const auth = credential && typeof credential.token === 'string' && /^[\x21-\x7e]{1,2048}$/.test(credential.token) && Number.isSafeInteger(credential.generation) && credential.generation >= 0 ? { token: credential.token, generation: credential.generation } : undefined;
+    const nextCredentialKey = auth ? `${auth.generation}:${auth.token}` : '';
+    if (credentialKey !== nextCredentialKey) { reset(); credentialKey = nextCredentialKey; denied = false; blockedUntil = 0; }
     const valid = userOK(login) ? login.toLowerCase() : '';
     const keys = [...new Set((Array.isArray(pages) ? pages : typeof pages === 'string' ? [...pages] : []).filter(k => letters.includes(k) && k.length === 1))].sort();
     const selected = keys.join('');
     if (identity !== valid || selection !== selected) { reset(); identity = valid; selection = selected; }
     if (!valid || !keys.length) return {};
-    if (!running && now() >= expires && now() >= blockedUntil) { running = true; void refresh(generation, valid, keys); }
-    return Object.fromEntries(keys.map(k => [k, values[k] ? { ...values[k], ...(now() >= expires ? { stale: true } : {}) } : unavailable(now() < blockedUntil ? 'Rate limited' : 'Loading public data')]));
+    if (!denied && !running && now() >= expires && now() >= blockedUntil) { running = true; void refresh(generation, valid, keys, auth); }
+    return Object.fromEntries(keys.map(k => [k, values[k] ? { ...values[k], ...(now() >= expires ? { stale: true } : {}) } : unavailable(now() < blockedUntil ? 'Rate limited' : denied ? 'Access lost' : auth ? 'Loading data' : 'Loading public data')]));
   } };
 }

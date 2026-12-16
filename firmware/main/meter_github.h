@@ -6,6 +6,7 @@
 
 typedef struct {
     char state[12], login[40], code[17];
+    bool authenticated;
     struct { char count[11], repo[23], number[11]; } item[3];
 } meter_github_t;
 
@@ -48,6 +49,7 @@ static inline bool meter_github_parse(char *text, uint32_t *seq, meter_github_t 
     if (strlen(fields[2]) >= sizeof(out->login) || strlen(fields[3]) >= sizeof(out->code)) return false;
     for (unsigned i = 2; i < 4; i++) if (strspn(fields[i], GH_ALNUM "-") != strlen(fields[i])) return false;
     strcpy(out->login, fields[2]);
+    out->authenticated = !strcmp(fields[3], "auth") && strcmp(out->state, "pending");
     if (!strcmp(out->state, "pending")) strcpy(out->code, fields[3]);
     if (strcmp(out->state, "connected") && strcmp(out->state, "cached")) return true;
     if (!*out->login) return false;

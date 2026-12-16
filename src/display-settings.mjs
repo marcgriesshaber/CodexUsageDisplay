@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 // A boot session identifies one live panel even when several share a host/pairing key.
 // Never persist commands across a restart/re-pair; never infer settings from quota.
@@ -29,9 +29,16 @@ function widgetHeaders(key, nonce, sequence, d, pages, active, values) {
   return {'X-Meter-Widgets':text,'X-Meter-Widgets-Proof':settingsProof(key,'widgets',nonce,text)};
 }
 
-// Only bounded, public fields cross the signed Wi-Fi link. Never forward provider JSON.
+// Encrypt both headers for authenticated accounts. A fresh IV also protects against replayed requests.
+function seal(key, nonce, kind, text) {
+  const secret = createHmac('sha256',key).update(`codex-meter-v2\nprivate-${kind}\n${nonce}`).digest();
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm',secret,iv);
+  return '!' + Buffer.concat([iv,cipher.update(text,'ascii'),cipher.final(),cipher.getAuthTag()]).toString('base64');
+}
+
 function githubHeaders(key, nonce, sequence, g) {
-  const fields = [sequence, g.state, g.login, g.code];
+  const fields = [sequence, g.state, g.login, g.authenticated ? 'auth' : g.code];
   for (const prefix of ['pr','review','issue']) {
     fields.push(g[prefix+'s'], g[prefix+'Repo'], g[prefix+'Num']);
   }
@@ -63,8 +70,8 @@ export function displaySettings(key, clock = Date.now, github, provider) {
       expire(d);
       const {pending, v4, sequence, cursor, ...view} = d;
       if (v4) {
-        const {state,login,code} = github.snapshot();
-        view.github = {state,login,code};
+        const {state,login,code,authenticated} = github.snapshot();
+        view.github = {state,login,code,...(authenticated ? {authenticated:true} : {})};
       }
       return {...view, online:fresh(d), pending:pending?.action ?? null};
     }); },
@@ -110,6 +117,12 @@ export function displaySettings(key, clock = Date.now, github, provider) {
           }
           const values = provider(g,[...new Set(requested)].join(''));
           Object.assign(extra, widgetHeaders(key,nonce,sequence,d,pages,active,values));
+        }
+        if (g.authenticated || g.state === 'pending') {
+          for (const name of ['GitHub','Widgets']) {
+            const field = 'X-Meter-' + name;
+            if (extra[field]) extra[field] = seal(key,nonce,name.toLowerCase(),extra[field]);
+          }
         }
       }
       if (active) d.widgets = 5; else delete d.widgets;

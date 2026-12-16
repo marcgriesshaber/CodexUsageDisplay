@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createGitHub } from '../src/github.mjs';
@@ -10,7 +10,7 @@ const response = (data, headers) => new Response(JSON.stringify(data), { headers
 function harness(handler) {
   let time = 0, id = 0;
   const timers = new Map(), calls = [];
-  const options = { clientId:'1234567890', now: () => time,
+  const options = { clientId:'1234567890', readToken: '', now: () => time,
     setTimeoutImpl: (fn, delay) => { timers.set(++id, { fn, at: time + delay }); return id; },
     clearTimeoutImpl: id => timers.delete(id),
     fetchImpl: async (url, opts) => { calls.push({ url, ...opts }); return handler(url, opts, calls); } };
@@ -62,7 +62,10 @@ test('device flow: no scopes, slowdown, authenticated identity and token privacy
   assert.equal(gh.snapshot().state, 'connected');
   for (const c of h.calls.filter(c => c.method === 'POST')) assert.equal(new URLSearchParams(c.body).has('scope'), false);
   assert.ok(h.calls.some(c => c.url.endsWith('/user') && c.headers.Authorization === 'Bearer synthetic-only-token'));
-  assert.ok(h.calls.filter(c => c.url.includes('/search/')).every(c => !c.headers.Authorization));
+  assert.ok(h.calls.filter(c => c.url.includes('/search/')).every(c => c.headers.Authorization === 'Bearer synthetic-only-token' && !new URL(c.url).searchParams.get('q').includes('is:public')));
+  assert.equal(gh.snapshot().authenticated, true);
+  assert.equal(gh.snapshot().prRepo, 'Latest');
+  assert.deepEqual(gh.credential(), { token: 'synthetic-only-token', generation: 1 });
   assert.doesNotMatch(JSON.stringify(gh.snapshot()), /token|ABCD|device/); gh.action('gh-off');
 });
 
@@ -78,13 +81,12 @@ test('granted scopes, denial and expiry stop authorization', async () => {
 
 test('one-button public connection, username fallback and cancellation', async () => {
   const h = harness(publicData);
-  let login = 'Example';
-  const gh = createGitHub({...h.options,clientId:'',getLogin:async()=>login});
+  const gh = createGitHub({...h.options,clientId:'',getCliToken:async()=>''});
   assert.equal(gh.action('gh-auth-1234567890'), false);
-  gh.action('gh-connect'); await tick(); assert.equal(gh.snapshot().state,'connected');
-  gh.action('gh-off'); login = '';
+  gh.action('gh-user-Example'); await tick(); assert.equal(gh.snapshot().state,'connected');
+  gh.action('gh-off');
   gh.action('gh-connect'); await tick(); assert.deepEqual(gh.snapshot(),{state:'username'});
-  login = 'Example'; gh.action('gh-connect'); gh.action('gh-off'); await tick();
+  gh.action('gh-connect'); gh.action('gh-off'); await tick();
   assert.deepEqual(gh.snapshot(),{state:'off'}); assert.equal(h.calls.length,4);
 });
 
@@ -102,4 +104,106 @@ test('bounded body, timeout, scope headers and incomplete searches fail closed',
   }
   const h = harness(() => new Promise(() => {})), gh = createGitHub(h.options);
   gh.action('gh-user-example'); await h.advance(10000); assert.equal(gh.snapshot().state, 'error'); gh.action('gh-off');
+});
+
+
+test('explicit read token is verified before use, remains secret, and revocation clears cached data', async () => {
+  let revoked = false;
+  const h = harness(url => revoked ? new Response('{}', { status: 401 }) : publicData(url));
+  let cliCalls = 0;
+  const gh = createGitHub({ ...h.options, clientId: '', readToken: 'synthetic-read', getCliToken: async () => { cliCalls++; throw new Error('unused'); } });
+  assert.equal(gh.credential(), undefined);
+  gh.action('gh-connect'); assert.equal(gh.credential(), undefined); await tick();
+  assert.equal(cliCalls, 0);
+  assert.equal(h.calls[0].url, 'https://api.github.com/user');
+  assert.equal(gh.snapshot().authenticated, true);
+  assert.equal(gh.snapshot().prRepo, 'Latest');
+  assert.equal(gh.credential().token, 'synthetic-read');
+  assert.doesNotMatch(JSON.stringify(gh.snapshot()), /synthetic|abcdefghijklmnopqrstuvwxyz/);
+  revoked = true; await h.advance(300000);
+  assert.equal(gh.credential(), undefined); assert.equal(gh.snapshot().prs, undefined);
+  assert.equal(gh.snapshot().authenticated, undefined); gh.action('gh-off');
+});
+
+test('CLI persistence re-verifies same owner; legacy public persistence never reads CLI token', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'github-cli-')), path = join(dir, 'connection.json');
+  let cliCalls = 0;
+  const h = harness(publicData);
+  const options = { ...h.options, clientId: '', readToken: '', path, getCliToken: async () => { cliCalls++; return 'synthetic-cli'; } };
+  let gh = createGitHub(options);
+  try {
+    assert.equal(cliCalls, 0); gh.action('gh-connect'); await tick();
+    assert.deepEqual(JSON.parse(readFileSync(path)), { login: 'Example', mode: 'cli' });
+    const saved = readFileSync(path); gh.action('gh-off'); writeFileSync(path, saved);
+    gh = createGitHub(options); await tick(); assert.equal(cliCalls, 2); assert.equal(gh.snapshot().authenticated, true);
+    gh.action('gh-off'); writeFileSync(path, saved);
+    gh = createGitHub({ ...options, fetchImpl: async () => response({ login: 'Other', type: 'User' }) });
+    await tick(); assert.equal(gh.snapshot().state, 'error'); assert.equal(gh.credential(), undefined); assert.equal(existsSync(path), false);
+    gh.action('gh-off'); writeFileSync(path, JSON.stringify({ login: 'Example' }));
+    gh = createGitHub(options); await tick(); assert.equal(cliCalls, 3); assert.equal(gh.credential(), undefined);
+    assert.equal(gh.snapshot().authenticated, undefined);
+  } finally { gh.action('gh-off'); rmSync(dir, { recursive: true }); }
+});
+
+test('late CLI and verification results cannot revive disconnected or switched credentials', async () => {
+  let finish;
+  const h = harness(publicData);
+  const gh = createGitHub({ ...h.options, clientId: '', readToken: '', getCliToken: () => new Promise(resolve => { finish = resolve; }) });
+  gh.action('gh-connect'); gh.action('gh-user-example'); finish('synthetic-late'); await tick();
+  assert.equal(gh.credential(), undefined); assert.equal(gh.snapshot().authenticated, undefined);
+  gh.action('gh-off');
+  let verify;
+  const x = createGitHub({ ...h.options, clientId: '', readToken: 'synthetic', fetchImpl: () => new Promise(resolve => { verify = resolve; }) });
+  x.action('gh-connect'); x.action('gh-off'); verify(response({ login: 'Example', type: 'User' })); await tick();
+  assert.deepEqual(x.snapshot(), { state: 'off' }); assert.equal(x.credential(), undefined);
+});
+
+test('expiring GitHub App tokens clear data and reauthorize through scope-free device flow', async () => {
+  const h = harness(url => url.endsWith('/device/code') ? response(device) : url.endsWith('/access_token') ? response({ access_token: 'synthetic-expiring', token_type: 'bearer', scope: '', expires_in: 2, refresh_token: 'must-not-persist' }) : publicData(url));
+  const gh = createGitHub(h.options); gh.action('gh-connect'); await tick(); await h.advance(5000);
+  const previous = gh.credential(); assert.equal(previous.token, 'synthetic-expiring');
+  await h.advance(2000); assert.equal(gh.credential(), undefined); assert.equal(gh.snapshot().prs, undefined);
+  assert.equal(gh.snapshot().state, 'pending');
+  assert.equal(h.calls.filter(c => c.url.endsWith('/device/code')).length, 2);
+  await h.advance(5000); assert.ok(gh.credential().generation > previous.generation);
+  gh.action('gh-user-example'); await tick(); assert.equal(gh.credential(), undefined); assert.equal(gh.snapshot().authenticated, undefined);
+  gh.action('gh-off');
+});
+
+test('authenticated transient search failures cache data; changed identities and redirects clear or reject', async () => {
+  let phase = 'ok';
+  const h = harness(url => phase === 'changed' ? response({ login: 'Other', type: 'User' }) : phase === 'failure' && url.includes('/search/') ? new Response('{}', { status: 503 }) : publicData(url));
+  const gh = createGitHub({ ...h.options, clientId: '', readToken: 'synthetic' });
+  gh.action('gh-connect'); await tick(); phase = 'failure'; await h.advance(300000);
+  assert.equal(gh.snapshot().state, 'cached'); assert.equal(gh.snapshot().authenticated, true);
+  phase = 'changed'; await h.advance(300000); assert.equal(gh.credential(), undefined); assert.equal(gh.snapshot().prs, undefined); gh.action('gh-off');
+  for (const target of ['https://evil.invalid/user', 'https://api.github.com/elsewhere']) {
+    const x = createGitHub({ ...h.options, clientId: '', readToken: 'synthetic', fetchImpl: async () => {
+      const r = response({ login: 'Example', type: 'User' }); Object.defineProperty(r, 'url', { value: target }); return r;
+    } });
+    x.action('gh-connect'); await tick(); assert.equal(x.snapshot().state, 'error'); assert.equal(x.credential(), undefined); x.action('gh-off');
+  }
+});
+
+
+test('CLI only runs for explicit connect, never for public actions', async () => {
+  let calls = 0;
+  const h = harness(publicData);
+  const gh = createGitHub({ ...h.options, clientId: '', getCliToken: async () => { calls++; return 'synthetic-cli'; } });
+  gh.action('gh-user-example'); await tick(); assert.equal(calls, 0); assert.equal(gh.credential(), undefined);
+  gh.action('gh-connect'); await tick(); assert.equal(calls, 1); assert.equal(gh.snapshot().authenticated, true);
+  gh.action('gh-off');
+});
+
+test('CLI logout or switch drops the old account before the next search', async () => {
+  for (const next of ['', 'synthetic-other']) {
+    const h = harness(publicData);
+    let active = 'synthetic-cli';
+    const gh = createGitHub({...h.options,clientId:'',getCliToken:async()=>active});
+    gh.action('gh-connect'); await tick(); assert.equal(gh.snapshot().authenticated,true);
+    const previous = h.calls.length;
+    active = next; await h.advance(300000);
+    assert.equal(h.calls.length,previous); assert.equal(gh.credential(),undefined);
+    assert.deepEqual(gh.snapshot(),{state:'error'});
+  }
 });
