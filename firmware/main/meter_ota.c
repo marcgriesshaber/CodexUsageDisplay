@@ -1,5 +1,6 @@
 #include "meter_ota.h"
 #include "meter_ota_core.h"
+#include "meter_ota_progress.h"
 
 #include <stdatomic.h>
 #include <time.h>
@@ -24,7 +25,8 @@ static atomic_int state;
 static meter_ota_offer_t offer;
 static atomic_bool boot_check_pending;
 static atomic_bool release_reportable;
-static bool boot_needs_confirmation;
+static atomic_bool boot_needs_confirmation;
+static atomic_bool success_pending;
 static esp_timer_handle_t boot_timer;
 static SemaphoreHandle_t network_mutex;
 
@@ -71,11 +73,13 @@ static void update_task(void *arg)
         if (error == ESP_OK) {
             atomic_store(&state, RESTARTING);
             ESP_LOGI(TAG, "Verified update staged: %s", offer.version);
+            vTaskDelay(pdMS_TO_TICKS(180));
             esp_restart();
         }
         ESP_LOGW(TAG, "Update installation failed: %s", esp_err_to_name(error));
     }
     meter_ota_unlock_network();
+    meter_ota_progress_reset(METER_OTA_NONE);
     atomic_store(&state, result);
     vTaskDelete(NULL);
 }
@@ -86,9 +90,11 @@ static void request(bool install, bool automatic)
     if (previous == CHECKING || previous == INSTALLING || previous == RESTARTING ||
         (automatic && previous == OFFERED) || (install && previous != OFFERED)) return;
     if (!atomic_compare_exchange_strong(&state, &previous, install ? INSTALLING : CHECKING)) return;
+    meter_ota_progress_reset(install ? METER_OTA_CONNECTING : METER_OTA_NONE);
     if (xTaskCreate(update_task, "meter_ota", 9216, NULL, 4, NULL) != pdPASS) {
         ESP_LOGW(TAG, "OTA task creation failed, largest internal block: %u bytes",
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        meter_ota_progress_reset(METER_OTA_NONE);
         atomic_store(&state, FAILED);
     }
 }
@@ -135,6 +141,7 @@ void meter_ota_begin_boot(void)
     esp_ota_img_states_t image_state;
     const esp_partition_t *current = esp_ota_get_running_partition();
     atomic_store(&release_reportable, false);
+    atomic_store(&success_pending, false);
     boot_needs_confirmation = esp_ota_get_state_partition(current, &image_state) == ESP_OK &&
                               image_state == ESP_OTA_IMG_PENDING_VERIFY;
     if (!boot_needs_confirmation) return;
@@ -155,6 +162,7 @@ void meter_ota_confirm_boot(bool healthy)
     boot_timer = NULL;
     if (healthy && esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
         atomic_store(&release_reportable, true);
+        atomic_store(&success_pending, true);
         ESP_LOGI(TAG, "OTA boot confirmed: %s (%s)", esp_app_get_description()->version,
                  esp_ota_get_running_partition()->label);
         return;
@@ -167,4 +175,9 @@ void meter_ota_confirm_boot(bool healthy)
 bool meter_ota_release_reportable(void)
 {
     return atomic_load(&release_reportable);
+}
+
+bool meter_ota_take_success(void)
+{
+    return atomic_exchange(&success_pending, false);
 }

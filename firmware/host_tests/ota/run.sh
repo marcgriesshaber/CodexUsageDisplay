@@ -5,7 +5,17 @@ set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 work=$(mktemp -d); trap 'rm -rf -- "$work"' EXIT
-cd "$work"; mkdir fixtures stubs
+cd "$work"; mkdir -p fixtures stubs/freertos
+cat > stubs/freertos/FreeRTOS.h <<'EOF'
+#pragma once
+#include <assert.h>
+typedef int portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(p) do { assert(!*(p)); *(p) = 1; } while (0)
+#define portEXIT_CRITICAL(p) do { assert(*(p)); *(p) = 0; } while (0)
+#define pdMS_TO_TICKS(x) (x)
+EOF
+printf '#pragma once\nstatic inline void vTaskDelay(unsigned ticks) { (void)ticks; }\n' > stubs/freertos/task.h
 for header in esp_app_desc esp_crt_bundle esp_http_client esp_ota_ops esp_app_format esp_timer; do
     printf '#include "ota_host_stubs.h"\n' > "stubs/$header.h"
 done
@@ -32,8 +42,7 @@ cmake --build crypto --target mbedcrypto -j4 >/dev/null
 json="$IDF_PATH/components/json/cJSON"
 gcc -Wall -Wextra -Werror -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH/components/esp_common/include" -I"$json" -I"$mbed/include" "$here/ota_host_test.c" "$json/cJSON.c" crypto/library/libmbedcrypto.a -o test-core
 ./test-core
-mkdir stubs/freertos
-touch stubs/{esp_system,esp_netif_sntp}.h stubs/freertos/{FreeRTOS,task,semphr}.h
+touch stubs/{esp_system,esp_netif_sntp}.h stubs/freertos/semphr.h
 for hours in 6 24; do
     gcc -Wall -Wextra -Werror -DCONFIG_METER_OTA_CHECK_INTERVAL_HOURS="$hours" -I"$here" -Istubs -I"$root/firmware/main" -I"$IDF_PATH/components/esp_common/include" "$here/discovery_test.c" -o test-discovery
     ./test-discovery

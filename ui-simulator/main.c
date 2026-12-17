@@ -160,12 +160,48 @@ bool meter_wifi_setup_submit(const char *network, const char *password)
 enum { OTA_IDLE, OTA_CHECKING, OTA_OFFERED, OTA_INSTALLING, OTA_FAILED };
 static unsigned ota_fixture;
 static uint32_t ota_fixture_deadline;
+static meter_ota_progress_t ota_sample;
+static bool ota_success;
+
+bool meter_ota_take_success(void)
+{
+    bool show = ota_success;
+    ota_success = false;
+    return show;
+}
+
+meter_ota_progress_t meter_ota_progress(void)
+{
+    if (ota_fixture != OTA_INSTALLING) return (meter_ota_progress_t){0};
+    return ota_sample;
+}
+
+static bool ota_preview(const char *state)
+{
+    ota_fixture = OTA_INSTALLING;
+    ota_fixture_deadline = SDL_GetTicks() + 60000;
+    ota_sample = (meter_ota_progress_t){.version="1.3.4", .total=2063136, .phase=METER_OTA_WRITING};
+    if (!strcmp(state, "connecting")) ota_sample.phase = METER_OTA_CONNECTING;
+    else if (!strcmp(state, "writing")) {
+        ota_sample.written = 1320960;
+        ota_sample.bytes_per_sec = 124000;
+    } else if (!strcmp(state, "verifying") || !strcmp(state, "restarting")) {
+        ota_sample.written = ota_sample.total;
+        ota_sample.phase = !strcmp(state, "verifying") ? METER_OTA_VERIFYING : METER_OTA_RESTARTING;
+    } else if (!strcmp(state, "success")) {
+        ota_fixture = OTA_IDLE;
+        ota_success = true;
+    } else if (!strcmp(state, "failed")) ota_fixture = OTA_FAILED;
+    else return false;
+    return true;
+}
 
 void meter_ota_request(bool install)
 {
     if (ota_fixture == OTA_CHECKING || ota_fixture == OTA_INSTALLING ||
         (install && ota_fixture != OTA_OFFERED)) return;
-    ota_fixture = install ? OTA_INSTALLING : OTA_CHECKING;
+    if (install) ota_preview("writing");
+    else ota_fixture = OTA_CHECKING;
     ota_fixture_deadline = SDL_GetTicks() + 1800;
 }
 
@@ -795,6 +831,14 @@ int main(int argc, char **argv)
                 render_fixture(&state);
             } else if (!strcmp(interaction_op, "rotate-key")) {
                 meter_ui_key_rotation((unsigned)atoi(interaction_arg));
+#if CONFIG_METER_OTA_ENABLED
+            } else if (!strcmp(interaction_op, "ota")) {
+                const bool active = ota_fixture == OTA_INSTALLING;
+                if (!ota_preview(interaction_arg)) return EXIT_FAILURE;
+                if (!active && ota_fixture == OTA_INSTALLING) meter_ui_simulator_set_page(6);
+                if (ota_success) meter_ui_simulator_set_page(0);
+                render_fixture(&state);
+#endif
             } else if (!strcmp(interaction_op, "remote")) {
                 printf("Remote fixture: %s %d\n", interaction_arg, meter_ui_remote_action(interaction_arg));
             } else if (!strcmp(interaction_op, "page")) {

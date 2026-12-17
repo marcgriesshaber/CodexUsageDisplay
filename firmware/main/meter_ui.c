@@ -1335,6 +1335,86 @@ static void leave_wifi_phone(void)
 
 #if CONFIG_METER_OTA_ENABLED
 static lv_obj_t *ota_status_label, *ota_install_button;
+static lv_timer_t *ota_timer;
+static lv_obj_t *ota_arc, *ota_value, *ota_phase, *ota_size, *ota_rate, *ota_version;
+
+static lv_obj_t *ota_line(lv_obj_t *parent, int y, const lv_font_t *font, uint32_t color)
+{
+    lv_obj_t *label = make_label(parent, "", font, lv_color_hex(color));
+    lv_obj_align(label, LV_ALIGN_TOP_MID, 0, y);
+    return label;
+}
+
+static void paint_transfer(meter_ota_progress_t p)
+{
+    const bool writing = p.phase == METER_OTA_WRITING;
+    const bool connecting = p.phase == METER_OTA_CONNECTING;
+    const bool restarting = p.phase == METER_OTA_RESTARTING;
+    const unsigned percent = p.total ? (unsigned)((uint64_t)p.written * 100 / p.total) : 0;
+    lv_arc_set_value(ota_arc, percent);
+    if (restarting) lv_obj_set_style_arc_color(ota_arc, lv_color_hex(0x61E5AE), LV_PART_INDICATOR);
+    set_label_text_fmt(ota_version, "%s%s", strlen(p.version) > 10 ? "" : "Firmware ", p.version);
+    set_label_text_fmt(ota_value, "%u%%", percent);
+    set_label_text(ota_phase, connecting ? "Connecting..." : writing ? "Downloading & installing" :
+                   restarting ? "Restarting..." : "Verifying firmware...");
+    // Decimal MB, rounded for display only. Percentage uses exact committed bytes.
+    unsigned done = (p.written + 5000) / 10000, total = (p.total + 5000) / 10000;
+    if (p.total) set_label_text_fmt(ota_size, "%u.%02u / %u.%02u MB", done / 100, done % 100, total / 100, total % 100);
+    else set_label_text(ota_size, "Preparing...");
+    if (writing && p.bytes_per_sec && p.written < p.total) {
+        unsigned rate = p.bytes_per_sec;
+        unsigned seconds = 1 + (p.total - p.written - 1) / rate;
+        char speed[32];
+        if (rate < 1000) snprintf(speed, sizeof(speed), "%u B/s", rate);
+        else snprintf(speed, sizeof(speed), "%u kB/s", rate / 1000);
+        if (seconds >= 60) set_label_text_fmt(ota_rate, "%s   /   ~%u min left", speed, 1 + (seconds - 1) / 60);
+        else set_label_text_fmt(ota_rate, "%s   /   ~%u s left", speed, seconds);
+    } else {
+        set_label_text(ota_rate, writing ? "Estimating time left..." : restarting ? "Firmware verified" : "Keep power connected");
+    }
+}
+
+static void transfer_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    meter_ota_progress_t p = meter_ota_progress();
+    if (p.phase == METER_OTA_NONE) show_settings(SETTINGS_UPDATE); // Restore retry controls on failure.
+    else paint_transfer(p);
+}
+
+static void create_transfer(meter_ota_progress_t p)
+{
+    // One untextured arc, not the memory-intensive gradient quota rings.
+    ota_arc = lv_arc_create(settings_page);
+    lv_obj_set_size(ota_arc, 270, 270);
+    lv_obj_align(ota_arc, LV_ALIGN_TOP_MID, 0, 68);
+    lv_obj_remove_flag(ota_arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_style(ota_arc, NULL, LV_PART_KNOB);
+    lv_obj_set_style_pad_all(ota_arc, 0, 0);
+    lv_arc_set_bg_angles(ota_arc, 0, 360);
+    lv_arc_set_rotation(ota_arc, 270);
+    lv_arc_set_range(ota_arc, 0, 100);
+    lv_obj_set_style_arc_width(ota_arc, 15, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(ota_arc, 15, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(ota_arc, lv_color_hex(COLOR_TRACK), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(ota_arc, lv_color_hex(0x68C8FF), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(ota_arc, true, LV_PART_INDICATOR);
+    ota_version = ota_line(settings_page, 130, &lv_font_montserrat_18, COLOR_SECONDARY_TEXT);
+    ota_value = ota_line(settings_page, 171, &lv_font_montserrat_48, COLOR_PRIMARY_TEXT);
+    ota_size = ota_line(settings_page, 247, &lv_font_montserrat_20, COLOR_SECONDARY_TEXT);
+    ota_phase = ota_line(settings_page, 364, &lv_font_montserrat_24, COLOR_PRIMARY_TEXT);
+    ota_rate = ota_line(settings_page, 410, &lv_font_montserrat_20, 0x61E5AE);
+    paint_transfer(p);
+    ota_timer = lv_timer_create(transfer_tick, 150, NULL);
+}
+
+static void show_update_success(void)
+{
+    lv_obj_t *toast = make_card(theme_root, 40, 184, 400, 112);
+    set_label_text(ota_line(toast, 21, &lv_font_montserrat_28, 0x61E5AE), LV_SYMBOL_OK "  Update successful");
+    set_label_text_fmt(ota_line(toast, 65, &lv_font_montserrat_20, COLOR_PRIMARY_TEXT), "Firmware %s", firmware_version);
+    lv_obj_delete_delayed(toast, 4500);
+}
 
 static void refresh_ota_controls(void)
 {
@@ -1513,6 +1593,10 @@ int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok)
 bool meter_ui_remote_action(const char *action)
 {
     if (!action || !settings_page || reset_restarting || reset_boot_error) return false;
+#if CONFIG_METER_OTA_ENABLED
+    // Do not replace the progress view with a setup or reset confirmation during flash writes.
+    if ((!strcmp(action, "reset") || !strcmp(action, "wifi")) && meter_ota_progress().phase != METER_OTA_NONE) return false;
+#endif
     if (meter_github_action_valid(action)) {
         if (!*gh.state || (gh_stale && strcmp(action, "gh-off"))) return false;
         ++gh_seq;
@@ -1939,11 +2023,24 @@ static void show_settings(int section)
     (void)apply_brightness_action(METER_ACTIVITY_WAKE);
 #if CONFIG_METER_OTA_ENABLED
     ota_status_label = NULL;
+    if (ota_timer) {
+        lv_timer_delete(ota_timer);
+        ota_timer = NULL;
+    }
 #endif
     lv_obj_clean(settings_page);
     lv_obj_remove_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(make_label(settings_page, titles[section], &lv_font_montserrat_28,
                             lv_color_hex(COLOR_PRIMARY_TEXT)), LV_ALIGN_TOP_MID, 0, 25);
+#if CONFIG_METER_OTA_ENABLED
+    if (section == SETTINGS_UPDATE) {
+        meter_ota_progress_t p = meter_ota_progress();
+        if (p.phase != METER_OTA_NONE) {
+            create_transfer(p);
+            return;
+        }
+    }
+#endif
     if (section != SETTINGS_RESET && section != SETTINGS_OTA_CONFIRM
 #if CONFIG_METER_WIFI_STANDALONE
         && section != SETTINGS_WIFI_PHONE
@@ -2177,6 +2274,10 @@ void meter_ui_render(
     refresh_wifi_phone();
 #endif
 #if CONFIG_METER_OTA_ENABLED
+    if (meter_ota_take_success()) show_update_success();
+    // Keep the normal 1 Hz refresh as a fallback if the fast timer could not be allocated.
+    if (!ota_timer && !ota_status_label && settings_section == SETTINGS_UPDATE &&
+        !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN)) transfer_tick(NULL);
     refresh_ota_controls();
 #endif
     apply_battery_state(battery);

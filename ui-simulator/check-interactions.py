@@ -244,7 +244,7 @@ def check_window(sim, output, direct, standalone, burn_in, reset_fails=False):
             expect('update-cancel', 'verified update available')
             click(240, 287)
             click(293, 433)
-            expect('update-installing', 'downloading and verifying')
+            expect('update-installing', 'downloading')
             expect('update-failed', 'update failed')
             click(240, 216)
             expect('update-retry', 'verified update available')
