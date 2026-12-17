@@ -279,12 +279,14 @@ def run(browser, sim, screenshot, widgets_screenshot):
     expect(hidden.locator('li[data-key="r"]')).to_be_visible()
     toggle('Add Usage rings').click(); confirmed('brs')
     tile('r').get_by_role('button', name='Reorder Usage rings', exact=True).press('ArrowUp'); confirmed('rbs')
-    # Pending state retains acknowledged tiles until readback confirms the change.
+    # Preview the draft immediately; unrelated controls and the last usage stay locked.
     pending = True
     toggle('Remove Usage bars').click()
     expect(page.locator('#widgets-state')).to_contain_text('Waiting for display confirmation')
-    check_order('rbs')
-    for button in order.locator('button').all(): expect(button).to_be_disabled()
+    check_order('rs')
+    expect(library_button).to_be_enabled()
+    expect(toggle('Remove Usage rings')).to_be_disabled()
+    expect(page.locator('#brightness')).to_be_disabled()
     pending = False
     page.reload(); confirmed('rs')
     rejected = True
