@@ -13,6 +13,8 @@ On the companion computer open `http://127.0.0.1:8787/` → **Device settings**.
 - **Software update:** check for a signed update and review an offered installation on the display. Confirm installation there.
 - **System:** view the reported release or open the factory-reset confirmation on the display. Nothing is erased from the browser.
 
+Add, remove or reorder several pages in a row on desktop or phone. The preview changes immediately. While the display is busy, the editor combines further edits and sends just the latest order after confirmation. Keep the editor open until **Layout saved on display** appears. If the display rejects a change, check the reported order and retry.
+
 ### GitHub widgets
 
 Update **both** the Wi-Fi display and companion. After the first sync, choose **Account → Connect GitHub** on desktop or in the [phone editor](#from-an-iphone-on-the-same-wi-fi). The companion checks the signed-in account and fetches open PRs, review requests and assigned issues before confirming the connection. Zero results are valid. All paired displays share the account. Previously saved public profiles stay public until you disconnect and reconnect.

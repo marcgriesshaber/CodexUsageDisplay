@@ -25,16 +25,23 @@ if (phone) {
     try {
       const r = await fetch('/phone/end', {method:'POST',referrerPolicy:'same-origin', credentials:'same-origin', headers:{'X-Meter-Dashboard':'1'}});
       if (!r.ok && r.status !== 403) throw Error();
-      ended = true; panels = []; render(); el('phone-end').hidden = true;
+      ended = true; layouts.clear(); panels = []; render(); el('phone-end').hidden = true;
       el('link').textContent = 'Disconnected'; el('feedback').textContent = 'Phone access ended. Scan a new code on the display to reconnect.';
     } catch { el('phone-end').disabled = false; el('feedback').hidden = false; el('feedback').textContent = 'Could not end access. Please retry.'; }
   };
 }
 function expired(r) {
-  if (phone && r.status === 403) { ended = true; panels = []; render(); location.replace('/phone'); return true; }
+  if (phone && r.status === 403) { ended = true; layouts.clear(); panels = []; render(); location.replace('/phone'); return true; }
   return false;
 }
 let panels = [], selected = '', edited = false, sending = false;
+// Only the editor sees the draft. Other controls use confirmed panel state.
+const layouts = new Map(), layoutErrors = new Set();
+window.addEventListener('beforeunload', e => {
+  if ([...layouts.values()].some(q => q.posting || q.desired !== q.sent)) {
+    e.preventDefault(); e.returnValue = true;
+  }
+});
 const current = () => panels.find(d => d.id === selected);
 const github = d => d?.github && ['off','username','missing','signin','pending','connected','cached','error','denied','expired','loading'].includes(d.github.state) ? d.github : null;
 const connected = d => ['connected','cached'].includes(github(d)?.state);
@@ -150,7 +157,7 @@ const order = el('widget-order');
 order.onpointerdown = e => {
   const card = e.target.closest('.widget-tile'), grip = card?.querySelector('.tile-grip');
   if (drag || !e.isPrimary || e.button !== 0 || !grip || grip.disabled || e.target.closest('.tile-toggle, .tile-arrows')) return;
-  const pages = current().pages;
+  const pages = layouts.get(selected)?.desired ?? current().pages;
   drag = {card,pid:e.pointerId,y:e.clientY,scroll:window.scrollY,pages,index:pages.indexOf(card.dataset.key),target:pages.indexOf(card.dataset.key)};
   card.setPointerCapture(e.pointerId);
 };
@@ -238,7 +245,10 @@ function renderWidgets(d, ready) {
     el('widgets-count').textContent = pages ? `Your display · ${pages.length+1} pages` : 'Your display';
   }
   el('widgets-state').textContent = !pages ? 'Page layout unavailable. Connect a compatible display.' :
-    d.pending || sending ? 'Waiting for display confirmation…' : !d.online ? 'Display offline · last saved layout' : 'Layout saved on display';
+    !d.online ? 'Display offline · last saved layout' :
+    layoutErrors.has(d.id) ? 'Layout not confirmed. Check the displayed order and retry.' :
+    layouts.has(d.id) ? 'Waiting for display confirmation… You can keep editing.' :
+    d.pending || sending ? 'Waiting for display confirmation…' : 'Layout saved on display';
 }
 const shortcuts = [el('key-short'), el('key-hold'), el('key-double')];
 const keyActions = {
@@ -276,7 +286,7 @@ function renderKey(d, ready) {
 function editKey(map) {
   keyDraft = map;
   const d = current();
-  renderKey(d, d?.online && !d.pending && !sending);
+  renderKey(d, d?.online && !d.pending && !sending && !layouts.has(d.id));
 }
 for (const select of shortcuts) {
   for (const [id,label] of Object.entries(keyActions)) select.add(new Option(label,id));
@@ -366,8 +376,9 @@ function renderGithub(d, ready) {
 el('github-off').onclick = () => sendAction('gh-off');
 
 function render() {
-  const d = current(), ready = d?.online && !d.pending && !sending;
-  renderWidgets(d, ready);
+  const d = current(), draft = layouts.get(d?.id);
+  const ready = d?.online && !d.pending && !sending && !draft;
+  renderWidgets(draft ? {...d,pages:draft.desired} : d, ready || !!(draft && d.online));
   renderKey(d, ready);
   renderGithub(d, ready);
   el('picker').hidden = panels.length < 2;
@@ -386,6 +397,10 @@ function render() {
   el('theme-hint').hidden = !d || !!(d.flags & 64);
   el('link').classList.toggle('online', !!d?.online);
   el('feedback').hidden = !!(d?.online && !d.pending && (!d.result || d.result === 'Display acknowledged'));
+  if (draft) {
+    el('feedback').hidden = false;
+    el('feedback').textContent = 'Saving layout… Keep this page open until saved.';
+  }
   const flag = {dim:1,wifi:2,check:4,install:8,reset:16,'theme-light':64,'theme-dark':64};
   for (const b of buttons) {
     const a = b.dataset.action;
@@ -406,6 +421,7 @@ async function refresh() {
     const data = await r.json();
     if (sequence !== refreshSequence || ended) return;
     panels = data.devices;
+    reconcileLayouts();
     if (!current()) { selected = (panels.find(d => d.online) || panels[0])?.id || ''; edited = false; }
     el('panel').replaceChildren(...panels.map(d => new Option(`${d.address.replace(/^::ffff:/,'')} · ${d.id.slice(-4)}${d.online?'':' (offline)'}`, d.id, false, d.id === selected)));
     render();
@@ -413,13 +429,66 @@ async function refresh() {
 }
 el('panel').onchange = e => {selected=e.target.value;edited=false;render();};
 el('brightness').oninput = () => {edited=true;el('level').textContent=`${el('brightness').value}%`;};
+function postAction(id, action) {
+  return fetch('/api/display-settings?'+new URLSearchParams({id,action}),{
+    method:'POST',referrerPolicy:'same-origin',credentials:'same-origin',headers:{'X-Meter-Dashboard':'1'}
+  });
+}
+async function postLayout(id, q) {
+  ++refreshSequence;
+  q.sent = q.desired;
+  q.posting = true;
+  try {
+    const r = await postAction(id, 'pages-' + q.sent);
+    if (expired(r)) return;
+    if (!r.ok) throw Error();
+  } catch {
+    layouts.delete(id);
+    layoutErrors.add(id);
+    render();
+  }
+  q.posting = false;
+  await refresh();
+  if (selected === id && layoutErrors.has(id)) {
+    el('feedback').hidden = false;
+    el('feedback').textContent = 'Request not accepted. Check the display connection and retry.';
+  }
+}
+function reconcileLayouts() {
+  for (const [id,q] of layouts) {
+    if (q.posting) continue;
+    const d = panels.find(p => p.id === id);
+    if (d?.online && (d.pending === true || d.pending === 'pages-' + q.sent)) continue;
+    // Never replay over a rejection, a different writer or a lost connection.
+    if (!d?.online || d.pending || d.pages !== q.sent || !validPages({...d,pages:q.desired})) {
+      layouts.delete(id);
+      layoutErrors.add(id);
+    } else if (q.desired === q.sent) layouts.delete(id);
+    else void postLayout(id, q);
+  }
+}
 async function sendAction(a) {
-  const d=current(); if (!d?.online || d.pending || sending) return;
+  const d=current(); if (!d?.online) return;
+  const draft = layouts.get(d.id);
+  if (a.startsWith('pages-')) {
+    const pages = a.slice(6);
+    if (!validPages({...d,pages}) || (!draft && (d.pending || sending))) return;
+    if (draft) draft.desired = pages;
+    else {
+      layoutErrors.delete(d.id);
+      const q = {desired:pages};
+      layouts.set(d.id,q);
+      void postLayout(d.id,q);
+    }
+    render();
+    return;
+  }
+  if (draft || d.pending || sending) return;
   if (a==='brightness') a+=`-${el('brightness').value}`;
   if (a==='night') a+=d.night?'-0':'-1';
   if (a==='dim') a+=d.autoDim?'-0':'-1';
   ++refreshSequence; sending=true;render();let failed=false;
-  try {const r=await fetch('/api/display-settings?'+new URLSearchParams({id:d.id,action:a}),{method:'POST',referrerPolicy:'same-origin',credentials:'same-origin',headers:{'X-Meter-Dashboard':'1'}});if(expired(r)) return;failed=!r.ok;} catch {failed=true;}
+  try {const r=await postAction(d.id,a);if(expired(r)) return;failed=!r.ok;} catch {failed=true;}
   sending=false;
   if (!failed && a.startsWith('brightness-')) edited=false;
   await refresh();

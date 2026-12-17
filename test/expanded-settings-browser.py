@@ -17,6 +17,7 @@ def run(browser, screenshots):
                   flags=127, brightness=70, bindings='np0', count=1, index=1,
                   github=dict(state='off'))
     actions, external, errors = [], [], []
+    hold = False
     page = browser.new_page(viewport=dict(width=1280, height=1000))
     page.on('pageerror', lambda error: errors.append(str(error)))
 
@@ -37,7 +38,8 @@ def run(browser, screenshots):
                 if action.startswith('pages-'):
                     keys = action[6:]
                     assert set(keys) <= set(ALL) and len(set(keys)) == len(keys) and set(keys) & set('rb')
-                    device['pages'] = keys
+                    if hold: device['pending'] = action
+                    else: device['pages'] = keys
                 elif action == 'gh-connect': device['github'] = dict(state='connected', login='octocat')
                 elif action == 'gh-off': device['github'] = dict(state='off')
                 else: raise AssertionError(action)
@@ -56,6 +58,10 @@ def run(browser, screenshots):
         details = page.locator('.library-category').filter(has=page.get_by_text(label + ' ·', exact=False))
         if not details.evaluate('(d) => d.open'): details.locator('summary').click()
         return details
+
+    def wait_for_readback():
+        page.wait_for_event('response', timeout=7000, predicate=lambda r:
+                            r.url == BASE + '/api/display-settings' and r.request.method == 'GET')
 
     def saved(keys):
         expect(page.locator('#widget-order .widget-tile')).to_have_count(len(keys)+1)
@@ -85,7 +91,39 @@ def run(browser, screenshots):
     expect(page.get_by_role('button', name='Remove Usage rings', exact=True)).to_be_disabled()
     page.get_by_role('button', name='Reorder System monitor', exact=True).press('ArrowUp')
     expect(page.locator('#widget-order .widget-tile').nth(-3)).to_have_attribute('data-key','z')
+    state = page.locator('#widgets-state')
+    expect(state).to_contain_text('Layout saved')
     for width, phone in [(1280,False),(390,True)]:
+        page.set_viewport_size(dict(width=width,height=844))
+        device.update(pages='rbxhniz', pending=False)
+        load(phone)
+        start = len(actions)
+        hold = True
+        for key in 'xhn':
+            page.locator(f'#widget-order [data-key="{key}"] .tile-toggle').click()
+        page.get_by_role('button', name='Reorder System monitor', exact=True).press('ArrowUp')
+        wait_for_readback()
+        saved('rbzi')
+        expect(state).to_contain_text('keep editing')
+        assert actions[start:] == ['pages-rbhniz']
+        device.update(pages='rbhniz', pending=False)
+        hold = False
+        wait_for_readback()
+        expect(state).to_contain_text('Layout saved')
+        saved('rbzi')
+        assert actions[start:] == ['pages-rbhniz','pages-rbzi']
+        # A negative readback must discard the queued edits, not overwrite the panel.
+        hold = True
+        for key in 'zi':
+            page.locator(f'#widget-order [data-key="{key}"] .tile-toggle').click()
+        saved('rb')
+        wait_for_readback()
+        device['pending'] = False
+        wait_for_readback()
+        expect(state).to_contain_text('not confirmed')
+        saved('rbzi')
+        assert actions[start+2:] == ['pages-rbi']
+        hold = False
         for light in [True,False]:
             device['pages'] = 'rb'
             device['flags'] = 127 if light else 95
