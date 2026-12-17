@@ -12,6 +12,7 @@ function fixture(url) {
     return new Response(Array.from({length:365},(_,i)=>`<td data-level="${i%5}" data-date="${new Date(date-(364-i)*86400000).toISOString().slice(0,10)}"></td>`).reverse().join(''));
   }
   if (p==='/user') return json({login:'example',type:'User'});
+  if (p==='/search/commits') return json({total_count:2,incomplete_results:false});
   if (p.endsWith('/repos') && p.startsWith('/users/')) return json([{...repo,private:true,full_name:'example/private'}, {...repo,fork:true}, repo]);
   if (p.endsWith('/events/public')) return json([
     {type:'PushEvent',actor:{login:'example'},created_at:'2026-12-16T10:00:00Z',payload:{commits:[{},{}]}},
@@ -27,7 +28,8 @@ function fixture(url) {
   if(p.endsWith('/status')) return json({total_count:0,state:'pending'});
   if(p.endsWith('/reviews')) return json([{state:'APPROVED'}]);
   if(p.endsWith('/commits')) return json([{sha}]);
-  if(p.endsWith(`/commits/${sha}`)) return json({stats:{additions:15,deletions:6}});
+  if(p.endsWith(`/commits/${sha}`)) return u.searchParams.get('per_page')==='1'
+    ? json({stats:{additions:15,deletions:6}}) : new Response(' '.repeat(1048577));
   throw Error(`Unexpected fixture request ${url}`);
 }
 function setup(handler=fixture, extra={}) {
@@ -149,6 +151,31 @@ test('no release and missing alert permissions leave authorized widgets availabl
   h.provider.snapshot('example','dlno',credential);await tick();
   const data=h.provider.snapshot('example','dlno',credential);
   assert.deepEqual([data.d.value,data.l.value,data.n.value,data.o.value],['--','--','2','12']);
+  assert.equal(data.l.label,'No visible release');
+  assert.equal(data.d.detail,'No access to alerts');
+  const disabled=setup((url,opts)=>url.includes('/dependabot/')?json({message:'Dependabot alerts are disabled for this repository.'},403):authenticatedFixture(url,opts));
+  disabled.provider.snapshot('example','d',credential);await tick();
+  assert.equal(disabled.provider.snapshot('example','d',credential).d.detail,'Alerts disabled for repo');
+});
+test('today uses local author dates and counts merges independently of push events',async()=>{
+  const start=new Date(date).setHours(0,0,0,0);
+  const event=(action,at=start,login='example',merged=false)=>({type:'PullRequestEvent',created_at:new Date(at).toISOString(),actor:{login},payload:{action,pull_request:{merged}}});
+  const h=setup(url=>{
+    const u=new URL(url);
+    if(u.pathname==='/search/commits'){
+      const [from,to]=u.searchParams.get('q').split('author:example author-date:')[1].split('..');
+      assert.equal(Date.parse(from),start);
+      assert.equal(Date.parse(to),new Date(date).setHours(23,59,59,0));
+      return json({total_count:4,incomplete_results:false});
+    }
+    return json([event('merged'),event('closed',start,'Example',true),event('opened'),event('closed'),event('merged',start-1),event('merged',start,'other')]);
+  });
+  h.provider.snapshot('example','t',credential);await tick();
+  const t=h.provider.snapshot('example','t',credential).t;
+  assert.equal(t.value,'4');assert.equal(t.detail,'1 opened  2 merged');
+  const partial=setup(()=>json({total_count:0,incomplete_results:true}));
+  partial.provider.snapshot('example','t');await tick();
+  assert.equal(partial.provider.snapshot('example','t').t.value,'--');
 });
 test('private override and PR base validation; ambient tokens ignored',async()=>{
   const h=setup(authenticatedFixture,{env:{METER_GITHUB_REPO:privateOrg.full_name}});
@@ -178,7 +205,7 @@ test('full PR and commit windows leave budget for every authenticated page',asyn
   const p=new URL(url).pathname;
   if(p.endsWith('/pulls'))return json(Array.from({length:8},(_,i)=>({number:i+1})));
   if(/\/pulls\/[1-8]$/.test(p))return json({state:'open',draft:false,mergeable:true,mergeable_state:'clean',base:{repo:privateOrg},head:{sha}});
-  if(p.endsWith('/commits'))return json(Array.from({length:20},()=>({sha})));
+  if(p.startsWith('/repos/') && p.endsWith('/commits'))return json(Array.from({length:20},()=>({sha})));
   return authenticatedFixture(url,opts);
  });
  h.provider.snapshot('example','ahmngctoldx',credential);await tick();

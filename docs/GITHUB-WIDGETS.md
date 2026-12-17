@@ -19,12 +19,12 @@ Existing saved usernames are not silently upgraded. The connection file contains
 | Pull requests, review requests, assigned issues | Open items across visible repositories, not just the selected project. The display gets counts and latest item numbers. Signed-in searches omit project names. |
 | Notifications | Up to 100 unread threads across repositories, with mention and review counts. Never marks them read. |
 | Contribution graph, coding streak | Twelve complete Sunday–Saturday weeks, contribution levels 0–4. Streak record within the available calendar, not lifetime. GitHub controls private contribution visibility. Public mode reads anonymous calendar HTML. |
-| Today | UTC sample of up to 100 recent account events. Push events without a commit list cannot establish a commit count. GitHub events may be delayed. |
+| Today | GitHub commit search counts indexed commits by author across visible repositories for the companion's local day. Opened and merged PRs and reviews come from the latest 100 account events for that same day. Indexing and events may lag. |
 | Actions | Total workflow runs and active/failed states from the latest 30. |
 | PR health, merge ready | First eight open PRs; passing checks and statuses, conflicts and reviews (up to 100 each). Only non-drafts explicitly reported mergeable and clean count as ready. No approval or merge operation. |
 | Repository stats | Stars, forks and subscribers. Trend compares successive samples in memory. |
-| Latest release | Sum of attached asset downloads on the latest stable release. |
-| Dependabot | Severity counts from up to 100 open alerts, not descriptions. |
+| Latest release | Sum of attached asset downloads on the latest stable release. A missing or hidden release shows “No visible release”. |
+| Dependabot | Severity counts from up to 100 open alerts. Disabled alerts and denied access have separate messages. |
 | Code changes | Additions and deletions in at most 20 default-branch commits from the last seven days. |
 
 The last six rows use **one repository**. Set `METER_GITHUB_REPO=owner/name` in the companion environment to pin it. Otherwise the companion chooses the first non-fork among up to 100 recently pushed repositories (owned public repositories in anonymous mode; also collaborator and organization projects when signed in). This setting does not restrict personal searches.

@@ -51,13 +51,17 @@ export function createGitHubWidgets({ fetchImpl = globalThis.fetch, now = Date.n
               (path.startsWith('/user/repos?') || /^\/repos\/[^/]+\/[^/]+$/.test(path))))) {
             denied = true; values = {}; priorStars = undefined; throw Error('Access lost');
           }
-          if (!response.ok) throw Error(response.status === 403 ? 'Permission or rate limit' : response.status === 404 ? 'Not available' : 'GitHub request failed');
+          if (!limited && response.status === 404 && path.endsWith('/releases/latest')) return null;
+          const alertsForbidden = !limited && response.status === 403 && path.includes('/dependabot/alerts?');
+          if (!response.ok && !alertsForbidden) throw Error(response.status === 403 ? 'Permission or rate limit' : response.status === 404 ? 'Not available' : 'GitHub request failed');
           if (Number(response.headers?.get('content-length')) > 1048576) throw Error('Response too large');
           if (!response.body?.getReader) throw Error('Invalid response');
           const reader = response.body.getReader(); let size = 0, text = ''; const decoder = new TextDecoder();
           try { for (;;) { const r = await reader.read(); check(); if (r.done) break; size += r.value.byteLength; if (size > 1048576) throw Error('Response too large'); text += decoder.decode(r.value, { stream: true }); } text += decoder.decode(); }
           finally { void reader.cancel().catch(() => {}); }
-          check(); return html ? text : JSON.parse(text);
+          check();
+          if (alertsForbidden) return /dependabot alerts are disabled/i.test(text) ? 'disabled' : 'denied';
+          return html ? text : JSON.parse(text);
         })(), new Promise((_, reject) => { timer = setTimeoutImpl(() => { controller.abort(); reject(Error('Request timed out')); }, timeoutMs); timer?.unref?.(); })]);
       } finally { clearTimeoutImpl(timer); active.delete(controller); }
     }
@@ -136,14 +140,26 @@ export function createGitHubWidgets({ fetchImpl = globalThis.fetch, now = Date.n
         return field(current, 'Current streak', `Record ${record} days`, 'Record in calendar window');
       }
       if (key === 't') {
+        const day = new Date(now());
+        const start = day.setHours(0, 0, 0, 0);
+        const end = day.setDate(day.getDate() + 1);
+        const stamp = ms => new Date(ms).toISOString().replace('.000Z', 'Z');
+        const q = `author:${login} author-date:${stamp(start)}..${stamp(end - 1000)}`;
+        const search = await get(`/search/commits?${new URLSearchParams({q, per_page:'1'})}`);
+        if (search.incomplete_results !== false) throw Error('Incomplete commit search');
+        const commits = num(search.total_count);
         const events = await get(`/users/${login}/events${token ? '' : '/public'}?per_page=100`); if (!Array.isArray(events)) throw Error('Invalid events');
-        const today = new Date(now()).toISOString().slice(0, 10); let commits = 0, prs = 0, reviews = 0;
-        for (const e of events.filter(e => e.created_at?.slice(0, 10) === today && e.actor?.login?.toLowerCase() === login.toLowerCase())) {
-          if (e.type === 'PushEvent') { if (!Array.isArray(e.payload?.commits)) throw Error('Commit count unavailable'); commits += e.payload.commits.length; }
-          if (e.type === 'PullRequestEvent' && e.payload?.action === 'opened') prs++;
+        let prs = 0, merged = 0, reviews = 0;
+        for (const e of events) {
+          const at = Date.parse(e.created_at);
+          if (!(at >= start && at < end) || e.actor?.login?.toLowerCase() !== login) continue;
+          if (e.type === 'PullRequestEvent') {
+            if (e.payload?.action === 'opened') prs++;
+            if (e.payload?.action === 'merged' || (e.payload?.action === 'closed' && e.payload.pull_request?.merged === true)) merged++;
+          }
           if (e.type === 'PullRequestReviewEvent' && e.payload?.action === 'created') reviews++;
         }
-        return field(commits, token ? 'Commits today' : 'Public commits today', `${prs} PRs ${reviews} reviews`, 'Latest 100 events UTC');
+        return field(commits, token ? 'Commits today' : 'Public commits today', `${prs} opened  ${merged} merged`, `${reviews} reviews / last 100 events`);
       }
       const r = await repository();
       if (key === 'o') {
@@ -159,11 +175,15 @@ export function createGitHubWidgets({ fetchImpl = globalThis.fetch, now = Date.n
         return field(runs.total_count, 'Workflow runs', `${list.filter(x => x.status !== 'completed').length} active ${list.filter(x => x.conclusion === 'failure').length} failed`, 'Last 30 / high = success', {chart});
       }
       if (key === 'l') {
-        const release = await get(`${r.path}/releases/latest`); if (!Array.isArray(release.assets)) throw Error('Invalid release');
+        const release = await get(`${r.path}/releases/latest`);
+        if (release === null) return field('--', 'No visible release', 'Latest stable release');
+        if (!Array.isArray(release.assets)) throw Error('Invalid release');
         return field(release.assets.reduce((n, a) => n + num(a.download_count), 0), 'Release asset downloads', release.tag_name, 'Latest stable; assets only');
       }
       if (key === 'd') {
         await owner(); const alerts = await get(`${r.path}/dependabot/alerts?state=open&per_page=100`, true);
+        if (alerts === 'disabled') return field('--', 'Dependabot', 'Alerts disabled for repo');
+        if (alerts === 'denied') return field('--', 'Dependabot', 'No access to alerts');
         if (!Array.isArray(alerts)) throw Error('Invalid alerts'); const counts = { critical: 0, high: 0, medium: 0, low: 0 };
         for (const alert of alerts) { const severity = alert.security_advisory?.severity; if (!(severity in counts)) throw Error('Unknown severity'); counts[severity]++; }
         return field(alerts.length, 'Open Dependabot alerts', `C${counts.critical} H${counts.high} M${counts.medium} L${counts.low}`, 'First 100; security permission');
@@ -192,8 +212,14 @@ export function createGitHubWidgets({ fetchImpl = globalThis.fetch, now = Date.n
         const since = new Date(now() - 7 * 86400000).toISOString();
         const commits = await get(`${r.path}/commits?since=${encodeURIComponent(since)}&per_page=20`);
         if (!Array.isArray(commits)) throw Error('Invalid commits'); let added = 0, deleted = 0;
-        for (const c of commits) { if (!/^[a-f\d]{40}$/i.test(c.sha)) throw Error('Invalid commit'); const d = await get(`${r.path}/commits/${c.sha}`); added += num(d.stats?.additions); deleted += num(d.stats?.deletions); }
-        return field(`+${added}`, 'Code changes last 7 days', `-${deleted} deleted`, 'Default branch; max 20 commits');
+        for (const c of commits) {
+          if (!/^[a-f\d]{40}$/i.test(c.sha)) throw Error('Invalid commit');
+          // GitHub returns whole-commit stats even when the file list is paginated.
+          const d = await get(`${r.path}/commits/${c.sha}?per_page=1`);
+          added += num(d.stats?.additions);
+          deleted += num(d.stats?.deletions);
+        }
+        return field(`+${added}`, 'Code changes last 7 days', `-${deleted} deleted`, 'Default branch, 20 max');
       }
       return unavailable('Unsupported widget');
     }

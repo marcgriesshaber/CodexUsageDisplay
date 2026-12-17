@@ -24,6 +24,10 @@ The overview shows the main Codex quota. The details show how much was used and 
 
 Synthetic public-profile data, rendered by the same simulator as the widget library. [Connect GitHub](COMPANION-SETUP.md#github-widgets) to choose among 14 GitHub pages.
 
+<img src="assets/companion/changes-dark.png" width="240" alt="Code changes in dark mode with green additions and red deletions"> <img src="assets/companion/changes-light.png" width="240" alt="Code changes in light mode with thousands separators">
+
+[GitHub widget library in the phone settings editor](assets/companion/github-library-phone.png) with synthetic data.
+
 ## Expanded widget library
 
 Examples from GitHub, Harness and System, with simulator data:

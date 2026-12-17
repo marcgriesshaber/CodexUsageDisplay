@@ -20,6 +20,15 @@ def main():
     args = parser.parse_args()
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
+    changes = checks.snapshot(args.sim, args.output / 'code-changes.png', 'healthy', 'widget-x')
+    for top, channel in [(158, 1), (276, 0)]:
+        # A separator occupies only the baseline, unlike a digit or the sign.
+        pixels = changes.load()
+        ink = [(x, y) for x in range(28, 250) for y in range(top, top + 60)
+               if pixels[x, y][channel] > 170 and pixels[x, y][1-channel] < 120]
+        assert len(ink) > 500, 'Missing green additions or red deletions'
+        baseline = max(y for x, y in ink)
+        assert {x for x, y in ink} - {x for x, y in ink if y < baseline - 7}, 'Missing thousands dot'
     for layout in ('prvib', 'rb', 'br', 'r', 'b'):
         events, expected = [], []
         tick = 100

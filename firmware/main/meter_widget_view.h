@@ -31,7 +31,7 @@ static const widget_design_t widget_designs[] = {
     {'o', "Repository", LV_SYMBOL_DIRECTORY, "REPOSITORY STATS", COLOR_BLUE, WV_TRACKS},
     {'l', "Latest release", LV_SYMBOL_DOWNLOAD, "LATEST RELEASE", COLOR_HEALTHY, WV_STEPS},
     {'d', "Dependabot", LV_SYMBOL_WARNING, "SECURITY ALERTS", COLOR_ATTENTION, WV_STACK},
-    {'x', "Code changes", LV_SYMBOL_EDIT, "CHANGE VOLUME", COLOR_BLUE, WV_COLUMNS},
+    {'x', "Code changes", LV_SYMBOL_EDIT, "LAST 7 DAYS", COLOR_BLUE, WV_COLUMNS},
     {'A', "Agent status", LV_SYMBOL_SETTINGS, "AGENT WORKSPACE", COLOR_HEALTHY, WV_STEPS},
     {'F', "Quota forecast", LV_SYMBOL_EYE_OPEN, "FORECAST", COLOR_BLUE, WV_COLUMNS},
     {'B', "Burn rate", LV_SYMBOL_CHARGE, "CONSUMPTION RATE", COLOR_ATTENTION, WV_PULSE},
@@ -209,6 +209,20 @@ static void widget_plot(const widget_design_t *design, const char *chart)
     }
 }
 
+static bool widget_line_count(char out[16], const char *text, char sign)
+{
+    if (*text++ != sign) return false;
+    size_t digits = strspn(text, "0123456789");
+    if (!digits || digits > 11 || (text[digits] && (sign != '-' || strcmp(text + digits, " deleted")))) return false;
+    *out++ = sign;
+    for (size_t i = 0; i < digits; ++i) {
+        if (i && (digits - i) % 3 == 0) *out++ = '.';
+        *out++ = text[i];
+    }
+    *out = 0;
+    return true;
+}
+
 static void widget_render(char key, const meter_widget_data_t *data)
 {
     meter_widget_data_t safe = {0};
@@ -253,19 +267,39 @@ static void widget_render(char key, const meter_widget_data_t *data)
     bool digits = len > 0 && len <= 6;
     for (size_t i = 0; i < len; ++i) if (safe.value[i] < '0' || safe.value[i] > '9') digits = false;
     const lv_font_t *font = digits ? &meter_font_digits_84 : len > 9 ? &lv_font_montserrat_28 : &lv_font_montserrat_48;
+    char added[16], deleted[16];
+    bool diff = key == 'x' && widget_line_count(added, safe.value, '+') &&
+                widget_line_count(deleted, safe.detail, '-');
+    if (diff) font = strlen(added) > 13 || strlen(deleted) > 13 ? &lv_font_montserrat_28 : &lv_font_montserrat_48;
+    lv_obj_set_style_text_color(widget_view.value, lv_color_hex(diff ? COLOR_HEALTHY : COLOR_PRIMARY_TEXT), 0);
+    lv_obj_set_style_text_color(widget_view.detail, lv_color_hex(diff ? COLOR_CRITICAL : COLOR_PRIMARY_TEXT), 0);
+    lv_obj_set_style_text_font(widget_view.detail, diff ? font : &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_font(widget_view.note, diff ? &lv_font_montserrat_18 : &lv_font_montserrat_14, 0);
+    lv_obj_set_flag(widget_view.panel, LV_OBJ_FLAG_HIDDEN, diff);
     lv_obj_set_style_text_font(widget_view.value, font, 0);
     bool chart = safe.chart[0] != 0;
     lv_obj_set_flag(widget_view.eyebrow, LV_OBJ_FLAG_HIDDEN, chart && digits);
-    lv_obj_set_pos(widget_view.value, 32, (digits ? 125 : 143) + (chart ? 0 : 30));
-    lv_obj_set_pos(widget_view.label, 34, (digits ? 211 : 205) + (chart ? 0 : 36));
-    lv_obj_set_y(widget_view.panel, chart ? 240 : 301);
-    lv_obj_set_pos(widget_view.detail, chart ? 34 : 48, chart ? 382 : 330);
-    lv_obj_set_pos(widget_view.note, chart ? 34 : 48, chart ? 415 : 370);
-    widget_text_set(widget_view.value, len ? safe.value : "--");
-    widget_text_set(widget_view.label, safe.label[0] ? safe.label : "No data available");
-    widget_text_set(widget_view.detail, safe.detail[0] ? safe.detail : "Waiting for an update");
-    widget_text_set(widget_view.note, safe.note);
-    widget_text_set(widget_view.status, !len || !strcmp(safe.value,"--") ? "NO DATA" : safe.stale ? "CACHED  /  waiting for refresh" : "");
+    if (diff) {
+        lv_obj_set_pos(widget_view.value, 32, 158);
+        lv_obj_set_pos(widget_view.label, 34, 222);
+        lv_obj_set_pos(widget_view.detail, 32, 276);
+        lv_obj_set_pos(widget_view.note, 34, 340);
+        widget_text_set(widget_view.value, added);
+        widget_text_set(widget_view.label, "Lines added");
+        widget_text_set(widget_view.detail, deleted);
+        widget_text_set(widget_view.note, "Lines deleted");
+    } else {
+        lv_obj_set_pos(widget_view.value, 32, (digits ? 125 : 143) + (chart ? 0 : 30));
+        lv_obj_set_pos(widget_view.label, 34, (digits ? 211 : 205) + (chart ? 0 : 36));
+        lv_obj_set_y(widget_view.panel, chart ? 240 : 301);
+        lv_obj_set_pos(widget_view.detail, chart ? 34 : 48, chart ? 382 : 330);
+        lv_obj_set_pos(widget_view.note, chart ? 34 : 48, chart ? 415 : 370);
+        widget_text_set(widget_view.value, len ? safe.value : "--");
+        widget_text_set(widget_view.label, safe.label[0] ? safe.label : "No data available");
+        widget_text_set(widget_view.detail, safe.detail[0] ? safe.detail : "Waiting for an update");
+        widget_text_set(widget_view.note, safe.note);
+    }
+    widget_text_set(widget_view.status, !len || !strcmp(safe.value,"--") ? "NO DATA" : safe.stale ? "CACHED  /  waiting for refresh" : diff ? safe.note : "");
     lv_obj_set_style_text_color(widget_view.status, lv_color_hex(safe.stale ? COLOR_ATTENTION : COLOR_TERTIARY_TEXT), 0);
     if (changed || strcmp(safe.chart, widget_view.last.chart)) widget_plot(design, safe.chart);
     widget_view.key = key;
@@ -290,7 +324,7 @@ static meter_widget_data_t widget_fixture(char key)
     case 'o': value="1284"; label="Repository stars"; detail="216 forks 38 watch"; note="Stars +3 since refresh"; break;
     case 'l': value="126"; label="Release asset downloads"; detail="v2.8.1"; note="Latest stable; assets only"; break;
     case 'd': value="3"; label="Open Dependabot alerts"; detail="C0 H1 M2 L0"; note="First 100 alerts"; break;
-    case 'x': value="+1842"; label="Code changes last 7 days"; detail="-642 deleted"; note="Default branch; max 20"; break;
+    case 'x': value="+12842"; label="Code changes last 7 days"; detail="-3642 deleted"; note="Default branch, 20 max"; break;
     case 'A': value="Working"; label="Agent status"; detail="3 active sessions"; note="Metadata hooks only"; break;
     case 'F': value="1h 20m"; label="Quota forecast"; detail="Reset in 1h 55m"; note="Assumes observed pace"; break;
     case 'B': value="8.4pp/h"; label="Burn rate"; detail="Codex 1"; note="Observed quota points/hour"; break;
