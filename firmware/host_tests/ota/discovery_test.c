@@ -50,6 +50,10 @@ static int esp_timer_start_once(esp_timer_handle_t timer, uint64_t delay) {
 static int esp_timer_stop(esp_timer_handle_t timer) {assert(timer); return ESP_OK;}
 static int esp_timer_delete(esp_timer_handle_t timer) {assert(timer); return ESP_OK;}
 #include "meter_ota.c"
+static meter_ota_progress_t test_progress;
+void meter_ota_progress_reset(meter_ota_phase_t phase) {
+    test_progress = (meter_ota_progress_t){ .phase = phase };
+}
 const char _binary_meter_ota_public_pem_start[]="fixture";
 const esp_partition_t *esp_ota_get_running_partition(void) {return &running;}
 const esp_app_desc_t *esp_app_get_description(void) {static esp_app_desc_t app;return &app;}
@@ -67,6 +71,7 @@ esp_err_t meter_ota_stage(const char *u,const meter_ota_offer_t *o) {
 }
 static void run(void) {assert(pending);void (*fn)(void *)=pending;pending=NULL;fn(NULL);assert(!*network_mutex);}
 int main(void) {
+    assert(!meter_ota_take_success());
     meter_ota_begin_boot();
     fail_create=true;
     meter_ota_request(false);
@@ -84,18 +89,24 @@ int main(void) {
     meter_ota_begin_boot(); meter_ota_confirm_boot(false); assert(!boot_timer && !valid_calls && !invalid_calls && !restarts);
     assert(!meter_ota_release_reportable());
     meter_ota_confirm_boot(true); assert(meter_ota_release_reportable());
+    assert(!meter_ota_take_success());
     image_state=ESP_OTA_IMG_PENDING_VERIFY;
     meter_ota_begin_boot(); assert(!meter_ota_release_reportable());
     meter_ota_confirm_boot(true); assert(!boot_timer && valid_calls==1 && !invalid_calls && !restarts);
     assert(meter_ota_release_reportable());
+    assert(meter_ota_take_success());
+    assert(!meter_ota_take_success());
+    meter_ota_confirm_boot(true);
+    assert(!meter_ota_take_success());
     meter_ota_begin_boot(); meter_ota_confirm_boot(false); assert(valid_calls==1 && invalid_calls==1 && restarts==1);
     assert(!meter_ota_release_reportable());
     puts("PASS: existing image retained; pending boot accepted if healthy, rollback requested if unhealthy");
     valid_result=ESP_FAIL;
     meter_ota_begin_boot(); meter_ota_confirm_boot(true); assert(valid_calls==2 && invalid_calls==2 && restarts==2);
+    assert(!meter_ota_take_success());
     puts("PASS: failed boot confirmation requests rollback and restarts when rollback call returns");
     meter_ota_begin_boot(); boot_timer(NULL); meter_ota_confirm_boot(true);
     assert(valid_calls==2 && invalid_calls==2 && restarts==3);
-    assert(!meter_ota_release_reportable());
+    assert(!meter_ota_release_reportable() && !meter_ota_take_success());
     puts("PASS: stalled first boot restarts while its slot is still pending and prevents late acceptance");
 }

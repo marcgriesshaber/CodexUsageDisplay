@@ -34,6 +34,14 @@ Examples from GitHub, Harness and System, with simulator data:
 
 ![Actions, PR health, review requests, contributions, agent status, forecast, activity heatmap and system monitor](assets/companion/widget-gallery.png)
 
+## Software update
+
+<img src="assets/companion/ota-writing-dark.png" width="240" alt="Firmware transfer at 64 percent with speed and estimated time remaining"> <img src="assets/companion/ota-writing-light.png" width="240" alt="The same transfer in light mode"> <img src="assets/companion/ota-verifying-dark.png" width="240" alt="All bytes written, firmware verification in progress">
+
+Simulator examples, not a release announcement. Under **Settings → System → Software update**, the ring counts bytes written to the inactive firmware slot. Download and installation happen together. Speed and estimated transfer time appear once enough data has arrived. Keep power connected at 100%: verification and restart still follow. The display confirms success only after the new firmware passes its startup checks.
+
+The currently running firmware draws this screen. When upgrading from an older version, the ring appears on the **next** update.
+
 ## Wi-Fi setup
 
 <img src="assets/companion/wifi-setup.png" width="280" alt="First Wi-Fi setup step with an English instruction and a QR code for the demo access point">

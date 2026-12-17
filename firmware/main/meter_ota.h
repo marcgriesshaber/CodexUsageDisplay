@@ -1,6 +1,19 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
+
+typedef enum { METER_OTA_NONE, METER_OTA_CONNECTING, METER_OTA_WRITING,
+               METER_OTA_VERIFYING, METER_OTA_RESTARTING } meter_ota_phase_t;
+typedef struct {
+    meter_ota_phase_t phase;
+    uint32_t written, total, bytes_per_sec;
+    char version[24];
+} meter_ota_progress_t;
+/* Short synchronized snapshot; never waits for network or flash. */
+meter_ota_progress_t meter_ota_progress(void);
+/* One-shot notification of a healthy pending OTA boot successfully marked valid. */
+bool meter_ota_take_success(void);
 
 /* Called by the LVGL task; never waits for network or flash. */
 void meter_ota_request(bool install);

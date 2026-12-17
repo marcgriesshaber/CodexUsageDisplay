@@ -189,3 +189,7 @@ It works with SDL's dummy driver without X11. The simulator's
 `shot PATH`, `remote ACTION`, `page NUMBER`, and `end done` for repeatable fixture
 interactions. Phone status is polled every 500 ms independently of usage updates.
 Leaving Phone settings explicitly ends its server session, including after a phone connects.
+
+## Software update progress fixtures
+
+Build with `-DMETER_SIMULATOR_STANDALONE=ON`. Run `python3 ui-simulator/check-ota-progress.py /path/to/codex_meter_ui_simulator /path/to/output` with Pillow. The interaction script accepts `ota connecting`, `ota writing`, `ota verifying`, `ota restarting`, `ota failed` and `ota success` as timestamped test events. These inject synthetic snapshots into the production renderer without accessing a network or device. For the actual byte accounting and boot decisions, run `firmware/host_tests/ota/run.sh` inside the project ESP-IDF container.

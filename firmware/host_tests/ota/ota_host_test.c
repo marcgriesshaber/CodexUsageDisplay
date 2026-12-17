@@ -13,7 +13,8 @@ static esp_partition_t running_slot = {.address = 1, .size = MAX_IMAGE};
 static esp_partition_t target_slot = {.address = 2, .size = MAX_IMAGE};
 struct http { const char *data; size_t size, offset; bool unknown_length; int status; const char *location; esp_http_client_config_t cfg; };
 
-int64_t esp_timer_get_time(void) { return 0; }
+static int64_t clock_us;
+int64_t esp_timer_get_time(void) { return clock_us; }
 esp_err_t esp_crt_bundle_attach(void *p) { (void)p; return ESP_OK; }
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cfg)
 {
@@ -88,7 +89,17 @@ const esp_partition_t *esp_ota_get_running_partition(void) { return &running_slo
 const esp_partition_t *esp_ota_get_boot_partition(void) { return boot_selected ? &target_slot : &running_slot; }
 const esp_partition_t *esp_ota_get_next_update_partition(const esp_partition_t *p) { assert(p == &running_slot); return &target_slot; }
 esp_err_t esp_ota_begin(const esp_partition_t *p, size_t size, esp_ota_handle_t *h) { assert(p == &target_slot && size == OTA_WITH_SEQUENTIAL_WRITES); ++begins; written = 0; *h = 1; return ESP_OK; }
-esp_err_t esp_ota_write(esp_ota_handle_t h, const void *p, size_t n) { assert(h == 1 && written + n <= sizeof(flash_fixture)); memcpy(flash_fixture + written, p, n); written += n; return ESP_OK; }
+esp_err_t esp_ota_write(esp_ota_handle_t h, const void *p, size_t n) {
+    meter_ota_progress_t snapshot = meter_ota_progress();
+    assert(snapshot.written == written && snapshot.total == image_n);
+    assert(snapshot.phase == (written ? METER_OTA_WRITING : METER_OTA_CONNECTING));
+    assert(!strcmp(snapshot.version, "1.10.0"));
+    assert(h == 1 && written + n <= sizeof(flash_fixture));
+    if (mode == 16) return ESP_FAIL;
+    memcpy(flash_fixture + written, p, n); written += n;
+    clock_us += 300000;
+    return ESP_OK;
+}
 esp_err_t esp_ota_get_partition_description(const esp_partition_t *p, esp_app_desc_t *d)
 {
     assert(p == &target_slot && written >= MIN_IMAGE && sizeof(*d) == 256);
@@ -98,13 +109,31 @@ esp_err_t esp_ota_get_partition_description(const esp_partition_t *p, esp_app_de
     return ESP_OK;
 }
 esp_err_t esp_ota_abort(esp_ota_handle_t h) { assert(h == 1); ++aborts; return ESP_OK; }
-esp_err_t esp_ota_end(esp_ota_handle_t h) { assert(h == 1); ++ends; return mode == 11 ? ESP_ERR_OTA_VALIDATE_FAILED : ESP_OK; }
-esp_err_t esp_ota_set_boot_partition(const esp_partition_t *p) { assert(p == &target_slot && !boot_selected); ++selects; boot_selected = true; return ESP_OK; }
+esp_err_t esp_ota_end(esp_ota_handle_t h) { assert(h == 1); assert(meter_ota_progress().phase == METER_OTA_VERIFYING); ++ends; return mode == 11 ? ESP_ERR_OTA_VALIDATE_FAILED : ESP_OK; }
+esp_err_t esp_ota_set_boot_partition(const esp_partition_t *p) { assert(p == &target_slot && !boot_selected); assert(meter_ota_progress().phase == METER_OTA_VERIFYING);
+    if (mode == 17) return ESP_FAIL;
+    ++selects; boot_selected = true; return ESP_OK; }
 
 static size_t load(const char *file, char *buf, size_t max) { FILE *f = fopen(file, "rb"); assert(f); size_t n = fread(buf, 1, max, f); assert(n > 0 && n < max); fclose(f); return n; }
 #define TEST(expr) do { assert(expr); printf("PASS: %s\n", #expr); } while (0)
 int main(void)
 {
+    meter_ota_progress_reset(METER_OTA_NONE);
+    assert(meter_ota_progress().phase == METER_OTA_NONE);
+    progress_written(1024);
+    assert(!meter_ota_progress().bytes_per_sec);
+    clock_us += 100000;
+    progress_written(2048);
+    assert(!meter_ota_progress().bytes_per_sec);
+    clock_us += 400000;
+    progress_written(4096);
+    assert(meter_ota_progress().bytes_per_sec == 6144);
+    clock_us += 2000000;
+    assert(!meter_ota_progress().bytes_per_sec);
+    progress_written(5120);
+    assert(!meter_ota_progress().bytes_per_sec);
+    meter_ota_progress_reset(METER_OTA_CONNECTING);
+    assert(!meter_ota_progress().written && !meter_ota_progress().total);
     manifest_n = load("fixtures/ota-manifest.json", manifest_fixture, sizeof(manifest_fixture));
     signature_n = load("fixtures/ota-manifest.sig", signature_fixture, sizeof(signature_fixture));
     image_n = load("fixtures/" IMAGE, image_fixture, sizeof(image_fixture));
@@ -156,9 +185,17 @@ int main(void)
     TEST(meter_ota_stage(base, &offer) == ESP_ERR_OTA_VALIDATE_FAILED && begins == 6 && aborts == 6 && ends == 0 && selects == 0);
     mode = 11;
     TEST(meter_ota_stage(base, &offer) == ESP_ERR_OTA_VALIDATE_FAILED && begins == 7 && aborts == 6 && ends == 1 && selects == 0);
+    mode = 16;
+    TEST(meter_ota_stage(base, &offer) == ESP_FAIL);
+    assert(meter_ota_progress().phase == METER_OTA_NONE && !meter_ota_progress().written);
+    mode = 17;
+    TEST(meter_ota_stage(base, &offer) == ESP_FAIL && !boot_selected);
+    assert(meter_ota_progress().phase == METER_OTA_NONE);
     mode = 3;
-    TEST(meter_ota_stage(base, &offer) == ESP_OK && begins == 8 && aborts == 6 && ends == 2 && selects == 1 && written == image_n);
-    TEST(meter_ota_stage(base, &offer) == ESP_ERR_INVALID_STATE && begins == 8 && selects == 1);
+    TEST(meter_ota_stage(base, &offer) == ESP_OK && begins == 10 && aborts == 7 && ends == 3 && selects == 1 && written == image_n);
+    assert(meter_ota_progress().phase == METER_OTA_RESTARTING);
+    assert(meter_ota_progress().written == image_n && !meter_ota_progress().bytes_per_sec);
+    TEST(meter_ota_stage(base, &offer) == ESP_ERR_INVALID_STATE && begins == 10 && selects == 1);
     manifest_n = load("protected/ota-manifest.json", manifest_fixture, sizeof(manifest_fixture));
     signature_n = load("protected/ota-manifest.sig", signature_fixture, sizeof(signature_fixture));
     mode = 0;

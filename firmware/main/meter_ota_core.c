@@ -1,4 +1,7 @@
 #include "meter_ota_core.h"
+#include "meter_ota_progress.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -18,6 +21,63 @@
 #include "mbedtls/pk.h"
 #include "mbedtls/sha256.h"
 #include "sdkconfig.h"
+
+/* Only scalar copies and rate arithmetic are protected, never I/O or delays. */
+static portMUX_TYPE progress_lock = portMUX_INITIALIZER_UNLOCKED;
+static meter_ota_progress_t progress;
+static int64_t rate_start_us, last_write_us;
+static uint32_t rate_start_bytes;
+
+void meter_ota_progress_reset(meter_ota_phase_t phase)
+{
+    portENTER_CRITICAL(&progress_lock);
+    progress = (meter_ota_progress_t){ .phase = phase };
+    rate_start_us = last_write_us = 0;
+    rate_start_bytes = 0;
+    portEXIT_CRITICAL(&progress_lock);
+}
+
+meter_ota_progress_t meter_ota_progress(void)
+{
+    int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&progress_lock);
+    meter_ota_progress_t snapshot = progress;
+    if (snapshot.phase != METER_OTA_WRITING || now - last_write_us >= 2000000)
+        snapshot.bytes_per_sec = 0;
+    portEXIT_CRITICAL(&progress_lock);
+    return snapshot;
+}
+
+static void progress_phase(meter_ota_phase_t phase)
+{
+    portENTER_CRITICAL(&progress_lock);
+    progress.phase = phase;
+    progress.bytes_per_sec = 0;
+    portEXIT_CRITICAL(&progress_lock);
+}
+
+static void progress_written(uint32_t written)
+{
+    int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&progress_lock);
+    if (progress.phase != METER_OTA_WRITING || now - last_write_us >= 2000000) {
+        rate_start_us = now;
+        rate_start_bytes = written;
+        progress.bytes_per_sec = 0;
+    }
+    progress.phase = METER_OTA_WRITING;
+    progress.written = written;
+    last_write_us = now;
+    int64_t elapsed = now - rate_start_us;
+    if (elapsed >= 250000) {
+        uint32_t sample = (uint32_t)((uint64_t)(written - rate_start_bytes) * 1000000 / elapsed);
+        progress.bytes_per_sec = progress.bytes_per_sec ?
+            (uint32_t)(((uint64_t)progress.bytes_per_sec * 3 + sample) / 4) : sample;
+        rate_start_us = now;
+        rate_start_bytes = written;
+    }
+    portEXIT_CRITICAL(&progress_lock);
+}
 
 #define BOARD "waveshare-esp32-s3-touch-amoled-2.16"
 #if CONFIG_METER_WIFI_STANDALONE
@@ -435,8 +495,9 @@ esp_err_t meter_ota_check(const char *base_url, const char *public_key_pem,
     return err;
 }
 
-esp_err_t meter_ota_stage(const char *base_url, const meter_ota_offer_t *offer)
+static esp_err_t stage(const char *base_url, const meter_ota_offer_t *offer)
 {
+    meter_ota_progress_reset(METER_OTA_CONNECTING);
     uint32_t candidate[3], current[3];
     if (!offer || !memchr(offer->version, '\0', sizeof(offer->version)) ||
         !stable_version(offer->version, candidate)) {
@@ -455,6 +516,11 @@ esp_err_t meter_ota_stage(const char *base_url, const meter_ota_offer_t *offer)
     if (err != ESP_OK) {
         return err;
     }
+
+    portENTER_CRITICAL(&progress_lock);
+    progress.total = (uint32_t)offer->size;
+    memcpy(progress.version, offer->version, sizeof(progress.version));
+    portEXIT_CRITICAL(&progress_lock);
 
     int64_t deadline = esp_timer_get_time() + STAGE_TIMEOUT_US;
     esp_http_client_handle_t client;
@@ -502,7 +568,9 @@ esp_err_t meter_ota_stage(const char *base_url, const meter_ota_offer_t *offer)
             goto done;
         }
         left -= (size_t)n;
+        progress_written((uint32_t)(offer->size - left));
     }
+    progress_phase(METER_OTA_VERIFYING);
     err = http_read(client, buf, 1, deadline, &n);
     if (err != ESP_OK) {
         goto done;
@@ -511,6 +579,8 @@ esp_err_t meter_ota_stage(const char *base_url, const meter_ota_offer_t *offer)
         err = ESP_ERR_INVALID_SIZE;
         goto done;
     }
+    // Let the LVGL timer paint the verification phase outside the network deadline.
+    vTaskDelay(pdMS_TO_TICKS(180));
     uint8_t digest[sizeof(offer->sha256)];
     if (mbedtls_sha256_finish(&sha, digest) != 0 || memcmp(digest, offer->sha256, sizeof(digest)) != 0) {
         err = ESP_ERR_INVALID_CRC;
@@ -530,6 +600,7 @@ esp_err_t meter_ota_stage(const char *base_url, const meter_ota_offer_t *offer)
     begun = false;  // esp_ota_end consumes the handle even when validation fails.
     if (err == ESP_OK) {
         err = esp_ota_set_boot_partition(slot);
+        if (err == ESP_OK) progress_phase(METER_OTA_RESTARTING);
     }
 done:
     if (begun) {
@@ -537,5 +608,12 @@ done:
     }
     mbedtls_sha256_free(&sha);
     esp_http_client_cleanup(client);
+    return err;
+}
+
+esp_err_t meter_ota_stage(const char *base_url, const meter_ota_offer_t *offer)
+{
+    esp_err_t err = stage(base_url, offer);
+    if (err != ESP_OK) meter_ota_progress_reset(METER_OTA_NONE);
     return err;
 }
