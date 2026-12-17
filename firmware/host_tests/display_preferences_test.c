@@ -22,7 +22,7 @@ int main(void)
     }
     for (unsigned layout = 0; layout < 4; ++layout) {
         for (unsigned flags = 0; flags < 8; ++flags) {
-            meter_display_preferences_t prefs = {75, flags & 1, flags & 2, layout, flags & 4};
+            meter_display_preferences_t prefs = {75, flags & 1, flags & 2, layout, flags & 4, {0}};
             uint16_t encoded = meter_display_preferences_encode(prefs);
             meter_display_preferences_t decoded = meter_display_preferences_decode(encoded);
             if (decoded.pages != layout || decoded.brightness != 75 ||
@@ -40,6 +40,31 @@ int main(void)
             if (page > 1 || (layout == 2 && page != 0) || (layout == 3 && page != 1)) return 7;
         }
     }
-    puts("All four page layouts, legacy preferences and independent setting preservation verified.");
+    for (unsigned raw = 0; raw < 32768; raw++) {
+        uint16_t layout = raw | 0x8000, parsed;
+        char text[6];
+        const char *order = meter_layout_text(layout, text);
+        if (!meter_layout_parse(order, &parsed)) return 8;
+        if (parsed == 0) continue; // malformed orders default to rb
+        meter_display_preferences_t p = {45, true, true, layout, true, {0}};
+        if (parsed != layout || meter_display_preferences_decode(meter_display_preferences_encode(p)).pages != layout) return 9;
+        if (meter_display_page(layout, strlen(order)) != 2) return 10;
+    }
+    uint16_t mixed;
+    if (!meter_layout_parse("irpvb", &mixed) || meter_display_page(mixed, 0) != 5 ||
+        meter_layout_parse("ip", &mixed) || meter_layout_parse("bvv", &mixed)) return 11;
+    meter_display_preferences_t p = meter_display_preferences_decode((uint32_t)mixed << 16 | 70);
+    if (strcmp(p.order, "irpvb")) return 12;
+    strcpy(p.order, "z" METER_GITHUB_EXTRA "rbpviFBHRPMCSAT");
+    uint8_t record[METER_RECORD_SIZE];
+    meter_display_preferences_t copy;
+    p.light = true;
+    if (!meter_record_write(record, p) || !meter_record_read(record, &copy) || strcmp(copy.order,p.order) ||
+        !copy.light || copy.brightness != 70 || meter_order_page(copy.order, 0) != 27 ||
+        meter_order_page(copy.order, 27) != 2) return 13;
+    record[sizeof(record)-1] = 'r';
+    if (meter_record_read(record,&copy) || meter_order_valid("rzz") || meter_order_valid("zA") ||
+        meter_order_valid("rs") || meter_order_valid("r!")) return 14;
+    puts("Legacy migration and full 27-widget order with preferences verified.");
     return 0;
 }

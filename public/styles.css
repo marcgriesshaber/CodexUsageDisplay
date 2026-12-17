@@ -461,9 +461,7 @@ footer {
 .settings #widgets-hint { margin:12px 4px 18px; color:#aab8af; font-size:.8rem; line-height:1.6; }
 .settings #widget-order, .settings #widget-hidden { display:grid; gap:10px; margin:0; padding:0; list-style:none; }
 .settings .widget-tile { position:relative; display:grid; grid-template-columns:clamp(100px, 26vw, 116px) minmax(0, 1fr) 44px; grid-template-rows:minmax(56px, auto) 44px; column-gap:12px; padding:10px; border:1px solid #38463e; border-radius:14px; background:#1b2420; box-shadow:0 3px 12px #00000018; transition:border-color .15s, background .15s, opacity .15s; }
-.settings .tile-preview { grid-column:1; grid-row:1 / 3; align-self:center; width:100%; aspect-ratio:1; border-radius:11px; background-image:url('/tiles.webp'); background-size:300% 200%; background-repeat:no-repeat; background-position:left top; border:1px solid var(--line); }
-.settings [data-key="b"] > .tile-preview { background-position-x:center; }
-.settings [data-key="s"] > .tile-preview { background-position-x:right; }
+.settings .tile-preview { grid-column:1; grid-row:1 / 3; align-self:center; width:100%; aspect-ratio:1; border-radius:11px; background-image:url('/tiles.webp'); background-size:2800% 200%; background-repeat:no-repeat; background-position:left top; border:1px solid var(--line); }
 [data-theme=light] .settings .tile-preview { background-position-y:bottom; }
 .settings .tile-copy { grid-column:2; grid-row:1 / 3; align-self:center; min-width:0; display:flex; flex-direction:column; gap:5px; }
 .settings .tile-kicker { color:#9ce2bb; font-size:.58rem; font-weight:700; letter-spacing:.14em; }
@@ -482,7 +480,7 @@ footer {
 .settings #widget-hidden-wrap h3 { margin:0; color:#dbf4e3; font-size:1rem; }
 .settings #library-hint { margin:5px 0 0; color:#b5c8bb; font-size:.8rem; }
 .settings #widget-hidden .widget-tile { margin-top:10px; grid-template-columns:64px minmax(0,1fr) 44px; grid-template-rows:auto; background:#203928; box-shadow:none; }
-.settings #widget-hidden .tile-toggle { grid-row:1 / 3; align-self:center; color:#b3edc8; }
+.settings #widget-hidden .tile-toggle { grid-row:1 / 3; align-self:center; color:var(--accent); background:var(--wash); }
 .settings #widget-order .tile-toggle { background:transparent; border-color:transparent; color:var(--sub); }
 .settings #widget-order .tile-toggle svg { width:18px; height:18px; }
 .settings #widget-order .tile-toggle:hover:enabled { color:#ffc0b8; background:#382927; }
@@ -573,8 +571,8 @@ footer {
 .preferences .settings .themes button[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); background:var(--wash); }
 .preferences .themes button[aria-pressed=true]::after { background:var(--accent); border-color:var(--accent); box-shadow:inset 0 0 0 3px var(--wash); }
 .sample { display:flex; align-items:center; justify-content:center; gap:10px; padding:12px; border-radius:8px; background:#000; margin-bottom:9px; }
-.sample span { width:min(45%,96px); aspect-ratio:1; background:url('/tiles.webp') left top / 300% 200%; border-radius:12%; }
-.sample span + span { background-position-x:center; }
+.sample span { width:min(45%,96px); aspect-ratio:1; background:url('/tiles.webp') left top / 600% 200%; border-radius:12%; }
+.sample span + span { background-position-x:20%; }
 [data-action=theme-light] .sample { background:#eff5f2; }
 [data-action=theme-light] .sample span { background-position-y:bottom; }
 @media (max-width:950px) { .sample span { width:min(100%,84px); } .sample span + span { display:none; } }
@@ -633,3 +631,76 @@ footer {
   .settings #widget-order .widget-tile:not([data-key=s]) .tile-copy { grid-row:1; }
   .settings .tile-arrows { grid-column:2; grid-row:2; }
 }
+
+/* Six columns: Harness rings/bars, system Settings, then GitHub p/v/i. */
+.settings .library-tiles { list-style:none; margin:0; padding:0; }
+.settings .library-group + .library-group { border-top:1px solid var(--line); padding-top:14px; margin-top:4px; }
+.settings .library-group-title { color:var(--ink); margin:8px 0 4px; font-size:.8rem; letter-spacing:.03em; }
+.settings .library-empty { font-size:.8rem; margin:6px 0; }
+.settings .library-group > .back { font-size:.8rem; margin:10px 0 0; }
+.settings .github-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.settings .github-label { display:flex; align-items:center; gap:.45em; }
+.settings .github-mark { width:1.25em; height:1.25em; fill:white; flex:none; }
+.settings .tile-title:has(svg) { display:flex; align-items:center; gap:.35em; }
+.settings .tile-title svg { width:1.15em; height:1.15em; fill:currentColor; }
+.settings .github-p { color:#61e5ae; }
+.settings .github-v { color:#c19bff; }
+.settings .github-i { color:#68c8ff; }
+[data-theme=light] .settings .github-p { color:#00744a; }
+[data-theme=light] .settings .github-v { color:#6940a6; }
+[data-theme=light] .settings .github-i { color:#005b9e; }
+[data-theme=light] .settings .github-mark { fill:black; }
+.settings #github-help { margin-bottom:18px; padding:14px; border:1px solid var(--line); border-radius:12px; background:var(--wash); }
+.settings #github-install { font-weight:650; color:var(--ink); text-underline-offset:3px; }
+.settings #github-help p { margin:8px 0; }
+.settings #github-help code { user-select:all; font-size:.95rem; }
+.preferences .settings #github-connect { background:var(--solid); color:var(--on-solid); }
+.settings #github-dialog { width:min(390px,90vw); padding:24px; color:var(--ink); background:var(--inset); border:1px solid var(--line); border-radius:22px; box-shadow:0 20px 70px #0004; }
+.settings #github-dialog::backdrop { background:#09130e80; backdrop-filter:blur(4px); }
+.settings #github-dialog #github-settings { margin:18px 0 10px; padding:16px 0 0; background:none; box-shadow:none; border:none; border-top:1px solid var(--line); border-radius:0; }
+.settings #github-dialog :is(#github-connect,#github-back) { width:100%; }
+
+.settings #github-pending { margin:18px 0; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--wash); }
+.settings #github-code { display:block; font:700 1.8rem ui-monospace,monospace; letter-spacing:.12em; margin:8px 0 12px; overflow-wrap:anywhere; }
+.settings #github-pending .back { margin:0; }
+@media (max-width:760px) {
+
+  .settings #preview:not([hidden]) { display:block; margin:0 0 6px; padding:12px; border:1px solid var(--line); border-radius:14px; }
+  .settings #preview-frame { width:100px; }
+  .settings .preview-controls { margin-top:10px; }
+  .settings #preview small { margin-top:3px; }
+}
+
+/* Sprite: 28 columns, dark row then light row. Keep this order in sync with the supplied asset. */
+.settings [data-key="r"] > .tile-preview { background-position-x:0.00000000%; }
+.settings [data-key="b"] > .tile-preview { background-position-x:3.70370370%; }
+.settings [data-key="s"] > .tile-preview { background-position-x:7.40740741%; }
+.settings [data-key="p"] > .tile-preview { background-position-x:11.11111111%; }
+.settings [data-key="v"] > .tile-preview { background-position-x:14.81481481%; }
+.settings [data-key="i"] > .tile-preview { background-position-x:18.51851852%; }
+.settings [data-key="a"] > .tile-preview { background-position-x:22.22222222%; }
+.settings [data-key="h"] > .tile-preview { background-position-x:25.92592593%; }
+.settings [data-key="m"] > .tile-preview { background-position-x:29.62962963%; }
+.settings [data-key="n"] > .tile-preview { background-position-x:33.33333333%; }
+.settings [data-key="g"] > .tile-preview { background-position-x:37.03703704%; }
+.settings [data-key="c"] > .tile-preview { background-position-x:40.74074074%; }
+.settings [data-key="t"] > .tile-preview { background-position-x:44.44444444%; }
+.settings [data-key="o"] > .tile-preview { background-position-x:48.14814815%; }
+.settings [data-key="l"] > .tile-preview { background-position-x:51.85185185%; }
+.settings [data-key="d"] > .tile-preview { background-position-x:55.55555556%; }
+.settings [data-key="x"] > .tile-preview { background-position-x:59.25925926%; }
+.settings [data-key="F"] > .tile-preview { background-position-x:62.96296296%; }
+.settings [data-key="B"] > .tile-preview { background-position-x:66.66666667%; }
+.settings [data-key="H"] > .tile-preview { background-position-x:70.37037037%; }
+.settings [data-key="R"] > .tile-preview { background-position-x:74.07407407%; }
+.settings [data-key="P"] > .tile-preview { background-position-x:77.77777778%; }
+.settings [data-key="M"] > .tile-preview { background-position-x:81.48148148%; }
+.settings [data-key="C"] > .tile-preview { background-position-x:85.18518519%; }
+.settings [data-key="S"] > .tile-preview { background-position-x:88.88888889%; }
+.settings [data-key="A"] > .tile-preview { background-position-x:92.59259259%; }
+.settings [data-key="T"] > .tile-preview { background-position-x:96.29629630%; }
+.settings [data-key="z"] > .tile-preview { background-position-x:100.00000000%; }
+.settings .library-category > summary { cursor:pointer; padding:12px 4px; min-height:44px; box-sizing:border-box; }
+.settings .library-category > summary.github-label { display:list-item; }
+.settings .library-category > summary .github-mark { vertical-align:middle; margin-right:6px; }
+.settings .library-category[open] > summary { margin-bottom:8px; }

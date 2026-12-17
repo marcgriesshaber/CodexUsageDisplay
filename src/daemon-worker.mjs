@@ -1,6 +1,10 @@
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { displaySettings } from './display-settings.mjs';
+import { createGitHub } from './github.mjs';
+import { createGitHubWidgets } from './github-widgets.mjs';
+import { createHarnessWidgets } from './harness-widgets.mjs';
+import { createSystemMonitor } from './system-monitor.mjs';
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -343,7 +347,26 @@ async function sendStatic(response, fileName, contentType) {
   }
 }
 
-const panels = displaySettings(identity.pairingToken);
+const gitTiles = createGitHubWidgets();
+const harness = createHarnessWidgets({stateDirectory});
+const monitor = createSystemMonitor();
+const github = createGitHub({path: path.join(stateDirectory, 'github.json')});
+const panels = displaySettings(identity.pairingToken, Date.now, github, (g, pages) => {
+    const result = {};
+    // Keep optional data sources independent of quota delivery.
+    for (const read of [
+      () => {
+        const credential = g.authenticated ? github.credential() : undefined;
+        const ready = ['connected','cached'].includes(g.state) && (!g.authenticated || credential);
+        return gitTiles.snapshot(ready ? g.login : '', pages, credential);
+      },
+      () => /[AFBRPSHMCT]/.test(pages) ? harness.snapshot({accounts:state.accounts,snapshot:state.snapshot,claude:currentClaude(claude)},pages) : {},
+      () => pages.includes('z') ? {z:monitor.snapshot()} : {},
+    ]) {
+      try { Object.assign(result,read()); } catch { /* Missing tiles render as unavailable. */ }
+    }
+    return result;
+  });
 const server = http.createServer(async (request, response) => {
   let url;
   try {
@@ -414,7 +437,7 @@ const server = http.createServer(async (request, response) => {
       const release = authenticatedDisplayRelease({ nonce, pairingToken: identity.pairingToken,
         release: request.headers['x-meter-release'], proof: request.headers['x-meter-release-proof'] });
       if (release && process.connected) process.send({ displayRelease: release }, () => {});
-      const reportHeader = ['x-meter-settings-v3','x-meter-settings-v2','x-meter-settings'].find(name => Object.hasOwn(request.headers,name));
+      const reportHeader = ['x-meter-settings-v5','x-meter-settings-v4','x-meter-settings-v3','x-meter-settings-v2','x-meter-settings'].find(name => Object.hasOwn(request.headers,name));
       panelHeaders = panels.report(nonce, request.headers[reportHeader], request.headers[`${reportHeader}-proof`], remoteAddress, release);
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
       wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;
@@ -544,6 +567,7 @@ async function shutdown() {
   if (bleSupervisor) await bleSupervisor.stop();
   if (mdnsAdvertiser) await mdnsAdvertiser.stop();
   await new Promise((resolve) => server.close(resolve));
+  await harness.flush();
   await accountMeter.stop();
   await daemonLock?.release();
 }

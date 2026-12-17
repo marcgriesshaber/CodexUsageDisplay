@@ -36,8 +36,20 @@ function expired(r) {
 }
 let panels = [], selected = '', edited = false, sending = false;
 const current = () => panels.find(d => d.id === selected);
-const validPages = d => typeof d?.pages === 'string' && /^(rb|br|r|b)$/.test(d.pages);
-const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings'};
+const github = d => d?.github && ['off','username','missing','signin','pending','connected','cached','error','denied','expired','loading'].includes(d.github.state) ? d.github : null;
+const connected = d => ['connected','cached'].includes(github(d)?.state);
+const githubKeys = 'ahvmnpigtdloxc';
+const harnessKeys = 'rbAFBRPSHMCT';
+const expanded = d => d?.widgets === 5;
+const widgetKeys = d => expanded(d) ? harnessKeys + (github(d) ? githubKeys : '') + 'z' : github(d) ? 'rbpvi' : 'rb';
+const validPages = d => typeof d?.pages === 'string' && d.pages.length > 0 &&
+  [...d.pages].every(key => widgetKeys(d).includes(key)) && new Set(d.pages).size === d.pages.length && /[rb]/.test(d.pages);
+const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull requests', v:'Review requests', i:'Assigned issues',
+  a:'Actions', h:'PR health', m:'Merge ready', n:'Notifications', g:'Contribution graph', c:'Coding streak',
+  t:'Today activity', o:'Repository stats', l:'Latest release', d:'Dependabot', x:'Code changes',
+  A:'Agent status', F:'Quota forecast', B:'Burn rate', R:'Reset countdown', P:'Usage pace', S:'Active sessions',
+  H:'Usage history', M:'Multi-account', C:'Provider comparison', T:'Activity heatmap', z:'System monitor'};
+const category = key => githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS';
 // Browse the last confirmed layout locally. Previewing never sends a display command.
 let previewLayout = '', previewIndex = 0;
 function previewPage(delta) {
@@ -51,7 +63,12 @@ function previewPage(delta) {
 }
 el('preview-prev').onclick = () => previewPage(-1);
 el('preview-next').onclick = () => previewPage(1);
-const tileNotes = {r:'Quota at a glance', b:'Usage by time window', s:'Always last'};
+const tileNotes = {r:'Quota at a glance', b:'Usage by time window', s:'Always last', p:'Your open pull requests', v:'Waiting for your review', i:'Issues assigned to you',
+  a:'Workflow runs and results', h:'Checks and review status', m:'Pull requests ready to merge', n:'Needs notification access',
+  g:'Your contribution calendar', c:'Consecutive coding days', t:'Your activity today', o:'Repository overview',
+  l:'Most recent release', d:'Needs alert read access', x:'Lines added and removed', A:'Needs agent hooks', F:'Projected quota usage',
+  B:'Quota consumption rate', R:'Time until quota resets', P:'Usage against available quota', S:'Needs session hooks',
+  H:'Past quota usage', M:'Quota across accounts', C:'Compare connected providers', T:'Activity over time', z:'CPU, memory and disk'};
 const glyphs = {
   up:'<path d="M12 20V4m-7 7 7-7 7 7"/>',
   down:'<path d="M12 4v16m-7-7 7 7 7-7"/>',
@@ -71,14 +88,18 @@ function icon(tag, cls, glyph, label) {
   n.innerHTML = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${glyphs[glyph]}</svg>`;
   return n;
 }
-let tileSignature, drag;
+let tileSignature, drag, dragFrame;
 let reorderFocus;
 function makeTile(key, index, pages, ready) {
   const fixed = key === 's', hidden = index < 0, name = tileNames[key];
   const card = node('li', 'widget-tile'); card.dataset.key = key;
   const preview = node('span','tile-preview'); preview.setAttribute('aria-hidden','true');
   const copy = node('span','tile-copy');
-  copy.append(node('span','tile-kicker', hidden ? 'AVAILABLE' : `PAGE 0${index+1}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
+  copy.append(node('span','tile-kicker', fixed ? 'SYSTEM' : hidden ? category(key) : `PAGE ${String(index+1).padStart(2,'0')} · ${category(key)}`), node('strong','tile-title',name), node('span','tile-caption',tileNotes[key]));
+  if ('pvi'.includes(key)) {
+    const glyph = el('github-icons').content.querySelector('.github-' + key);
+    copy.querySelector('.tile-title').prepend(glyph.cloneNode(true));
+  }
   card.append(preview, copy);
   if (fixed) { card.append(icon('span','tile-lock','lock','Settings is always last')); return card; }
   if (!hidden) {
@@ -108,9 +129,10 @@ function makeTile(key, index, pages, ready) {
     card.append(grip, arrows);
   }
   const toggle = icon('button','tile-toggle',hidden ? 'plus' : 'bin',`${hidden ? 'Add' : 'Remove'} ${name}`);
-  toggle.disabled = !ready || (!hidden && pages.length === 1);
-  if (toggle.disabled && ready) toggle.title = 'Keep at least one usage page visible';
+  toggle.disabled = !ready || (!hidden && /[rb]/.test(key) && [...pages].filter(k => /[rb]/.test(k)).length === 1);
+  if (toggle.disabled && ready) toggle.title = 'Keep at least one Harness usage widget visible';
   toggle.onclick = async () => {
+    if (hidden && githubKeys.includes(key) && !connected(current())) return requestWidget(key);
     await sendAction('pages-' + (hidden ? pages + key : pages.replace(key,'')));
     if (document.activeElement === document.body) addWidget.focus({preventScroll:true});
   };
@@ -118,34 +140,48 @@ function makeTile(key, index, pages, ready) {
 }
 function cancelDrag() {
   if (!drag) return;
-  const {card, target, pid} = drag; drag = null;
+  const {card, pid} = drag; drag = null;
+  cancelAnimationFrame(dragFrame);
   card.classList.remove('is-dragging'); card.style.removeProperty('transform');
-  target.classList.remove('drop-before','drop-after');
+  for (const tile of order.children) tile.classList.remove('drop-before','drop-after');
   if (card.hasPointerCapture(pid)) card.releasePointerCapture(pid);
 }
 const order = el('widget-order');
 order.onpointerdown = e => {
   const card = e.target.closest('.widget-tile'), grip = card?.querySelector('.tile-grip');
   if (drag || !e.isPrimary || e.button !== 0 || !grip || grip.disabled || e.target.closest('.tile-toggle, .tile-arrows')) return;
-  const pages = current().pages, index = pages.indexOf(card.dataset.key), target = order.children[1-index];
-  const rect = target.getBoundingClientRect();
-  drag = {card,target,pid:e.pointerId,y:e.clientY,scroll:window.scrollY,mid:(rect.top+rect.bottom)/2+window.scrollY,index,swap:false};
+  const pages = current().pages;
+  drag = {card,pid:e.pointerId,y:e.clientY,scroll:window.scrollY,pages,index:pages.indexOf(card.dataset.key),target:pages.indexOf(card.dataset.key)};
   card.setPointerCapture(e.pointerId);
 };
+function scrollDrag() {
+  if (!drag) return;
+  const y = drag.pointerY, edge = 70;
+  const speed = y < edge ? -Math.ceil((edge-y)/5) : y > innerHeight-edge ? Math.ceil((y-innerHeight+edge)/5) : 0;
+  if (speed) { window.scrollBy(0, Math.max(-22,Math.min(22,speed))); moveTile({pointerId:drag.pid,clientY:y}); }
+  dragFrame = requestAnimationFrame(scrollDrag);
+}
 function moveTile(e) {
   if (!drag || drag.pid !== e.pointerId) return;
-  const {card,target,y,scroll,mid,index} = drag, dy = e.clientY-y + window.scrollY-scroll;
+  const {card,y,scroll,index,pages} = drag, dy = e.clientY-y + window.scrollY-scroll;
   if (Math.abs(dy) < 4 && !card.classList.contains('is-dragging')) return;
+  if (!card.classList.contains('is-dragging')) dragFrame = requestAnimationFrame(scrollDrag);
+  drag.pointerY = e.clientY;
   card.classList.add('is-dragging'); card.style.transform = `translateY(${dy}px)`;
-  // Accept a drop on the middle of the neighbouring tile, including subpixel rounding.
-  drag.swap = index ? e.clientY+window.scrollY <= mid+2 : e.clientY+window.scrollY >= mid-2;
-  target.classList.toggle(index ? 'drop-before':'drop-after',drag.swap);
+  const others = [...order.children].filter(tile => tile !== card && tile.dataset.key !== 's');
+  // Accept exact midpoint drops in either direction, including subpixel rounding.
+  drag.target = others.filter(tile => { const r = tile.getBoundingClientRect(); return e.clientY >= (r.top+r.bottom)/2 + (pages.indexOf(tile.dataset.key) < index ? 2 : -2); }).length;
+  for (const tile of order.children) tile.classList.remove('drop-before','drop-after');
+  if (drag.target !== index) {
+    const target = order.querySelector(`[data-key="${pages[drag.target]}"]`);
+    target?.classList.add(drag.target < index ? 'drop-before' : 'drop-after');
+  }
 }
 order.onpointermove = moveTile;
 order.onpointerup = e => {
   if (!drag || drag.pid !== e.pointerId) return;
-  moveTile(e); const {swap} = drag; cancelDrag();
-  if (swap) sendAction('pages-' + [...current().pages].reverse().join(''));
+  moveTile(e); const {index,target,pages,card} = drag, key = card.dataset.key; cancelDrag();
+  if (target !== index) { const next = [...pages]; next.splice(index,1); next.splice(target,0,key); sendAction('pages-' + next.join('')); }
 };
 order.onlostpointercapture = order.onpointercancel = e => { if (drag?.pid === e.pointerId && e.target === drag.card) cancelDrag(); };
 const addWidget = el('widget-add'), library = el('widget-hidden-wrap');
@@ -157,7 +193,7 @@ el('widgets').addEventListener('keydown', e => {
   if (e.key === 'Escape' && !library.hidden) { showLibrary(false); addWidget.focus(); }
 });
 function renderWidgets(d, ready) {
-  const pages = validPages(d) ? d.pages : '', hidden = [...'rb'].filter(key => !pages.includes(key));
+  const pages = validPages(d) ? d.pages : '', hidden = [...widgetKeys(d)].filter(key => !pages.includes(key));
   const layout = pages ? pages + 's' : '';
   if (layout !== previewLayout) {
     previewLayout = layout;
@@ -165,7 +201,7 @@ function renderWidgets(d, ready) {
     el('preview').hidden = !layout;
     previewPage(0);
   }
-  const signature = JSON.stringify([d?.id,pages,!!ready]);
+  const signature = JSON.stringify([d?.id,d?.widgets,pages,!!ready,github(d)?.state]);
   if (signature !== tileSignature) {
     tileSignature = signature; cancelDrag();
     order.replaceChildren(...(pages ? [...pages,'s'].map((key,i) => makeTile(key,i,pages,ready)) : []));
@@ -175,7 +211,28 @@ function renderWidgets(d, ready) {
       }
       reorderFocus = null;
     }
-    el('widget-hidden').replaceChildren(...(pages ? hidden.map(key => makeTile(key,-1,pages,ready)) : []));
+    el('widget-hidden').replaceChildren();
+    const groups = expanded(d) ? [['GitHub',githubKeys],['Harness',harnessKeys],['System','z']] : [['Harness','rb'],['GitHub','pvi']];
+    if (pages) for (const [label,keys] of groups) {
+      if (label === 'GitHub' && !github(d)) continue;
+      const group = node('li','library-group');
+      const container = expanded(d) ? node('details','library-category') : group;
+      if (expanded(d)) container.open = false;
+      const available = hidden.filter(key => keys.includes(key));
+      const heading = node(expanded(d) ? 'summary' : 'h4','library-group-title',label + (expanded(d) ? ` · ${available.length} available` : ''));
+      if (label === 'GitHub') {
+        heading.classList.add('github-label');
+        heading.prepend(document.querySelector('#github-title .github-mark').cloneNode(true));
+      }
+      container.append(heading);
+      const list = node('ul','library-tiles'); list.setAttribute('aria-label',`${label} widgets`);
+      list.append(...hidden.filter(key => keys.includes(key)).map(key => makeTile(key,-1,pages,ready)));
+      container.append(list);
+      if (!list.children.length) container.append(node('p','library-empty','All widgets added'));
+
+      if (container !== group) group.append(container);
+      el('widget-hidden').append(group);
+    }
     showLibrary(false); addWidget.disabled = !pages || !ready;
     el('library-hint').textContent = hidden.length ? 'Add a widget to your display.' : 'All available widgets are already on your display.';
     el('widgets-count').textContent = pages ? `Your display · ${pages.length+1} pages` : 'Your display';
@@ -229,10 +286,90 @@ el('key-defaults').onclick = () => editKey('np0');
 el('key-save').onclick = () => sendAction('key-' + keyDraft);
 el('identify-key').onclick = () => sendAction('identify-key');
 
+
+const dialog = el('github-dialog'), githubCard = el('github-settings'), accountPage = githubCard.parentElement;
+let wanted = null;
+function requestWidget(key) {
+  wanted = {key, id:selected, started:false};
+  el('github-widget-title').textContent = 'Add ' + tileNames[key];
+  el('github-slot').append(githubCard);
+  render();
+  dialog.showModal();
+}
+function closeWidget() {
+  wanted = null;
+  dialog.close();
+  accountPage.append(githubCard);
+}
+function cancelWidget() {
+  const stop = wanted?.started && !connected(current());
+  closeWidget();
+  if (stop) void sendAction('gh-off');
+  else render();
+}
+dialog.oncancel = event => { event.preventDefault(); cancelWidget(); };
+el('github-back').onclick = cancelWidget;
+window.addEventListener('hashchange', () => { if (wanted) cancelWidget(); });
+async function beginGithub(action) {
+  if (wanted) wanted.started = true;
+  await sendAction(action);
+}
+el('github-connect').onclick = () => beginGithub('gh-connect');
+const githubMessages = {
+  off:'Read-only access to your public and authorized private repositories. All displays paired with this computer share this connection.',
+  username:'Update the companion on your computer and try again.',
+  missing:'GitHub CLI not found. Install it on the computer running the companion, then restart the companion.',
+  signin:'GitHub CLI is installed. Sign in to GitHub.com on the computer running the companion.',
+  pending:'Enter this code on GitHub, then return here.',
+  connected:'Public profile only. Disconnect and reconnect after signing in on the companion computer to include private repositories.',
+  cached:'Showing the last saved GitHub data. New data will appear when the display reconnects.',
+  error:'Could not read GitHub data. Check your internet connection and account permissions, then try again.',
+  denied:'Authorization was declined. You can try connecting again.',
+  expired:'The authorization code expired. Start a new connection to try again.',
+  loading:'Checking GitHub access…'
+};
+function renderGithub(d, ready) {
+  const gh = github(d);
+  if (wanted && (!gh || !d.online || wanted.id !== d.id || !validPages(d))) closeWidget();
+  el('github-settings').hidden = !gh;
+  if (!gh) return;
+  if (wanted && ready && connected(d)) {
+    const {key,started} = wanted;
+    closeWidget();
+    if (started && !d.pages.includes(key)) {
+      // Re-read the acknowledged layout, not the order at dialog open.
+      queueMicrotask(() => {
+        if (current() === d && connected(d)) void sendAction('pages-' + d.pages + key);
+      });
+    }
+  }
+  el('github-status').hidden = !connected(d);
+  el('github-status').textContent = gh.state === 'connected' && gh.login ? `Connected · @${gh.login}` : gh.state === 'cached' && gh.login ? `Cached · @${gh.login}` : gh.state[0].toUpperCase()+gh.state.slice(1);
+  el('github-info').textContent = gh.authenticated && gh.state === 'connected'
+    ? 'Signed in · Read-only. Includes private and organization repositories you have authorized.'
+    : wanted && gh.state === 'off' ? `Connect GitHub to add ${tileNames[wanted.key]}. ${githubMessages.off}` : githubMessages[gh.state];
+  const pending = gh.state === 'pending';
+  el('github-pending').hidden = !pending;
+  el('github-code').textContent = typeof gh.code === 'string' && /^[A-Z0-9-]{1,32}$/i.test(gh.code) ? gh.code : 'Waiting for code…';
+  const help = gh.state === 'missing' || gh.state === 'signin';
+  const busy = pending || gh.state === 'loading';
+  el('github-help').hidden = !help;
+  el('github-install').hidden = gh.state !== 'missing';
+  el('github-connect').textContent = help || gh.state === 'error' ? 'Try again' : 'Connect GitHub';
+  el('github-connect').hidden = connected(d) || busy;
+  el('github-off').hidden = !!wanted || !(connected(d) || busy || help || gh.state === 'error');
+  el('github-off').textContent = connected(d) ? 'Disconnect GitHub' : 'Cancel';
+  for (const id of ['github-connect','github-off']) el(id).disabled = !ready;
+  el('github-back').disabled = sending;
+}
+
+el('github-off').onclick = () => sendAction('gh-off');
+
 function render() {
   const d = current(), ready = d?.online && !d.pending && !sending;
   renderWidgets(d, ready);
   renderKey(d, ready);
+  renderGithub(d, ready);
   el('picker').hidden = panels.length < 2;
   el('link').textContent = d?.online ? 'Connected' : d ? 'Offline' : 'Waiting';
   el('feedback').textContent = !d ? 'No compatible display yet. Pair over Wi-Fi and update both the companion and display. Firmware 1.2.9 cannot report settings.' : !d.online ? 'Last reported settings. Reconnect your display to make changes.' : d.pending ? 'Waiting for the display to acknowledge the request…' : d.result || 'Settings reported by your paired display.';
@@ -287,6 +424,7 @@ async function sendAction(a) {
   if (!failed && a.startsWith('brightness-')) edited=false;
   await refresh();
   if (failed) {
+    if (wanted) { wanted.started = false; el('github-info').textContent = 'Connection failed. Please try again.'; }
     el('feedback').hidden=false;
     el('feedback').textContent='Request not accepted. Check the display connection and retry.';
   }

@@ -11,6 +11,7 @@ NAME = 'CodexMeter-Setup.zip'
 # Explicit allowlist: never pick up local state or new files by walking a directory.
 FILES = sorted('''
 LICENSE
+LICENSE-Octicons
 THIRD_PARTY_NOTICES.md
 ble/bridge.py
 ble/protocol.py
@@ -55,6 +56,10 @@ src/daemon-worker.mjs
 src/device-payload.mjs
 src/device-response.mjs
 src/display-settings.mjs
+src/github.mjs
+src/github-widgets.mjs
+src/harness-widgets.mjs
+src/system-monitor.mjs
 src/host-identity.mjs
 src/mdns-advertiser.mjs
 src/multi-account-meter.mjs
