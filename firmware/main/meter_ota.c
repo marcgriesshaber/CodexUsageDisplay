@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
 #include "esp_ota_ops.h"
@@ -86,6 +87,8 @@ static void request(bool install, bool automatic)
         (automatic && previous == OFFERED) || (install && previous != OFFERED)) return;
     if (!atomic_compare_exchange_strong(&state, &previous, install ? INSTALLING : CHECKING)) return;
     if (xTaskCreate(update_task, "meter_ota", 9216, NULL, 4, NULL) != pdPASS) {
+        ESP_LOGW(TAG, "OTA task creation failed, largest internal block: %u bytes",
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         atomic_store(&state, FAILED);
     }
 }

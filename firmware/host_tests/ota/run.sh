@@ -9,7 +9,7 @@ cd "$work"; mkdir fixtures stubs
 for header in esp_app_desc esp_crt_bundle esp_http_client esp_ota_ops esp_app_format esp_timer; do
     printf '#include "ota_host_stubs.h"\n' > "stubs/$header.h"
 done
-touch stubs/sdkconfig.h
+touch stubs/sdkconfig.h stubs/esp_heap_caps.h
 printf '#define ESP_LOGI(tag, ...) ((void)(tag))\n#define ESP_LOGW(tag, ...) ((void)(tag))\n' > stubs/esp_log.h
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out private.pem
 openssl pkey -in private.pem -pubout -out public.pem
