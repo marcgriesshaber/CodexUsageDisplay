@@ -1,6 +1,10 @@
 # 📟 CodexMeter
 
-See how much Codex and Claude Code subscription usage you have left, and when it resets, on a dedicated desk display.
+Track Codex and Claude Code usage, see which pull requests need your review, and follow GitHub activity on a dedicated desk display.
+
+<img src="docs/assets/companion/parallel.png" width="32%" alt="Remaining Codex and Claude Code quotas and reset times"> <img src="docs/assets/companion/github-reviews-dark.png" width="32%" alt="GitHub pull requests waiting for your review"> <img src="docs/assets/companion/changes-dark.png" width="32%" alt="Lines added and deleted over the last seven days">
+
+*Simulator screenshots with sample data.* [View the full gallery](docs/SCREENSHOTS.md)
 
 ## Features
 
@@ -30,10 +34,10 @@ curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Code
 
 Choose **Install the companion service only** or **Set up a new display**. New-display setup flashes the board and clears saved Wi-Fi, pairing, and display settings. See the [installation guide](docs/GETTING-STARTED.md) for platform requirements, recovery, and advanced options.
 
-## Screenshots
+## Set up your widgets
 
-<img src="docs/assets/companion/parallel.png" width="220" alt="Codex and Claude Code quotas on the same display"> <img src="docs/assets/companion/codex.png" width="220" alt="Codex-only overview with a quota ring and reset countdown"> <img src="docs/assets/companion/codex-details.png" width="220" alt="Codex-only details showing the five-hour limit and an example Codex Spark quota">
+On your [phone](docs/assets/companion/github-phone-authenticated.png) or [desktop](docs/assets/companion/github-desktop-authenticated.png), open **Device settings → Screen lineup**. Add a GitHub widget and choose **Connect GitHub**. For the default setup, sign in with `gh auth login` on the computer running the companion, not on your phone.
 
-Simulator captures with sample data: **both providers**, **Codex-only overview**, and **Codex-only details**. See the [full gallery](docs/SCREENSHOTS.md) for Claude-only views and Wi-Fi setup.
+[14 GitHub widgets and permissions](docs/GITHUB-WIDGETS.md) · [Harness forecasts and usage history](docs/HARNESS-WIDGETS.md) · [Widget previews](docs/SCREENSHOTS.md#expanded-widget-library)
 
 [Documentation](docs/README.md) · [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)
