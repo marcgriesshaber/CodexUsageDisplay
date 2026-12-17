@@ -17,10 +17,12 @@ static void xSemaphoreGive(SemaphoreHandle_t s) { assert(*s); *s = 0; }
 #define ESP_OTA_IMG_PENDING_VERIFY 1
 typedef int esp_sntp_config_t, esp_ota_img_states_t;
 static unsigned calls, checks, installs;
+static bool fail_create;
 static int64_t clock_us;
 static void (*pending)(void *);
 static int xTaskCreate(void (*fn)(void *),const char *name,int stack,void *arg,int priority,void *handle) {
     (void)name;(void)stack;(void)arg;(void)priority;(void)handle;
+    if (fail_create) return 0;
     assert(!pending); pending=fn; ++calls; return pdPASS;
 }
 static void vTaskDelete(void *p) {(void)p;}
@@ -66,6 +68,10 @@ esp_err_t meter_ota_stage(const char *u,const meter_ota_offer_t *o) {
 static void run(void) {assert(pending);void (*fn)(void *)=pending;pending=NULL;fn(NULL);assert(!*network_mutex);}
 int main(void) {
     meter_ota_begin_boot();
+    fail_create=true;
+    meter_ota_request(false);
+    assert(!pending && atomic_load(&state)==FAILED && !installs);
+    fail_create=false;
     meter_ota_on_network_ready();meter_ota_on_network_ready();assert(calls==1);run();
     clock_us=CONFIG_METER_OTA_CHECK_INTERVAL_HOURS * INT64_C(3600000000) - 1;
     meter_ota_on_network_ready();assert(!pending);
