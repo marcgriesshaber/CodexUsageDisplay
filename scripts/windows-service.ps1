@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Install','Status','Restart','Uninstall','DryRun','CheckLegacy','SuspendLegacy','RestoreLegacy','RemoveLegacy')]
+    [ValidateSet('Install','Start','Status','RecoveryStatus','Restart','Uninstall','DryRun','CheckLegacy','SuspendLegacy','RestoreLegacy','RemoveLegacy')]
     [string]$Action = 'Install',
     [string]$NodePath,
     [string]$LegacyAnchor
@@ -8,6 +8,10 @@ $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $sid = $identity.User.Value
 $anchor = Split-Path -Parent $PSScriptRoot
+if ($Action -in @('Restart','RecoveryStatus') -and $LegacyAnchor) {
+    if (-not [IO.Path]::IsPathRooted($LegacyAnchor)) { throw 'Expected an absolute service anchor.' }
+    $anchor = (Resolve-Path -LiteralPath $LegacyAnchor).Path
+}
 $name = "CodexUsageMeterCompanion-$sid"
 $system = [Environment]::GetFolderPath('System')
 $sc = Join-Path $system 'sc.exe'
@@ -15,7 +19,7 @@ $shell = Join-Path $system 'WindowsPowerShell\v1.0\powershell.exe'
 $folder = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "CodexMeter-$sid"
 $hostExe = Join-Path $folder 'CompanionService.exe'
 $compiler = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'csc.exe'
-$entry = Join-Path $PSScriptRoot 'companion-entry.mjs'
+$entry = Join-Path $anchor 'scripts\companion-entry.mjs'
 $config = Join-Path $anchor '.windows-service.json'
 $serviceKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 $prefix = '"' + $hostExe + '" "' + $name + '" "' + $sid + '" '
@@ -80,32 +84,35 @@ if ($Action -in @('CheckLegacy','SuspendLegacy','RestoreLegacy','RemoveLegacy'))
 }
 
 $current = Get-OwnedService
-if ($Action -eq 'Status' -or $Action -eq 'Restart') {
+if ($Action -eq 'RecoveryStatus') {
+    if (-not $current) { throw 'No registered companion service.' }
+    # Do not replace an existing policy chosen by an administrator.
+    if ((Get-ItemProperty -LiteralPath $serviceKey).FailureActions) { 'configured' } else { 'missing' }
+    exit 0
+}
+if ($Action -eq 'Status') {
     if (-not $current) { throw 'The owner Windows service is not registered at this anchor.' }
-    if ($Action -eq 'Restart') {
-        if ($current.Status -ne 'Stopped') {
-            Stop-Service -InputObject $current
-            $current.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(15))
-        }
-        Start-Service -InputObject $current
-        $current.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
-    }
     Write-Output "Windows service $name`: $($current.Status)."
     exit 0
 }
-if ($Action -eq 'Uninstall' -and -not $current) { exit 0 }
-if ($Action -eq 'Install' -and $current) {
-    if ($current.Status -ne 'Running') {
-        Start-Service -InputObject $current
-        $current.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
+if ($Action -in @('Start','Restart') -and -not $current) { throw 'The owner Windows service is not registered at this anchor.' }
+if ($Action -eq 'Restart' -and -not $LegacyAnchor) {
+    # Routine signed updates must not prompt for admin rights.
+    if ($current.Status -ne 'Stopped') {
+        Stop-Service -InputObject $current
+        $current.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(15))
     }
-    Write-Output 'The native Windows service is already registered for this owner.'
+    Start-Service -InputObject $current
+    $current.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
     exit 0
 }
+if ($Action -eq 'Uninstall' -and -not $current) { exit 0 }
+# Existing installs must also pass through elevation: owners can control service
+# state, but deliberately cannot change SCM configuration themselves.
 
 $source = Join-Path $PSScriptRoot 'windows-service.cs'
 $image = ''
-if ($Action -eq 'Install') {
+if ($Action -eq 'Install' -and -not $current) {
     if ((Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).CodexUsageMeter) {
         throw 'An older Windows Run entry exists. Follow the documented legacy migration first.'
     }
@@ -136,7 +143,7 @@ if ($Action -eq 'Install') {
 # The elevated invocation never runs Node or a PowerShell script from the owner's
 # directory. It only compiles the hash-checked source inside Program Files and
 # writes the SCM definition. No passwords, tokens or user environment are passed.
-$hash = if ($Action -eq 'Install') { (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash } else { '' }
+$hash = if ($Action -eq 'Install' -and -not $current) { (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash } else { '' }
 $payload = @{ name=$name; sid=$sid; action=$Action; image=$image; pattern=$imagePattern; source=$source; hash=$hash }
 $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Compress)))
 $wrapper = '$d = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(''' + $b64 + ''')) | ConvertFrom-Json' + "`n" + @'
@@ -151,6 +158,100 @@ try {
         $output = & $sc @arguments
         if ($LASTEXITCODE -ne 0) { throw "Windows SCM rejected $($arguments[0]) ($LASTEXITCODE)." }
         return $output
+    }
+    # Query buffers retain SCM's embedded pointers until rollback/disposal.
+    # Use the API rather than localized sc.exe query output or registry writes
+    # (SCM caches recovery settings). No non-crash/clean-stop recovery.
+    function New-RecoveryPolicy {
+        Add-Type -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public sealed class CompanionRecovery : IDisposable {
+    [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+    static extern IntPtr OpenSCManager(string machine, string database, uint access);
+    [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+    static extern IntPtr OpenService(IntPtr manager, string name, uint access);
+    [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+    static extern bool QueryServiceConfig2(IntPtr service, uint level, IntPtr buffer, uint size, out uint needed);
+    [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+    static extern bool ChangeServiceConfig2(IntPtr service, uint level, IntPtr buffer);
+    [DllImport("advapi32.dll")] static extern bool CloseServiceHandle(IntPtr handle);
+    [StructLayout(LayoutKind.Sequential)] struct Actions {
+        public uint reset; public IntPtr reboot; public IntPtr command;
+        public uint count; public IntPtr actions;
+    }
+    IntPtr service, priorActions, priorFlag;
+    static void Check(bool ok) { if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error()); }
+    IntPtr Read(uint level) {
+        uint size;
+        QueryServiceConfig2(service, level, IntPtr.Zero, 0, out size);
+        if (size == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+        IntPtr buffer = Marshal.AllocHGlobal(checked((int)size));
+        try { Check(QueryServiceConfig2(service, level, buffer, size, out size)); return buffer; }
+        catch { Marshal.FreeHGlobal(buffer); throw; }
+    }
+    public CompanionRecovery(string name) {
+        IntPtr manager = OpenSCManager(null, null, 1);
+        Check(manager != IntPtr.Zero);
+        try { service = OpenService(manager, name, 0x13); Check(service != IntPtr.Zero); }
+        finally { CloseServiceHandle(manager); }
+        try { priorActions = Read(2); priorFlag = Read(4); }
+        catch { Dispose(); throw; }
+    }
+    public void Apply() {
+        IntPtr steps = Marshal.AllocHGlobal(24);
+        IntPtr buffer = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Actions)));
+        try {
+            int[] delays = {5000, 30000, 60000};
+            for (int i=0; i<3; i++) { Marshal.WriteInt32(steps, i*8, 1); Marshal.WriteInt32(steps, i*8+4, delays[i]); }
+            Actions policy = new Actions { reset=86400, count=3, actions=steps };
+            Marshal.StructureToPtr(policy, buffer, false);
+            Check(ChangeServiceConfig2(service, 2, buffer));
+            Marshal.WriteInt32(buffer, 0);
+            Check(ChangeServiceConfig2(service, 4, buffer));
+        } finally { Marshal.FreeHGlobal(buffer); Marshal.FreeHGlobal(steps); }
+    }
+    public void Restore() {
+        // A non-null action pointer with count zero deletes the action list;
+        // a null pointer would tell SCM to leave the new list unchanged.
+        Actions old = (Actions)Marshal.PtrToStructure(priorActions, typeof(Actions));
+        if (old.count == 0) {
+            old.actions = priorFlag;
+            Marshal.StructureToPtr(old, priorActions, false);
+        }
+        // Attempt both restores even if the first fails.
+        bool actions = ChangeServiceConfig2(service, 2, priorActions);
+        int error = Marshal.GetLastWin32Error();
+        Check(ChangeServiceConfig2(service, 4, priorFlag));
+        if (!actions) throw new Win32Exception(error);
+    }
+    public void Dispose() {
+        if (priorActions != IntPtr.Zero) { Marshal.FreeHGlobal(priorActions); priorActions = IntPtr.Zero; }
+        if (priorFlag != IntPtr.Zero) { Marshal.FreeHGlobal(priorFlag); priorFlag = IntPtr.Zero; }
+        if (service != IntPtr.Zero) { CloseServiceHandle(service); service = IntPtr.Zero; }
+    }
+}
+"@
+        return New-Object CompanionRecovery($d.name)
+    }
+    if ($d.action -in @('Install','Start','Restart') -and (Test-Path -LiteralPath $key)) {
+        $s = Get-ItemProperty -LiteralPath $key
+        if ($s.ImagePath -inotmatch $d.pattern -or $s.ObjectName -ine 'LocalSystem') { throw 'Service ownership changed.' }
+        $service = Get-Service -Name $d.name
+        $recovery = New-RecoveryPolicy
+        try {
+            $recovery.Apply()
+            if ($d.action -eq 'Restart' -and $service.Status -ne 'Stopped') {
+                Stop-Service -InputObject $service
+                $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(15))
+            }
+            if ($d.action -eq 'Restart' -or $service.Status -ne 'Running') {
+                Start-Service -InputObject $service
+                $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
+            }
+        } catch { $recovery.Restore(); throw } finally { $recovery.Dispose() }
+        exit 0
     }
     if ($d.action -eq 'Uninstall') {
         if (-not (Test-Path -LiteralPath $key)) { exit 0 }
@@ -199,6 +300,8 @@ try {
         if ($definition.ImagePath -cne $d.image -or $definition.ObjectName -ine 'LocalSystem' -or $definition.Start -ne 2) {
             throw 'Service definition read-back did not match.'
         }
+        $recovery = New-RecoveryPolicy
+        try { $recovery.Apply() } finally { $recovery.Dispose() }
         Start-Service -Name $d.name
         (Get-Service -Name $d.name).WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
     } catch {
@@ -212,6 +315,16 @@ try {
     }
 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 '@
+# Keep the elevated command within the Windows command line limit even with
+# long Unicode installation paths. Compress the exact in-memory wrapper only.
+if ($wrapper.Length -gt 11700) {
+    $memory = New-Object IO.MemoryStream
+    $gzip = New-Object IO.Compression.GZipStream($memory,[IO.Compression.CompressionMode]::Compress,$true)
+    $raw = [Text.Encoding]::UTF8.GetBytes($wrapper)
+    $gzip.Write($raw,0,$raw.Length); $gzip.Dispose()
+    $packed = [Convert]::ToBase64String($memory.ToArray()); $memory.Dispose()
+    $wrapper = '$bytes=[Convert]::FromBase64String(''' + $packed + '''); $s=New-Object IO.MemoryStream(,$bytes); $z=New-Object IO.Compression.GZipStream($s,[IO.Compression.CompressionMode]::Decompress); $r=New-Object IO.StreamReader($z); & ([scriptblock]::Create($r.ReadToEnd()))'
+}
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($wrapper))
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 $argsForAdmin = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',$encoded)
@@ -223,7 +336,7 @@ if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
     if ($result.ExitCode -ne 0) { throw "Windows SCM $Action failed." }
 }
 $actualService = Get-OwnedService
-if ($Action -eq 'Install') {
+if ($Action -in @('Install','Start','Restart')) {
     if (-not $actualService -or $actualService.Status -ne 'Running') { throw 'The SCM service was not verified running.' }
     Write-Output 'Native Windows service installed. Usage runs after the owner signs in; this window can close.'
 } elseif ($actualService) { throw 'The Windows service is still registered.' }

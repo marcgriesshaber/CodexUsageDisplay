@@ -78,11 +78,25 @@ try {
     if ((Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $protectedFolder)) { throw 'Dry run modified machine state.' }
     Invoke-Manager Install
     Invoke-Manager Status
+    $readback = & $shell -NoProfile -File $manager -Action RecoveryStatus -LegacyAnchor $folder
+    if ($LASTEXITCODE -ne 0 -or $readback -ne 'configured') { throw 'Installer did not recognize the recovery policy.' }
+    $policy = (& "$env:SystemRoot\System32\sc.exe" qfailure $name) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $policy -notmatch '(?s)86400.*5000.*30000.*60000') {
+        throw 'SCM recovery delays do not match the requested policy.'
+    }
     $definition = Get-CimInstance Win32_Service -Filter "Name='$name'"
     $exe = Join-Path $protectedFolder 'CompanionService.exe'
     if ($definition.PathName -notlike ('"' + $exe + '"*') -or $definition.StartName -ne 'LocalSystem' -or
         $definition.StartMode -ne 'Auto' -or $definition.State -ne 'Running') { throw 'Native SCM read-back failed.' }
     if (Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue) { throw 'Setup registered a task instead of SCM.' }
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        Stop-Service -Name $name
+        (Get-Service -Name $name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(15))
+        python (Join-Path $PSScriptRoot 'windows-listener-proof.py') $folder $node
+        if ($LASTEXITCODE -ne 0) { throw 'Windows listener verification failed.' }
+        & $shell -NoProfile -File $manager -Action Restart -LegacyAnchor $folder
+        if ($LASTEXITCODE -ne 0) { throw 'Could not retrofit crash recovery.' }
+    }
     $previous = $definition.ProcessId
     Invoke-Manager Restart
     $definition = Get-CimInstance Win32_Service -Filter "Name='$name'"

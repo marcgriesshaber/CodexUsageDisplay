@@ -413,6 +413,51 @@ function render() {
     }
   }
 }
+// Personal computer only. The phone serves the same static assets but has no
+// access to local service details or the update endpoint.
+let checkUntil = 0, checkError = '';
+function renderCompanion(c) {
+  const card = el('companion'), button = el('companion-check');
+  card.hidden = phone || !c;
+  if (card.hidden) return;
+  const states = {
+    current:['In sync','Checks follow the last confirmed display version, not the latest GitHub release.'],
+    waiting:['Waiting for display','Keep the display online so it can confirm its firmware version.'],
+    ahead:['Companion newer','The companion stays on its current version. Check for display updates below.'],
+    updating:['Updating','Installing the signed update. The companion may briefly disconnect.'],
+    failed:['Update failed','The last update did not finish. Check your connection. Automatic retries are limited to one every five minutes.'],
+    disabled:['Updates off','Run the companion installer to restore automatic updates.'],
+    unreported:['Restart needed','Restart the service or computer to enable the new update controls.'],
+  };
+  const stopped = c.issues?.includes('MANAGED_SERVICE_STOPPED');
+  const [label,hint] = !c.managed ? [stopped ? 'Service stopped' : 'Standalone',
+    c.registeredRelease || stopped ? 'A separate copy is running instead of your installed service. Open the installer and choose the companion service to repair it.' : 'This copy does not update automatically. Use the companion installer to set up a managed service.'] : states[c.updateState] || states.waiting;
+  const warning = !c.managed || ['failed','disabled','unreported'].includes(c.updateState);
+  card.dataset.warning = String(warning);
+  el('companion-state').textContent = label;
+  el('companion-release').textContent = c.release || 'Unknown';
+  el('companion-display').textContent = c.displayRelease || 'Not confirmed';
+  el('companion-auto').textContent = c.autoUpdate == null ? 'Unknown' : c.autoUpdate ? 'On' : 'Off';
+  el('companion-kind').textContent = ({'windows-service':'Windows service',systemd:'Linux user service',launchd:'macOS login service',standalone:'Standalone process'})[c.installation] || 'Managed service';
+  el('companion-time').textContent = c.registeredRelease ? `Installed service: ${c.registeredRelease}` : c.lastUpdate ? `Last updated ${new Date(c.lastUpdate).toLocaleString()}` : c.lastCheck ? `Last checked ${new Date(c.lastCheck).toLocaleString()}` : '';
+  el('companion-guide').hidden = !warning;
+  button.hidden = !c.autoUpdate;
+  const checking = Date.now() < checkUntil;
+  button.disabled = checking || c.updateState === 'updating';
+  button.textContent = c.updateState === 'updating' ? 'Updating…' : checking && !checkError ? 'Check requested' : 'Check for updates';
+  el('companion-hint').textContent = (checking && checkError) || hint;
+}
+el('companion-check').onclick = async () => {
+  if (phone || Date.now() < checkUntil) return;
+  checkUntil = Date.now() + 10000;
+  checkError = '';
+  el('companion-check').disabled = true;
+  try {
+    const r = await fetch('/api/companion/check',{method:'POST',credentials:'same-origin',headers:{'X-Meter-Dashboard':'1'}});
+    if (!r.ok) throw Error();
+  } catch { checkError = 'Could not start a check. Try again shortly.'; }
+  await refresh();
+};
 let refreshSequence = 0;
 async function refresh() {
   const sequence = ++refreshSequence;
@@ -421,11 +466,12 @@ async function refresh() {
     const data = await r.json();
     if (sequence !== refreshSequence || ended) return;
     panels = data.devices;
+    renderCompanion(data.companion);
     reconcileLayouts();
     if (!current()) { selected = (panels.find(d => d.online) || panels[0])?.id || ''; edited = false; }
     el('panel').replaceChildren(...panels.map(d => new Option(`${d.address.replace(/^::ffff:/,'')} · ${d.id.slice(-4)}${d.online?'':' (offline)'}`, d.id, false, d.id === selected)));
     render();
-  } catch { if (sequence !== refreshSequence || ended) return; panels = []; render(); el('feedback').textContent = phone ? 'Display unavailable. Check your Wi-Fi connection.' : 'Companion unavailable. Check that the local service is running.'; }
+  } catch { if (sequence !== refreshSequence || ended) return; panels = []; renderCompanion(null); render(); el('feedback').textContent = phone ? 'Display unavailable. Check your Wi-Fi connection.' : 'Companion unavailable. Check that the local service is running.'; }
 }
 el('panel').onchange = e => {selected=e.target.value;edited=false;render();};
 el('brightness').oninput = () => {edited=true;el('level').textContent=`${el('brightness').value}%`;};

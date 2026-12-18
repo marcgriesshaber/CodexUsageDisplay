@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { displaySettings } from './display-settings.mjs';
+import { companionStatus } from './companion-status.mjs';
 import { createGitHub } from './github.mjs';
 import { createGitHubWidgets } from './github-widgets.mjs';
 import { createHarnessWidgets } from './harness-widgets.mjs';
@@ -145,6 +146,7 @@ const daemonLock = process.platform === "win32"
   ? await acquireSingleInstanceLock({ stateDirectory })
   : null;
 const identity = await loadOrCreateHostIdentity({ stateDirectory });
+const companion = companionStatus();
 let codexCommand;
 let claude = { status: 'not-installed' };
 let lastClaudeOwner;
@@ -400,11 +402,13 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (url.pathname === '/api/display-settings' && request.method === 'POST') {
+  if (['/api/display-settings','/api/companion/check'].includes(url.pathname) && request.method === 'POST') {
     // Buttons submit same-origin requests. A site on another loopback port is not the dashboard.
     if (!isTrustedLocalRequest || request.headers.origin !== `http://${request.headers.host}` ||
         request.headers['x-meter-dashboard'] !== '1') return sendLocalOnly(response);
-    const status = panels.enqueue(url.searchParams.get('id'), url.searchParams.get('action') ?? '');
+    const status = url.pathname === '/api/companion/check'
+      ? (url.search ? 400 : companion.check())
+      : panels.enqueue(url.searchParams.get('id'), url.searchParams.get('action') ?? '');
     return sendJson(response, status, {accepted:status === 202});
   }
   if (request.method !== "GET") {
@@ -436,7 +440,7 @@ const server = http.createServer(async (request, response) => {
     if (!isLoopback && wifiTransportState.enabled) {
       const release = authenticatedDisplayRelease({ nonce, pairingToken: identity.pairingToken,
         release: request.headers['x-meter-release'], proof: request.headers['x-meter-release-proof'] });
-      if (release && process.connected) process.send({ displayRelease: release }, () => {});
+      if (release) companion.observe(release);
       const reportHeader = ['x-meter-settings-v5','x-meter-settings-v4','x-meter-settings-v3','x-meter-settings-v2','x-meter-settings'].find(name => Object.hasOwn(request.headers,name));
       panelHeaders = panels.report(nonce, request.headers[reportHeader], request.headers[`${reportHeader}-proof`], remoteAddress, release);
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
@@ -478,10 +482,13 @@ const server = http.createServer(async (request, response) => {
 
   if (url.pathname === "/healthz") {
     const status = serviceState().status;
+    const details = isTrustedLocalRequest ? companion.snapshot() : null;
+    const degraded = details?.issues.some(code => ['MANAGED_INSTALLATION_CONFLICT','UPDATE_FAILED'].includes(code));
     sendJson(response, status === "error" ? 503 : 200, {
       v: 1,
       release: process.env.METER_COMPANION_RELEASE ?? null,
-      status,
+      status: degraded && status !== 'error' ? 'degraded' : status,
+      ...(details && { ...details, providerStatus:status }),
       transport: {
         mode: transport.mode,
         wifi: wifiTransportState.state,
@@ -535,7 +542,7 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (url.pathname === '/api/display-settings') return sendJson(response, 200, {devices:panels.list()});
+  if (url.pathname === '/api/display-settings') return sendJson(response, 200, {devices:panels.list(), companion:companion.snapshot()});
   if (url.pathname === '/tiles.webp') {
     if (request.headers['transfer-encoding'] || Number(request.headers['content-length'] || 0) !== 0) {
       return sendJson(response, 400, { error: 'bad_request' });

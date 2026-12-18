@@ -60,7 +60,7 @@ class ReleaseInstallTest(unittest.TestCase):
         identity = dict(v=1, hostId='fixture-owner', pairingToken='fixture_' * 6)
         peer = dict(identity, v=2, auth='hmac-sha256', devicePath='/api/device')
         health: dict = dict(v=1, release=None, transport=dict(mode='wifi', wifi='listening', ble='disabled'))
-        usage = dict(service=dict(ownerAuthOnly=True, transports=dict(wifi=dict(bind='0.0.0.0'))), accounts=[])
+        usage: dict = dict(service=dict(ownerAuthOnly=True, transports=dict(wifi=dict(bind='0.0.0.0'))), accounts=[])
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, format, *args): pass
             def do_GET(self):
@@ -85,7 +85,12 @@ class ReleaseInstallTest(unittest.TestCase):
                     for version in [None, '1.2.7']:
                         health['release'] = version
                         self.assertEqual(check(home, server.server_port), version or 'unversioned')
+                    usage['service']['ownerAuthOnly'] = False
+                    self.assertIsNone(installer.external_companion(home, server.server_port))
+                    self.assertTrue(installer.external_companion(home, server.server_port, identity=True, standalone=True))
                     peer['pairingToken'] = 'another_' * 6
+                    self.assertIsNone(installer.external_companion(home, server.server_port, identity=True, standalone=True))
+                    usage['service']['ownerAuthOnly'] = True
                     with self.assertRaisesRegex(ValueError, 'unverified listener'):
                         check(home, server.server_port)
                     self.assertEqual(record.read_bytes(), saved)

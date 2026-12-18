@@ -156,6 +156,9 @@ class SyncTest(unittest.TestCase):
             try:
                 health = lambda: request('127.0.0.1', port, '/healthz')[1]
                 until(lambda: health().get('release') == OLD)
+                until(lambda: health().get('autoUpdate') is True)
+                self.assertTrue(health()['managed'])
+                self.assertNotIn('installation', request(lan, port, '/healthz')[1])
                 nonce = uuid.uuid4().hex
                 self.assertIn(display_request(lan, port, NEW, valid=False, nonce=nonce), (200, 503))
                 self.assertEqual(display_request(lan, port, NEW, nonce=nonce), 401)  # consumed quota nonce
@@ -169,6 +172,8 @@ class SyncTest(unittest.TestCase):
                 self.assertEqual(calls[0], TAG_PATH)
                 if outcome == 'updated':
                     until(lambda: json.loads(state.read_bytes()).get('tag') == NEW and health().get('release') == NEW)
+                    until(lambda: health().get('updateState') == 'current')
+                    self.assertTrue(health()['lastUpdate'])
                 else:
                     phrase = 'Rollback verified' if outcome == 'rollback' else 'Invalid companion release signature'
                     until(lambda: phrase in logs.read_text(errors='replace'))
