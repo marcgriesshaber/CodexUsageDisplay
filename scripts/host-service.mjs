@@ -127,6 +127,7 @@ export async function readiness(fetchHealth = fetch) {
       case "ok":
       case "refreshing": return "ready";
       case "stale": return "degraded (stale usage)";
+      case "degraded": return "degraded (see Device settings > System)";
       default: return "waiting for usable Codex quota";
     }
   } catch {

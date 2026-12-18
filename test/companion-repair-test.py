@@ -170,6 +170,16 @@ class RepairTest(unittest.TestCase):
             helper.communicate.assert_called_once_with(timeout=5)
         self.untouched()
 
+    def test_only_offer_missing_native_policy(self):
+        with (patch.object(Path,'is_file',return_value=True),
+              patch.object(Path,'read_bytes',return_value=b'RecoveryStatus'),
+              patch.dict(i.os.environ, SystemRoot='C:\\Windows'),
+              patch.object(i.subprocess,'run') as probe):
+            for code, output, offered in [(0,b'missing\r\n',True),(0,b'configured',False),(1,b'missing',False)]:
+                probe.return_value=SimpleNamespace(returncode=code, stdout=output)
+                self.assertEqual(i.needs_windows_recovery(HOME,STATE),offered)
+                self.assertIn('RecoveryStatus',probe.call_args.args[0])
+
     def test_native_script_safety_contract(self):
         script = i.WINDOWS_MANAGED_LISTENER
         for required in ('GetOwnerSid', 'WindowsIdentity', 'ImagePath', 'ObjectName', 'Win32_Service',

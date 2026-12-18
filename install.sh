@@ -2,7 +2,7 @@
 # Parse the whole launcher before doing anything when piped into bash.
 {
     set -eu
-    expected='deb48fa5b1a0d8c894eec3f89ab9850a1e8701497b9be79a163fd98c42a35247'
+    expected='2300481cd5ae4a34f7128cdde5b33961959b2fc93ef3af27d6ca9060308de8e7'
     raw='https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
     fail() { printf '%s\n' "$1" >&2; exit 1; }
 
@@ -25,7 +25,7 @@
     bootstrap=$tmp/release-install.py
     verified=false
     # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
-    for ref in main 82b20b312f440a0930f722bc7add8e365834f42f; do
+    for ref in main c26b52123faf03677614c9c133e3dbfc9c8676c1; do
         printf 'CodexMeter: downloading the installer (%s, up to 30 seconds)...\n' "$ref" >&2
         if status=$(curl -q --fail --silent --show-error --max-time 30 \
             --output "$bootstrap" --write-out '%{http_code}' "$raw/$ref/scripts/release-install.py") &&

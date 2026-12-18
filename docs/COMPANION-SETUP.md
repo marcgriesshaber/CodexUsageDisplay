@@ -53,7 +53,7 @@ Open **Device settings → System → Desktop companion** on the computer. Compa
 
 If the page says **Standalone** or **Service stopped**, run the normal launcher and choose **Install the companion service only**. If the port is free, start the installed service. If a separate copy blocks it, review the [recovery choices](COMPANION-REPAIR.md). Cancel leaves the process alone. No factory reset or USB cable is needed. A new Windows service restarts after crashes with delays of 5, 30 and then 60 seconds. A deliberate stop stays stopped.
 
-For diagnostics, local `GET /healthz` separates provider health (`status`) from `managed`, `installation`, `registeredRelease`, `autoUpdate`, `updateState` and `issues`. A functioning standalone process can still serve usage with no automatic updates. These extra fields are not sent to LAN clients.
+For diagnostics, local `GET /healthz` separates provider health (`providerStatus`) from `managed`, `installation`, `registeredRelease`, `autoUpdate`, `updateState` and `issues`. A service conflict or failed update can leave `status` degraded while usage still works. These extra fields are not sent to LAN clients.
 
 ## Use the release launcher
 

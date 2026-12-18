@@ -482,11 +482,13 @@ const server = http.createServer(async (request, response) => {
 
   if (url.pathname === "/healthz") {
     const status = serviceState().status;
+    const details = isTrustedLocalRequest ? companion.snapshot() : null;
+    const degraded = details?.issues.some(code => ['MANAGED_INSTALLATION_CONFLICT','UPDATE_FAILED'].includes(code));
     sendJson(response, status === "error" ? 503 : 200, {
       v: 1,
       release: process.env.METER_COMPANION_RELEASE ?? null,
-      status,
-      ...(isTrustedLocalRequest ? companion.snapshot() : {}),
+      status: degraded && status !== 'error' ? 'degraded' : status,
+      ...(details && { ...details, providerStatus:status }),
       transport: {
         mode: transport.mode,
         wifi: wifiTransportState.state,

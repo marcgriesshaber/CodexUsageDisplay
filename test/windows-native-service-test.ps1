@@ -78,6 +78,8 @@ try {
     if ((Test-Path -LiteralPath $registry) -or (Test-Path -LiteralPath $protectedFolder)) { throw 'Dry run modified machine state.' }
     Invoke-Manager Install
     Invoke-Manager Status
+    $readback = & $shell -NoProfile -File $manager -Action RecoveryStatus -LegacyAnchor $folder
+    if ($LASTEXITCODE -ne 0 -or $readback -ne 'configured') { throw 'Installer did not recognize the recovery policy.' }
     $policy = (& "$env:SystemRoot\System32\sc.exe" qfailure $name) -join "`n"
     if ($LASTEXITCODE -ne 0 -or $policy -notmatch '(?s)86400.*5000.*30000.*60000') {
         throw 'SCM recovery delays do not match the requested policy.'

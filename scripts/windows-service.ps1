@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('Install','Start','Status','Restart','Uninstall','DryRun','CheckLegacy','SuspendLegacy','RestoreLegacy','RemoveLegacy')]
+    [ValidateSet('Install','Start','Status','RecoveryStatus','Restart','Uninstall','DryRun','CheckLegacy','SuspendLegacy','RestoreLegacy','RemoveLegacy')]
     [string]$Action = 'Install',
     [string]$NodePath,
     [string]$LegacyAnchor
@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $sid = $identity.User.Value
 $anchor = Split-Path -Parent $PSScriptRoot
-if ($Action -eq 'Restart' -and $LegacyAnchor) {
+if ($Action -in @('Restart','RecoveryStatus') -and $LegacyAnchor) {
     if (-not [IO.Path]::IsPathRooted($LegacyAnchor)) { throw 'Expected an absolute service anchor.' }
     $anchor = (Resolve-Path -LiteralPath $LegacyAnchor).Path
 }
@@ -84,6 +84,12 @@ if ($Action -in @('CheckLegacy','SuspendLegacy','RestoreLegacy','RemoveLegacy'))
 }
 
 $current = Get-OwnedService
+if ($Action -eq 'RecoveryStatus') {
+    if (-not $current) { throw 'No registered companion service.' }
+    # Do not replace an existing policy chosen by an administrator.
+    if ((Get-ItemProperty -LiteralPath $serviceKey).FailureActions) { 'configured' } else { 'missing' }
+    exit 0
+}
 if ($Action -eq 'Status') {
     if (-not $current) { throw 'The owner Windows service is not registered at this anchor.' }
     Write-Output "Windows service $name`: $($current.Status)."
