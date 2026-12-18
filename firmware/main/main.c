@@ -21,6 +21,7 @@
 #include "meter_display.h"
 #include "meter_orientation.h"
 #include "meter_ui.h"
+#include "meter_automation_store.h"
 #include "meter_phone_trust.h"
 #include "meter_usb_setup.h"
 #include "nvs_flash.h"
@@ -342,6 +343,8 @@ static const char *apply_pending_factory_reset(void)
     if (result == ESP_OK) result = nvs_erase_key(handle, DISPLAY_WIDGETS);
     if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
     if (result == ESP_OK) result = nvs_erase_key(handle, DISPLAY_LINEUP);
+    if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
+    if (result == ESP_OK) result = nvs_erase_key(handle, DISPLAY_AUTOMATION);
     if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;
     if (result == ESP_OK) result = nvs_erase_key(handle, KEY_BINDINGS);
     if (result == ESP_ERR_NVS_NOT_FOUND) result = ESP_OK;

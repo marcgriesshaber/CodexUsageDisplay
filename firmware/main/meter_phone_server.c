@@ -218,6 +218,38 @@ static esp_err_t remember(httpd_req_t *r, const uint8_t session[32])
     esp_lv_adapter_unlock();
     return ok ? issue_cookie(r, token, true) : deny(r);
 }
+/* The automation wire format is canonical, unpadded ASCII, never locale data. */
+static bool automation_parse(const char *text, int v[8])
+{
+    const int maximum[8] = {1, 1439, 1439, 100, 1561, 3600, 1, 1};
+    for (int i = 0; i < 8; ++i) {
+        size_t digits = strspn(text, "0123456789");
+        if (!digits || digits > 4 || (digits > 1 && *text == '0') ||
+            text[digits] != (i == 7 ? '\0' : '-')) return false;
+        v[i] = atoi(text);
+        if (v[i] > maximum[i]) return false;
+        text += digits + 1;
+    }
+    return v[1] != v[2] && v[3] >= 5 && (v[5] == 0 || v[5] >= 3);
+}
+
+static bool automation_action(const char *action, bool capable)
+{
+    int v[8];
+    char text[40];
+    if (!strncmp(action, "schedule-", 9)) {
+        int n = snprintf(text, sizeof(text), "%s-0-0-0", action + 9);
+        return capable && n > 0 && (size_t)n < sizeof(text) && automation_parse(text, v);
+    }
+    if (!strncmp(action, "carousel-", 9)) {
+        const char *value = action + 9;
+        size_t n = strspn(value, "0123456789");
+        return capable && n > 0 && n <= 4 && !value[n] && (n == 1 || *value != '0') &&
+               (atoi(value) == 0 || (atoi(value) >= 3 && atoi(value) <= 3600));
+    }
+    return true; /* Other actions retain the runtime's existing validation. */
+}
+
 static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
 {
 
@@ -230,7 +262,11 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
         return deny(r);
     }
     bool ok = true;
-    char report[200];
+    char report[200], automation[40];
+    int av[8];
+    int an = meter_ui_automation_state(automation, sizeof(automation));
+    bool automation_ok = an > 0 && (size_t)an < sizeof(automation) &&
+                         automation[an] == 0 && strlen(automation) == (size_t)an && automation_parse(automation, av);
     meter_github_t gh = {0};
     int n = -1;
     if (r->method == HTTP_POST) {
@@ -238,7 +274,7 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
         ok = httpd_req_get_url_query_str(r, query, sizeof(query)) == ESP_OK &&
              httpd_query_key_value(query, "id", id, sizeof(id)) == ESP_OK && !strcmp(id, "local") &&
              httpd_query_key_value(query, "action", action, sizeof(action)) == ESP_OK &&
-             meter_ui_remote_action(action);
+             automation_action(action, automation_ok) && meter_ui_remote_action(action);
     } else {
         n = meter_ui_remote_state(report, sizeof(report), "-", true);
         gh = *meter_github_view();
@@ -301,6 +337,18 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
         if (*gh.login) cJSON_AddStringToObject(account, "login", gh.login);
         if (gh.authenticated) cJSON_AddBoolToObject(account, "authenticated", true);
         if (*gh.code) cJSON_AddStringToObject(account, "code", gh.code);
+    }
+    if (automation_ok) {
+        cJSON *a = cJSON_AddObjectToObject(d, "automation");
+        if (!a) { cJSON_Delete(root); return ESP_ERR_NO_MEM; }
+        cJSON_AddBoolToObject(a, "enabled", av[0]);
+        cJSON_AddNumberToObject(a, "start", av[1]);
+        cJSON_AddNumberToObject(a, "end", av[2]);
+        cJSON_AddNumberToObject(a, "cap", av[3]);
+        cJSON_AddNumberToObject(a, "zone", av[4]);
+        cJSON_AddNumberToObject(a, "seconds", av[5]);
+        cJSON_AddBoolToObject(a, "clock", av[6]);
+        cJSON_AddBoolToObject(a, "active", av[7]);
     }
     cJSON_AddStringToObject(d, "address", address);
     cJSON_AddBoolToObject(d, "online", true);

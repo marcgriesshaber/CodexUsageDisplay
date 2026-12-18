@@ -297,6 +297,103 @@ el('key-save').onclick = () => sendAction('key-' + keyDraft);
 el('identify-key').onclick = () => sendAction('identify-key');
 
 
+// Keep each display's unsaved values independent of polling and other displays.
+const automationDrafts = new Map();
+const automationFields = {
+  schedule:['start','end','cap','zone','offset'], carousel:['seconds']
+};
+function automationValue(a, kind) {
+  return kind === 'schedule' ? [a.enabled,a.start,a.end,a.cap,a.zone] : [a.seconds];
+}
+function automationEditor(d, kind) {
+  const key = d.id + ':' + kind;
+  if (!automationDrafts.has(key)) automationDrafts.set(key, {dirty:false, waiting:null, message:''});
+  return automationDrafts.get(key);
+}
+const timeText = n => `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
+function renderAutomation(d, ready) {
+  const a = d?.automation;
+  for (const kind of ['schedule','carousel']) {
+    el(kind+'-settings').hidden = !a;
+    if (!a) continue;
+    const q = automationEditor(d,kind), saved = JSON.stringify(automationValue(a,kind));
+    if (q.waiting && ready) {
+      q.message = saved === q.waiting ? 'Saved on this display.' : 'Not confirmed by the display. Review your values and retry.';
+      if (saved === q.waiting) q.dirty = false;
+      q.waiting = null;
+    }
+    if (!q.dirty) {
+      q.on = kind === 'schedule' ? a.enabled : a.seconds > 0;
+      q.values = kind === 'schedule' ? {start:timeText(a.start ?? 1320),end:timeText(a.end ?? 420),cap:String(a.cap ?? 10),zone:a.zone ? 'fixed':'berlin',offset:String(a.zone ? a.zone-721:0)} : {seconds:String(a.seconds || 15)};
+    }
+    for (const field of automationFields[kind]) {
+      const input = el(kind+'-'+field);
+      input.setAttribute('aria-describedby',kind+'-state');
+      input.setAttribute('aria-invalid',String(q.invalid === field));
+      if (input.value !== q.values[field]) input.value = q.values[field];
+      input.disabled = !ready || !!q.waiting || !q.on;
+    }
+    const toggle = el(kind+'-switch');
+    toggle.setAttribute('aria-checked',String(!!q.on));
+    toggle.disabled = !ready || !!q.waiting;
+    el(kind+'-save').disabled = !ready || !!q.waiting || !q.dirty;
+    el(kind+'-state').textContent = !d.online ? 'Display offline. Reconnect to save.' : d.stale ? 'Settings are stale. Waiting for fresh display readback…' : !ready || q.waiting ? 'Waiting for display confirmation…' : q.message || (q.dirty ? 'Unsaved changes' : 'Saved on this display.');
+  }
+  if (a) {
+    el('schedule-offset-wrap').hidden = el('schedule-zone').value !== 'fixed';
+    el('schedule-live').textContent = !a.enabled ? 'Reported by display · Schedule off' : !a.clock ? 'Reported by display · Waiting for clock synchronization' : a.active ? 'Reported by display · Scheduled dimming active' : 'Reported by display · Clock ready; outside scheduled hours';
+  }
+}
+for (const kind of ['schedule','carousel']) {
+  const edit = () => {
+    const d = current(); if (!d?.automation) return;
+    const q = automationEditor(d,kind);
+    q.dirty = true; q.message = ''; q.invalid = null;
+    for (const field of automationFields[kind]) {
+      q.values[field] = el(kind+'-'+field).value;
+      el(kind+'-'+field).removeAttribute('aria-invalid');
+    }
+    render();
+  };
+  for (const field of automationFields[kind]) el(kind+'-'+field).addEventListener('input',edit);
+  el(kind+'-switch').onclick = () => {
+    const d = current(); if (!d?.automation) return;
+    const q = automationEditor(d,kind); q.on = !q.on; edit();
+  };
+  el(kind+'-form').onsubmit = async event => {
+    event.preventDefault();
+    const d = current(); if (!d?.automation || !d.online || d.stale || d.pending || sending || layouts.has(d.id)) return;
+    const q = automationEditor(d,kind); if (!q.dirty || q.waiting) return;
+    const fail = (field,message) => { q.invalid=field; q.message=message; render(); el(kind+'-'+field).focus(); };
+    const integer = (field,min,max) => /^-?\d+$/.test(q.values[field]) && Number(q.values[field]) >= min && Number(q.values[field]) <= max;
+    let action, expected;
+    if (kind === 'schedule' && !q.on) {
+      // Disabling must work even if an unfinished edit is invalid.
+      const {start,end,cap,zone} = d.automation;
+      expected = [false,start,end,cap,zone];
+      action = `schedule-0-${start}-${end}-${cap}-${zone}`;
+    } else if (kind === 'schedule') {
+      const minutes = value => /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? Number(value.slice(0,2))*60+Number(value.slice(3)) : NaN;
+      const start = minutes(q.values.start), end = minutes(q.values.end);
+      if (!Number.isFinite(start)) return fail('start','Choose a valid start time.');
+      if (!Number.isFinite(end) || start === end) return fail('end','Choose a different, valid end time.');
+      if (!integer('cap',5,100)) return fail('cap','Enter a whole brightness percent from 5 to 100.');
+      if (q.values.zone === 'fixed' && !integer('offset',-720,840)) return fail('offset','Enter a whole UTC offset from −720 to +840 minutes.');
+      const cap = Number(q.values.cap), zone = q.values.zone === 'fixed' ? Number(q.values.offset)+721 : 0;
+      expected = [!!q.on,start,end,cap,zone];
+      action = `schedule-${q.on?1:0}-${start}-${end}-${cap}-${zone}`;
+    } else {
+      if (q.on && !integer('seconds',3,3600)) return fail('seconds','Enter a whole interval from 3 to 3600 seconds.');
+      if (q.on && (!validPages(d) || d.pages.length < 2)) return fail('seconds','Add at least two active widgets before enabling the carousel.');
+      const seconds = q.on ? Number(q.values.seconds) : 0;
+      expected = [seconds]; action = `carousel-${seconds}`;
+    }
+    q.waiting = JSON.stringify(expected); q.message = ''; q.invalid = null;
+    await sendAction(action);
+    // sendAction refreshes readback, retaining this display's draft on rejection.
+  };
+}
+
 const dialog = el('github-dialog'), githubCard = el('github-settings'), accountPage = githubCard.parentElement;
 let wanted = null;
 function requestWidget(key) {
@@ -377,8 +474,9 @@ el('github-off').onclick = () => sendAction('gh-off');
 
 function render() {
   const d = current(), draft = layouts.get(d?.id);
-  const ready = d?.online && !d.pending && !sending && !draft;
+  const ready = d?.online && !d.stale && !d.pending && !sending && !draft;
   renderWidgets(draft ? {...d,pages:draft.desired} : d, ready || !!(draft && d.online));
+  renderAutomation(d, ready);
   renderKey(d, ready);
   renderGithub(d, ready);
   el('picker').hidden = panels.length < 2;

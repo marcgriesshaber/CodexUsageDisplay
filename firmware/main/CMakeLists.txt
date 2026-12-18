@@ -46,6 +46,7 @@ idf_component_register(
         "meter_provisioning.c"
         "meter_setup_dns.c"
         "meter_ui.c"
+        "meter_automation_store.c"
         "meter_glow_ring.c"
         "meter_ring_gradient.c"
         "fonts/meter_font_digits_84.c"

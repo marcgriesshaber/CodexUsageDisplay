@@ -15,6 +15,11 @@ void meter_ui_create(lv_display_t *display);
 void meter_ui_configure_display(meter_display_preferences_t prefs,
                                 meter_ui_save_display_t save, const char *version);
 int meter_ui_initial_brightness(void);
+/* Call under the display lock. Returns snprintf length (excluding NUL) for
+ * S-START-END-CAP-ZONE-SECONDS-CLOCK-ACTIVE, all unpadded ASCII decimals.
+ * Remote actions: schedule-S-START-END-CAP-ZONE and carousel-SECONDS.
+ * Each changes only its own settings; invalid/noncanonical input is rejected. */
+int meter_ui_automation_state(char *dst, size_t size);
 /* Call under the display lock. No network I/O or credential material. */
 bool meter_ui_remote_action(const char *action);
 int meter_ui_remote_state(char *dst, size_t size, const char *ack, bool ok);

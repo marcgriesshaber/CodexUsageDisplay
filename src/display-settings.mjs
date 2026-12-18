@@ -3,7 +3,7 @@ import { createCipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:c
 // A boot session identifies one live panel even when several share a host/pairing key.
 // Never persist commands across a restart/re-pair; never infer settings from quota.
 const LIVE = 75_000, WAIT = 145_000;
-const reportPattern = /^([a-f0-9]{16}):(\d{1,3}):([01]):([01]):(\d{1,3}):(\d{1,2}):(\d{1,2}):([a-f0-9]{16}|-):([01]):([A-Za-z0-9 .?!-]{1,80})(?::([a-zA-Z]{1,27})(?::([0npfbrutsld]{3}))?)?(?:\|([0-9]{1,10})\|(-|gh-[a-zA-Z0-9-]{1,44})(?:\|([a-zA-Z]))?)?(?![\s\S])/;
+const reportPattern = /^([a-f0-9]{16}):(\d{1,3}):([01]):([01]):(\d{1,3}):(\d{1,2}):(\d{1,2}):([a-f0-9]{16}|-):([01]):([A-Za-z0-9 .?!-]{1,80})(?::([a-zA-Z]{1,27})(?::([0npfbrutsld]{3}))?)?(?:\|([0-9]{1,10})\|(-|gh-[a-zA-Z0-9-]{1,44})(?:\|([a-zA-Z])(?:\|([0-9-]{15,32}))?)?)?(?![\s\S])/;
 const widgets = 'ahmngctoldxFBHRPMCSATz';
 const layout = (pages, expanded) => /[rb]/.test(pages) && new Set(pages).size === pages.length &&
   [...pages].every(k => 'rbpvi'.includes(k) || (expanded && widgets.includes(k)));
@@ -48,7 +48,17 @@ function githubHeaders(key, nonce, sequence, g) {
 export function settingsProof(key, kind, nonce, text) {
   return createHmac('sha256', key).update(`codex-meter-v2\nsettings-${kind}\n${nonce}\n${text}`).digest('hex');
 }
+function automationState(text) {
+  if (!/^(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-[01]-[01](?![\s\S])/.test(text ?? '')) return;
+  const [enabled,start,end,cap,zone,seconds,clock,active] = text.split('-').map(Number);
+  if (enabled > 1 || start > 1439 || end > 1439 || start === end || cap < 5 || cap > 100 || zone > 1561 || (seconds !== 0 && (seconds < 3 || seconds > 3600))) return;
+  return {enabled:!!enabled,start,end,cap,zone,seconds,clock:!!clock,active:!!active};
+}
 function permitted(action, s) {
+  if (typeof action !== 'string') return false;
+  if (action.startsWith('schedule-')) return !!s.automation && !!automationState(action.slice(9) + '-0-0-0');
+  if (action.startsWith('carousel-')) return !!s.automation && /^carousel-(?:0|[3-9]|[1-9]\d{1,2}|[12]\d{3}|3[0-5]\d{2}|3600)(?![\s\S])/.test(action);
+
   if (s.v4 && action.startsWith('pages-')) return layout(action.slice(6), s.widgets === 5);
   if (action === 'identify-key' || /^key-[0npfbrutsld]{3}$/.test(action)) return !!s.bindings;
   if (/^brightness-(?:[5-9]|[1-9]\d|100)$/.test(action) || /^night-[01]$/.test(action)) return true;
@@ -80,6 +90,7 @@ export function displaySettings(key, clock = Date.now, github, provider) {
       if (!d || !fresh(d)) return 409;
       expire(d);
       if (d.pending) return 409;
+      if (typeof action !== 'string') return 400;
       if (d.v4 && action.startsWith('gh-')) {
         if (!github.action(action)) return 400;
         if (provider) provider({state:'off'},'');
@@ -90,11 +101,13 @@ export function displaySettings(key, clock = Date.now, github, provider) {
       return 202;
     },
     report(nonce, text, mac, address, release) {
-      if (!/^[a-f0-9]{32}$/.test(nonce) || typeof text !== 'string' || text.length > 255 || !/^[a-f0-9]{64}$/.test(mac ?? '')) return;
+      if (!/^[a-f0-9]{32}$/.test(nonce) || typeof text !== 'string' || text.length > 319 || !/^[a-f0-9]{64}$/.test(mac ?? '')) return;
       const m = reportPattern.exec(text);
       if (!m || !timingSafeEqual(Buffer.from(mac,'hex'), Buffer.from(settingsProof(key,'report',nonce,text),'hex'))) return;
-      const [,id,b,n,a,f,index,count,ack,ok,ota,pages,bindings,sequence,action,active] = m;
+      const [,id,b,n,a,f,index,count,ack,ok,ota,pages,bindings,sequence,action,active,automationText] = m;
       if (active && (!provider || !('rbspvi'+widgets).includes(active))) return;
+      const automation = automationText === undefined ? undefined : automationState(automationText);
+      if (automationText !== undefined && !automation) return;
       const v4 = sequence !== undefined;
       if (v4 && (!github || !pages || +sequence > 0xffffffff)) return;
       if (pages && (!layout(pages,active) || (!v4 && /[pvi]/.test(pages)))) return;
@@ -128,9 +141,12 @@ export function displaySettings(key, clock = Date.now, github, provider) {
       if (active) d.widgets = 5; else delete d.widgets;
       expire(d);
       if (ack === d.pending?.id) { d.result = ok === '1' ? 'Display acknowledged' : 'Display could not apply the request'; d.pending = null; }
-      Object.assign(d,{brightness:+b, night:n==='1', autoDim:a==='1', flags:+f,index:+index,count:+count,ota,pages,bindings,address,release,seen:clock()});
+      Object.assign(d,{automation,brightness:+b, night:n==='1', autoDim:a==='1', flags:+f,index:+index,count:+count,ota,pages,bindings,address,release,seen:clock()});
       devices.delete(id); devices.set(id,d);
       if (devices.size > 16) devices.delete(devices.keys().next().value);
+      if (d.pending && /^(schedule|carousel)-/.test(d.pending.action) && !permitted(d.pending.action, d)) {
+        d.pending = null; d.result = 'Display no longer supports this request';
+      }
       if (!d.pending) return extra;
       const command = `${id}:${d.pending.id}:${d.pending.action}`;
       return {...extra,'X-Meter-Command':command,'X-Meter-Command-Proof':settingsProof(key,'command',nonce,command)};

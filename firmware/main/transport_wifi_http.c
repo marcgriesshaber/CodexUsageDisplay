@@ -185,7 +185,7 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
         esp_fill_random(bytes, sizeof(bytes));
         bytes_to_hex(bytes, sizeof(bytes), panel_session);
     }
-    char report[288], proof[65];
+    char report[320], proof[65], automation[40];
     memcpy(report, panel_session, 16);
     report[16] = ':';
     if (esp_lv_adapter_lock(100) != ESP_OK) return;
@@ -193,10 +193,20 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
     int extra = 0;
     if (n > 0 && n < 180) extra = meter_github_request(report + 17 + n, sizeof(report) - 17 - n);
     char active = meter_widget_active();
+    int automation_n = meter_ui_automation_state(automation, sizeof(automation));
     esp_lv_adapter_unlock();
     if (extra <= 0 || (size_t)(n + extra) >= sizeof(report) - 19) return;
     size_t pos = 17 + n + extra;
     snprintf(report + pos, sizeof(report)-pos, "|%c", active);
+    size_t v5_end = pos + 2;
+    if (automation_n > 0 && (size_t)automation_n < sizeof(automation)) {
+        int added = snprintf(report + v5_end, sizeof(report) - v5_end, "|%s", automation);
+        if (added > 0 && (size_t)added < sizeof(report) - v5_end && settings_mac("report", nonce, report, proof)) {
+            esp_http_client_set_header(client, "X-Meter-Settings-V6", report);
+            esp_http_client_set_header(client, "X-Meter-Settings-V6-Proof", proof);
+        }
+        report[v5_end] = 0;
+    }
     if (!settings_mac("report", nonce, report, proof)) return;
     esp_http_client_set_header(client, "X-Meter-Settings-V5", report);
     esp_http_client_set_header(client, "X-Meter-Settings-V5-Proof", proof);

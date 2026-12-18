@@ -61,6 +61,7 @@ void meter_phone_status(char url[160], char code[5], char message[96])
 /* Ring animations run 600 ms; never wait for looping animations longer than this. */
 #define SCREENSHOT_ANIMATION_LIMIT_MS 3000
 
+int simulator_brightness = -1;
 void meter_ui_simulator_set_page(uint8_t page);
 
 typedef enum {
@@ -839,6 +840,11 @@ int main(int argc, char **argv)
                 if (ota_success) meter_ui_simulator_set_page(0);
                 render_fixture(&state);
 #endif
+            } else if (!strcmp(interaction_op, "automation")) {
+                char automation[48];
+                meter_ui_automation_state(automation, sizeof(automation));
+                printf("Automation: %s %c %d %s\n", interaction_arg, meter_widget_active(),
+                       simulator_brightness, automation);
             } else if (!strcmp(interaction_op, "remote")) {
                 printf("Remote fixture: %s %d\n", interaction_arg, meter_ui_remote_action(interaction_arg));
             } else if (!strcmp(interaction_op, "page")) {
