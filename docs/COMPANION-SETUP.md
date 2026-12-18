@@ -47,6 +47,14 @@ This temporary local page uses HTTP: the PIN, session and remembered credential 
 
 The simplest setup uses one computer. An always-on Linux computer with systemd or a Mac mini can also host the companion over Ethernet. The display needs **2.4 GHz Wi-Fi** and must be able to reach the host. Ethernet and Wi-Fi on the same router normally work. Avoid isolated guest networks and never expose the LAN endpoint to the internet or forward its port.
 
+## Repair the companion
+
+Open **Device settings → System → Desktop companion** on the computer. Compare the running version with the last authenticated display version. **Check for updates** asks the local service to catch up to that version, not to an unrelated GitHub release. The service checks after display contact, at startup and every six hours. It remembers the reported version and time for up to seven days of offline catch-up. A failed transfer keeps the previous release; attempts are spaced at least five minutes apart. After upgrading from an older supervisor, restart the service or computer once if **Restart needed** appears.
+
+If the page says **Standalone** or **Service stopped**, run the normal launcher and choose **Install the companion service only**. If the port is free, start the installed service. If a separate copy blocks it, review the [recovery choices](COMPANION-REPAIR.md). Cancel leaves the process alone. No factory reset or USB cable is needed. A new Windows service restarts after crashes with delays of 5, 30 and then 60 seconds. A deliberate stop stays stopped.
+
+For diagnostics, local `GET /healthz` separates provider health (`status`) from `managed`, `installation`, `registeredRelease`, `autoUpdate`, `updateState` and `issues`. A functioning standalone process can still serve usage with no automatic updates. These extra fields are not sent to LAN clients.
+
 ## Use the release launcher
 
 Run the normal launcher and choose **Install the companion service only**. For a managed installation, it compares the installed version with the latest stable companion and offers **Update OLD to NEW** only when a newer version is available. Keeping the current service does not download the package or restart anything. A stopped service can still be started when GitHub is unreachable.

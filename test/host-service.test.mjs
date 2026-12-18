@@ -173,6 +173,16 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   assert.equal(status, "ready", logs);
   const { service } = await (await fetch(`http://127.0.0.1:${port}/api/usage`)).json();
   assert.equal(service.pollIntervalMs, 300000);
+  const health = await (await fetch(healthURL)).json();
+  assert.equal(health.managed, false);
+  assert.ok(health.issues.includes('UNMANAGED_INSTANCE'));
+  const origin = `http://127.0.0.1:${port}`;
+  const post = (from, query='') => fetch(origin + '/api/companion/check' + query, {
+    method:'POST', headers:{Origin:from,'X-Meter-Dashboard':'1'}
+  });
+  assert.equal((await post('https://unrelated.invalid')).status,403);
+  assert.equal((await post(origin,'?version=1.3.6')).status,400);
+  assert.equal((await post(origin)).status,409);
   const duplicate = run();
   duplicate.stdout.resume();
   duplicate.stderr.resume();

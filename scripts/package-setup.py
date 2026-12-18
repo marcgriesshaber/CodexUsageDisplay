@@ -51,6 +51,7 @@ src/background-process.mjs
 src/ble-helper-supervisor.mjs
 src/claude-usage.mjs
 scripts/claude-statusline.mjs
+src/companion-status.mjs
 src/daemon.mjs
 src/daemon-worker.mjs
 src/device-payload.mjs
