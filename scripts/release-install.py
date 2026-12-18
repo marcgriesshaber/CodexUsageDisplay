@@ -851,6 +851,23 @@ def windows_service(anchor, action, *args):
         raise ValueError(f'Windows SCM operation failed: {action}')
 
 
+def needs_windows_recovery(home, state):
+    # No extra menu for preview, simulated or non-native installations. Never
+    # assume a missing policy if the service or its registry key is inaccessible.
+    anchor = home / state['anchor']
+    manager = home / state['slot'] / 'scripts/windows-service.ps1'
+    if not (anchor / '.windows-service.json').is_file() or not manager.is_file():
+        return False
+    try:
+        if b'RecoveryStatus' not in manager.read_bytes():
+            return False
+        result = subprocess.run(windows_command(manager, '-Action', 'RecoveryStatus', '-LegacyAnchor', str(anchor)),
+                                env=windows_env(), capture_output=True, timeout=10)
+        return result.returncode == 0 and result.stdout.strip() == b'missing'
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def windows_env():
     # Windows PowerShell must load its own built-in modules, not PowerShell 7's.
     return {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}
@@ -1111,9 +1128,7 @@ def run(args, token=None):
             options: list[tuple[str | None, str]]
             # The stable service entry stays in its original slot. Use the
             # updated manager with that original anchor for opt-in SCM repair.
-            manager = owner / state['slot'] / 'scripts/windows-service.ps1'
-            recovery = (WINDOWS and running and not pending and manager.is_file()
-                        and b'New-RecoveryPolicy' in manager.read_bytes())
+            recovery = WINDOWS and running and not pending and needs_windows_recovery(owner, state)
             if running:
                 if not offered and not recovery:
                     print(f'The companion service is already running ({tag}).')
