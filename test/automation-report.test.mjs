@@ -56,7 +56,7 @@ int main(int argc,char **argv) {mode=argc>1?atoi(argv[1]):0;report_settings(NULL
     for (const mode of [0,1,2]) {
       const run=spawnSync(binary,[String(mode)],{encoding:'utf8'});
       assert.equal(run.status,0,run.stderr);
-      const headers=Object.fromEntries(run.stdout.trim().split('\n').map(l=>l.split('\t')));
+      const headers=Object.fromEntries(run.stdout.trimEnd().split(/\r?\n/).map(l=>l.split('\t')));
       const v5=headers['X-Meter-Settings-V5'];
       assert.ok(v5.endsWith('|r'));
       if(mode===0) assert.equal(headers['X-Meter-Settings-V6'],v5+'|1-1439-1438-100-1561-3600-1-1');
