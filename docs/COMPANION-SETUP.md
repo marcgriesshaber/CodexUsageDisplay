@@ -16,7 +16,7 @@ On the companion computer open `http://127.0.0.1:8787/` → **Device settings**.
 - **Software update:** check for a signed update and review an offered installation on the display. Confirm installation there.
 - **System:** view the reported release or open the factory-reset confirmation on the display. Nothing is erased from the browser.
 
-All three automations are off by default. Choose [Save schedule](assets/companion/dimming.png), [Save offline dimming](assets/companion/offline.png) or [Save carousel](assets/companion/carousel.png) and wait for confirmation. The display remembers your settings and runs them with the browser closed. If the controls are missing, update both the display and the desktop companion and reload the editor.
+All three automations are off by default. Turn one on to reveal its fields, then choose [Save schedule](assets/companion/dimming.png), [Save offline dimming](assets/companion/offline.png) or [Save carousel](assets/companion/carousel.png) and wait for confirmation. Switching it off hides the fields and sends the change immediately. The display remembers your settings and runs them with the browser closed. If the switches are missing, update both the display and the desktop companion and reload the editor.
 
 Add, remove or reorder several pages in a row on desktop or phone. The preview changes immediately. While the display is busy, the editor combines further edits and sends just the latest order after confirmation. Keep the editor open until **Layout saved on display** appears. If the display rejects a change, check the reported order and retry.
 

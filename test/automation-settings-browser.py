@@ -61,6 +61,14 @@ def run(browser, screenshots):
 
         page.goto(BASE + ('/phone/settings' if phone else '/settings') + '#appearance')
         expect(page.locator('#schedule-switch')).to_be_enabled()
+        for kind in ['schedule', 'offline']:
+            expect(page.locator('#'+kind+'-form')).to_be_hidden()
+            expect(page.locator('#'+kind+'-save')).to_be_hidden()
+        page.locator('#schedule-switch').click()
+        expect(page.locator('#schedule-form')).to_be_visible()
+        page.locator('#schedule-switch').click()
+        expect(page.locator('#schedule-form')).to_be_hidden()
+        assert not actions
         if screenshots:
             screenshots.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(screenshots / f'{width}-schedule-before.png'), full_page=True)
@@ -112,7 +120,8 @@ def run(browser, screenshots):
         assert actions[-1][1].endswith('-1561')
         page.locator('#schedule-cap').fill('')
         page.locator('#schedule-switch').click()
-        page.locator('#schedule-save').click()
+        expect(page.locator('#schedule-form')).to_be_hidden()
+        expect(page.locator('#schedule-switch')).to_be_enabled()
         expect(page.locator('#schedule-state')).to_contain_text('Saved')
         assert actions[-1][1] == 'schedule-0-1320-420-10-1561'
         # Offline dimming has its own draft and confirmed readback.
@@ -169,7 +178,8 @@ def run(browser, screenshots):
         assert actions[-1][1] == 'offline-1-5'
         page.locator('#offline-minutes').fill('')
         page.locator('#offline-switch').click()
-        page.locator('#offline-save').click()
+        expect(page.locator('#offline-form')).to_be_hidden()
+        expect(page.locator('#offline-switch')).to_be_enabled()
         expect(page.locator('#offline-state')).to_contain_text('Saved')
         assert actions[-1][1] == 'offline-0-5'
         devices[0]['stale'] = True
@@ -191,6 +201,8 @@ def run(browser, screenshots):
         expect(page.locator('#offline-settings')).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.goto(BASE + ('/phone/settings' if phone else '/settings') + '#widgets')
+        expect(page.locator('#carousel-switch')).to_be_enabled()
+        expect(page.locator('#carousel-form')).to_be_hidden()
         page.locator('#carousel-switch').click()
         page.locator('#carousel-seconds').fill('2')
         page.locator('#carousel-save').click()
@@ -209,10 +221,22 @@ def run(browser, screenshots):
         if screenshots:
             page.locator('#carousel-settings').screenshot(path=str(screenshots / f'{width}-interval.png'))
             page.screenshot(path=str(screenshots / f'{width}-carousel.png'), full_page=True)
+        reject = True
         page.locator('#carousel-switch').click()
-        page.locator('#carousel-save').click()
+        expect(page.locator('#carousel-state')).to_contain_text('Not confirmed')
+        expect(page.locator('#carousel-form')).to_be_visible()
+        expect(page.locator('#carousel-switch')).to_have_attribute('aria-checked','true')
+        reject = False
+        page.locator('#carousel-switch').click()
+        expect(page.locator('#carousel-form')).to_be_hidden()
+        expect(page.locator('#carousel-switch')).to_be_enabled()
         expect(page.locator('#carousel-state')).to_contain_text('Saved')
         assert actions[-1][1] == 'carousel-0'
+        poll()
+        expect(page.locator('#carousel-seconds')).to_be_hidden()
+        expect(page.locator('#carousel-save')).to_be_hidden()
+        if screenshots:
+            page.screenshot(path=str(screenshots / f'{width}-carousel-off.png'), full_page=True)
         devices[0]['stale'] = True
         poll()
         expect(page.locator('#carousel-switch')).to_be_disabled()

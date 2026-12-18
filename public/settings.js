@@ -321,7 +321,8 @@ function renderAutomation(d, ready) {
     const q = automationEditor(d,kind), saved = JSON.stringify(automationValue(a,kind));
     if (q.waiting && ready) {
       q.message = saved === q.waiting ? 'Saved on this display.' : 'Not confirmed by the display. Review your values and retry.';
-      if (saved === q.waiting) q.dirty = false;
+      // Reopen the reported settings when the display rejects a switch-off.
+      if (saved === q.waiting || !q.on) q.dirty = false;
       q.waiting = null;
     }
     if (!q.dirty) {
@@ -336,6 +337,9 @@ function renderAutomation(d, ready) {
       input.disabled = !ready || !!q.waiting || !q.on;
     }
     const toggle = el(kind+'-switch');
+    el(kind+'-form').hidden = !q.on;
+    toggle.setAttribute('aria-controls',kind+'-form');
+    toggle.setAttribute('aria-busy',String(!!q.waiting));
     toggle.setAttribute('aria-checked',String(!!q.on));
     toggle.disabled = !ready || !!q.waiting;
     el(kind+'-save').disabled = !ready || !!q.waiting || !q.dirty;
@@ -361,7 +365,14 @@ for (const kind of ['schedule','carousel','offline']) {
   for (const field of automationFields[kind]) el(kind+'-'+field).addEventListener('input',edit);
   el(kind+'-switch').onclick = () => {
     const d = current(); if (!d?.automation) return;
-    const q = automationEditor(d,kind); q.on = !q.on; edit();
+    const q = automationEditor(d,kind);
+    q.on = !q.on;
+    // Closing an unsaved draft must not send a redundant device command.
+    if (!q.on && !automationValue(d.automation,kind)[0]) {
+      q.dirty = false; q.invalid = null; q.message = ''; render(); return;
+    }
+    edit();
+    if (!q.on) el(kind+'-form').requestSubmit();
   };
   el(kind+'-form').onsubmit = async event => {
     event.preventDefault();
