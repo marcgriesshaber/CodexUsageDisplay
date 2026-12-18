@@ -1,4 +1,8 @@
 #include "meter_ui.h"
+#include "meter_automation.h"
+#ifndef METER_UI_SIMULATOR
+#include "meter_automation_store.h"
+#endif
 #include "github_mark.h"
 #include "meter_rotation.h"
 #include "meter_key.h"
@@ -88,6 +92,54 @@ static const char *TAG = "meter_ui";
 static lv_obj_t *settings_page, *settings_value;
 static uint8_t active_brightness = CONFIG_METER_BRIGHTNESS;
 static bool night_mode;
+static meter_automation_t automation = METER_AUTOMATION_INITIALIZER;
+static bool automation_loaded;
+static meter_automation_connection_t companion_connection;
+
+void meter_ui_connection(bool connected)
+{
+    meter_automation_connection(&companion_connection, connected,
+        (uint64_t)esp_timer_get_time() / 1000ULL);
+}
+
+static int offline_brightness(int brightness)
+{
+    /* Automatic recovery can advertise setup throughout a long outage. Only
+     * lift this limit while the owner is actually using device settings. */
+    bool editing = settings_page && !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+    return meter_automation_offline_brightness(automation, &companion_connection,
+        (uint64_t)esp_timer_get_time() / 1000ULL, editing, brightness);
+}
+static uint32_t carousel_since;
+static void carousel_cancel(void);
+static void automation_tick(lv_timer_t *timer);
+static int applied_brightness = -1;
+
+static void automation_load(void)
+{
+    if (automation_loaded) return;
+#ifndef METER_UI_SIMULATOR
+    automation = meter_automation_load();
+#endif
+    automation_loaded = true;
+}
+
+static bool automation_save(meter_automation_t value)
+{
+#ifdef METER_UI_SIMULATOR
+    (void)value;
+    return true;
+#else
+    return meter_automation_save(value);
+#endif
+}
+
+int meter_ui_automation_state(char *dst, size_t size)
+{
+    automation_load();
+    return meter_automation_state(dst, size, automation, time(NULL));
+}
+
 static bool light_mode;
 static lv_obj_t *theme_root;
 
@@ -155,7 +207,8 @@ void meter_ui_configure_display(meter_display_preferences_t prefs,
 
 int meter_ui_initial_brightness(void)
 {
-    return night_mode && active_brightness > 20 ? 20 : active_brightness;
+    automation_load();
+    return offline_brightness(meter_automation_brightness(automation, time(NULL), active_brightness, night_mode, false, 0));
 }
 
 LV_FONT_DECLARE(meter_font_digits_84);
@@ -549,6 +602,7 @@ void meter_github_receive(uint32_t sequence, const meter_github_t *data)
 
 static void set_active_page(uint8_t page)
 {
+    carousel_cancel();
     s_active_page = page < sizeof(METER_PAGE_KEYS)-1 && page != 2 ? page : 0;
     lv_obj_set_flag(s_ui.overview_page, LV_OBJ_FLAG_HIDDEN, s_active_page != 0);
     lv_obj_set_flag(s_ui.details_page, LV_OBJ_FLAG_HIDDEN, s_active_page != 1);
@@ -570,8 +624,9 @@ static bool apply_brightness_action(meter_activity_action_t action)
     if (action == METER_ACTIVITY_WAKE) {
         brightness = meter_ui_initial_brightness();
     } else if (action == METER_ACTIVITY_DIM) {
-        brightness = night_mode && CONFIG_METER_IDLE_BRIGHTNESS > 10
-                         ? 10 : CONFIG_METER_IDLE_BRIGHTNESS;
+        brightness = meter_automation_brightness(automation, time(NULL), active_brightness,
+            night_mode, true, CONFIG_METER_IDLE_BRIGHTNESS);
+        brightness = offline_brightness(brightness);
     } else {
         return true;
     }
@@ -583,6 +638,7 @@ static bool apply_brightness_action(meter_activity_action_t action)
         return false;
     }
 
+    applied_brightness = brightness;
     meter_activity_policy_commit(&s_activity_policy, action);
     return true;
 }
@@ -608,6 +664,10 @@ static void page_event_cb(lv_event_t *event)
 {
     const lv_event_code_t code = lv_event_get_code(event);
 
+    if (code == LV_EVENT_PRESSED || code == LV_EVENT_CLICKED || code == LV_EVENT_PRESSING) {
+        carousel_since = monotonic_ms();
+        carousel_cancel();
+    }
     if (code == LV_EVENT_PRESSED) {
         /* Motion that predates this gesture must make the same gesture interactive. */
         apply_pending_motion_activity();
@@ -616,7 +676,11 @@ static void page_event_cb(lv_event_t *event)
         s_press_tracked = true;
         if (lv_indev_active()) lv_indev_get_point(lv_indev_active(), &press_origin);
         if (s_press_action == METER_ACTIVITY_WAKE) {
-            (void)apply_brightness_action(s_press_action);
+            /* A schedule may already be darker than the idle cap. In that case
+             * there is no visible wake-up to consume the first swipe. */
+            bool unchanged = applied_brightness == meter_ui_initial_brightness();
+            if (apply_brightness_action(s_press_action) && unchanged)
+                s_press_action = METER_ACTIVITY_NONE;
         }
         return;
     }
@@ -718,8 +782,6 @@ static void idle_timer_cb(lv_timer_t *timer)
     (void)timer;
     apply_pending_motion_activity();
     if (!auto_dim || CONFIG_METER_IDLE_DIM_SECONDS == 0 ||
-        (night_mode && CONFIG_METER_IDLE_BRIGHTNESS > 10 ? 10 : CONFIG_METER_IDLE_BRIGHTNESS) >=
-            meter_ui_initial_brightness() ||
         (settings_page && !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN)) ||
         s_press_tracked) {
         return;
@@ -1465,6 +1527,90 @@ static lv_obj_t *locator, *key_arrow;
 static lv_timer_t *locator_timer;
 static unsigned key_rotation;
 
+/* Animate page objects only: header and activity policy remain untouched. */
+static lv_obj_t *carousel_object;
+static uint8_t carousel_next;
+
+static lv_obj_t *carousel_page(void)
+{
+    if (s_active_page == 0) return s_ui.overview_page;
+    if (s_active_page == 1) return s_ui.details_page;
+    return s_active_page < 6 ? github_page : widget_page;
+}
+
+static void carousel_x(void *object, int32_t x) { lv_obj_set_x(object, x); }
+
+static void carousel_cancel(void)
+{
+    if (!carousel_object) return;
+    lv_anim_delete(carousel_object, carousel_x);
+    lv_obj_set_x(carousel_object, 0);
+    carousel_object = NULL;
+}
+
+static void carousel_arrived(lv_anim_t *animation)
+{
+    (void)animation;
+    carousel_object = NULL;
+    carousel_since = monotonic_ms();
+}
+
+static void carousel_slide(int from, int to, lv_anim_completed_cb_t done)
+{
+    lv_anim_t animation;
+    lv_anim_init(&animation);
+    lv_anim_set_var(&animation, carousel_object);
+    lv_anim_set_exec_cb(&animation, carousel_x);
+    lv_anim_set_values(&animation, from, to);
+    lv_anim_set_duration(&animation, 220);
+    lv_anim_set_path_cb(&animation, lv_anim_path_ease_in_out);
+    lv_anim_set_completed_cb(&animation, done);
+    if (!lv_anim_start(&animation)) {
+        lv_obj_set_x(carousel_object, to);
+        done(&animation);
+    }
+}
+
+static void carousel_departed(lv_anim_t *animation)
+{
+    (void)animation;
+    lv_obj_set_x(carousel_object, 0);
+    carousel_object = NULL;
+    set_active_page(carousel_next);
+    carousel_object = carousel_page();
+    lv_obj_set_x(carousel_object, 480);
+    carousel_slide(480, 0, carousel_arrived);
+}
+
+static void automation_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    /* Schedule transitions never commit WAKE or change the idle deadline. */
+    int brightness = meter_automation_brightness(automation, time(NULL), active_brightness,
+        night_mode, meter_activity_policy_is_dimmed(&s_activity_policy), CONFIG_METER_IDLE_BRIGHTNESS);
+    brightness = offline_brightness(brightness);
+    if (brightness != applied_brightness && bsp_display_brightness_set(brightness) == ESP_OK)
+        applied_brightness = brightness;
+    if (!automation.seconds) return;
+    bool paused = reset_restarting || reset_boot_error || locator || s_press_tracked ||
+        !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN) ||
+        (s_ui.onboarding && !lv_obj_has_flag(s_ui.onboarding, LV_OBJ_FLAG_HIDDEN));
+#if CONFIG_METER_OTA_ENABLED
+    paused = paused || meter_ota_progress().phase != METER_OTA_NONE;
+#endif
+    for (lv_indev_t *input = lv_indev_get_next(NULL); input; input = lv_indev_get_next(input))
+        paused = paused || lv_indev_get_state(input) == LV_INDEV_STATE_PRESSED;
+    if (paused) carousel_cancel();
+    if (!meter_automation_due(automation.seconds, monotonic_ms(), &carousel_since,
+                              paused || carousel_object != NULL)) return;
+    unsigned count = (unsigned)strlen(page_layout), index = 0;
+    if (count < 2) return;
+    while (index < count && meter_order_page(page_layout, index) != s_active_page) ++index;
+    carousel_next = meter_order_page(page_layout, (index + 1) % count);
+    carousel_object = carousel_page();
+    carousel_slide(0, -480, carousel_departed);
+}
+
 void meter_ui_configure_key(const char *map, bool (*save)(const char *))
 {
     memcpy(key_map, meter_key_valid(map) ? map : METER_KEY_DEFAULT, sizeof(key_map));
@@ -1565,6 +1711,8 @@ void meter_ui_key_tick(uint32_t now)
 
 void meter_ui_key_release(bool held, uint32_t now)
 {
+    carousel_since = monotonic_ms();
+    carousel_cancel();
     if (locator) { close_locator(NULL); return; }
     meter_ui_key_tick(now);
     int gesture = meter_key_release(&key_sequence, now, held, key_map[2] != '0');
@@ -1597,6 +1745,17 @@ bool meter_ui_remote_action(const char *action)
     // Do not replace the progress view with a setup or reset confirmation during flash writes.
     if ((!strcmp(action, "reset") || !strcmp(action, "wifi")) && meter_ota_progress().phase != METER_OTA_NONE) return false;
 #endif
+    carousel_since = monotonic_ms();
+    carousel_cancel();
+    if (!strncmp(action, "schedule-", 9) || !strncmp(action, "carousel-", 9) || !strncmp(action, "offline-", 8)) {
+        automation_load();
+        meter_automation_t next;
+        if (!meter_automation_parse(action, automation, &next)) return false;
+        if (!automation_save(next)) return false;
+        automation = next;
+        automation_tick(NULL);
+        return true;
+    }
     if (meter_github_action_valid(action)) {
         if (!*gh.state || (gh_stale && strcmp(action, "gh-off"))) return false;
         ++gh_seq;
@@ -2011,6 +2170,8 @@ static void show_settings(int section)
 #if CONFIG_METER_PHONE_SETTINGS
     leave_phone();
 #endif
+    carousel_since = monotonic_ms();
+    carousel_cancel();
     settings_section = section;
     account_name = account_previous = account_next = NULL;
 #if CONFIG_METER_WIFI_STANDALONE
@@ -2248,7 +2409,12 @@ void meter_ui_create(lv_display_t *display)
     apply_link_state(METER_LINK_CONNECTING);
     apply_battery_state(NULL);
 
+    automation_load();
+    meter_ui_connection(false);
+    carousel_since = monotonic_ms();
     meter_activity_policy_init(&s_activity_policy, monotonic_ms());
+    if (!lv_timer_create(automation_tick, 50, NULL))
+        ESP_LOGW(TAG, "%s", "Could not create automation timer");
     s_press_tracked = false;
     s_press_action = METER_ACTIVITY_NONE;
     if (!lv_timer_create(idle_timer_cb, 1000, NULL)) {

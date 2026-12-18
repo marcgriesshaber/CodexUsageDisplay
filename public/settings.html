@@ -38,6 +38,10 @@
 
 </ol>
 
+<div id="carousel-settings" class="automation" hidden>
+<div class="setting-row"><label for="carousel-switch">Automatic carousel<small id="carousel-help">Rotate through active widgets, skipping Settings. At least two active widgets are needed.</small></label><button id="carousel-switch" type="button" role="switch" aria-checked="false" aria-describedby="carousel-help" disabled></button></div>
+<form id="carousel-form" novalidate><div class="automation-grid"><label for="carousel-seconds">Interval in seconds<input id="carousel-seconds" type="number" min="3" max="3600" step="1" inputmode="numeric" value="15" required></label></div><div class="automation-footer"><p id="carousel-state" role="status" aria-live="polite"></p><button id="carousel-save" type="submit" disabled>Save carousel</button></div></form>
+</div>
 <p id="widgets-state" class="widget-state" role="status">Waiting for display settings.</p>
 </section>
 <div data-page="appearance" hidden>
@@ -50,6 +54,25 @@
 <div class="setting-row"><label for="brightness">Normal brightness</label><strong id="level">—</strong></div><div class="setting-row"><input type="range" id="brightness" min="5" max="100" disabled><button data-action="brightness" disabled>Apply</button></div>
 <div class="setting-row"><label for="night-switch">Night mode<small id="night-hint">Limit brightness to 20%.</small></label><button id="night-switch" type="button" role="switch" aria-label="Night mode" aria-describedby="night-hint" aria-checked="false" data-action="night" disabled hidden></button></div>
 <div class="setting-row"><label for="dim-switch">Auto-dim<small id="dim-hint">Dim the screen when idle.</small></label><button id="dim-switch" type="button" role="switch" aria-label="Auto-dim" aria-describedby="dim-hint" aria-checked="false" data-action="dim" disabled hidden></button></div></section>
+<section id="schedule-settings" class="automation" hidden aria-labelledby="schedule-title">
+<h2 id="schedule-title">Scheduled dimming</h2>
+<div class="setting-row"><label for="schedule-switch">Dim on a schedule<small id="schedule-help">Set a brightness limit for these hours. Night mode and Auto-dim can still make the screen dimmer.</small></label><button id="schedule-switch" type="button" role="switch" aria-checked="false" aria-describedby="schedule-help" disabled></button></div>
+<form id="schedule-form" novalidate><div class="automation-grid">
+<label for="schedule-start">Start time<input id="schedule-start" type="time" step="60" value="22:00" required></label>
+<label for="schedule-end">End time<input id="schedule-end" type="time" step="60" value="07:00" required></label>
+<label for="schedule-cap">Brightness ceiling (%)<input id="schedule-cap" type="number" min="5" max="100" step="1" inputmode="numeric" value="10" required></label>
+<label for="schedule-zone">Time zone<select id="schedule-zone"><option value="berlin">Europe/Berlin · automatic DST</option><option value="fixed">Fixed UTC offset</option></select></label>
+<label id="schedule-offset-wrap" for="schedule-offset" hidden>UTC offset in minutes<input id="schedule-offset" type="number" min="-720" max="840" step="1" inputmode="numeric" value="0" required><small>−720 to +840 · e.g. +330 for UTC+05:30. No daylight saving changes.</small></label>
+</div><p class="automation-help">Uses the display’s clock. End times before start times continue into the next day.</p><p id="schedule-live" class="automation-readback" role="status"></p><div class="automation-footer"><p id="schedule-state" role="status" aria-live="polite"></p><button id="schedule-save" type="submit" disabled>Save schedule</button></div></form>
+</section>
+<section id="offline-settings" class="automation" hidden aria-labelledby="offline-title">
+<h2 id="offline-title">Offline dimming</h2>
+<div class="setting-row"><label for="offline-switch">Dim when disconnected<small id="offline-help">Limit brightness after the display loses its companion connection.</small></label><button id="offline-switch" type="button" role="switch" aria-checked="false" aria-describedby="offline-help" disabled></button></div>
+<form id="offline-form" novalidate><div class="automation-grid">
+<label for="offline-minutes">Minutes before dimming<input id="offline-minutes" type="number" min="1" max="1440" step="1" inputmode="numeric" value="5" required></label>
+<label for="offline-offlineCap">Brightness limit (%)<input id="offline-offlineCap" type="number" min="5" max="100" step="1" inputmode="numeric" value="10" required></label>
+</div><p class="automation-help">When the companion reconnects, this limit is removed. Night mode, scheduled dimming and idle dimming still apply.</p><p id="offline-live" class="automation-readback" role="status"></p><div class="automation-footer"><p id="offline-state" role="status" aria-live="polite"></p><button id="offline-save" type="submit" disabled>Save offline dimming</button></div></form>
+</section>
 </div>
 <div data-page="account" hidden><section>
   <h2>Quota source</h2>

@@ -122,6 +122,7 @@ jobs:
           cmake -S ui-simulator -B ui-simulator/build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build ui-simulator/build-ci --parallel 4
           /usr/bin/python3 ui-simulator/check-locator.py ui-simulator/build-ci/codex_meter_ui_simulator
+          python3 ui-simulator/check-automation.py ui-simulator/build-ci/codex_meter_ui_simulator
           SDL_VIDEODRIVER=dummy ui-simulator/build-ci/codex_meter_ui_simulator \
             --scenario five-hour --page overview --screenshot "$RUNNER_TEMP/five-hour-overview.bmp"
           test -s "$RUNNER_TEMP/five-hour-overview.bmp"

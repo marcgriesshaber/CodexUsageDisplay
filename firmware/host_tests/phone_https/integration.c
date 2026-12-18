@@ -68,6 +68,12 @@ bool meter_config_is_complete(const meter_config_t *c)
     (void)c;
     return true;
 }
+static char last_automation_action[48];
+static const char *automation_report = "1-1320-420-20-0-15-1-0-0-10";
+int meter_ui_automation_state(char *d, size_t n)
+{
+    return snprintf(d, n, "%s", automation_report);
+}
 int meter_ui_remote_state(char *d, size_t n, const char *a, bool ok)
 {
     (void)a;
@@ -80,6 +86,10 @@ int meter_ui_remote_state(char *d, size_t n, const char *a, bool ok)
 bool meter_ui_remote_action(const char *a)
 {
     actions++;
+    if (!strncmp(a, "schedule-", 9) || !strncmp(a, "carousel-", 9) || !strncmp(a, "offline-", 8)) {
+        snprintf(last_automation_action, sizeof(last_automation_action), "%s", a);
+        return true;
+    }
     if (!legacy_report && (!strcmp(a, "pages-rb") || !strcmp(a, "pages-br") ||
                            !strcmp(a, "pages-r") || !strcmp(a, "pages-b"))) {
         layout = a + 6;
@@ -347,6 +357,7 @@ int main(int argc, char **argv)
     CHECK(!strcmp(list.status, "503 Service Unavailable"));
     display_busy = false;
     list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+    CHECK(strstr(list.response, "\"automation\":{\"enabled\":true,\"start\":1320,\"end\":420,\"cap\":20,\"zone\":0,\"seconds\":15,\"clock\":true,\"active\":false,\"minutes\":0,\"offlineCap\":10}"));
     CHECK(strstr(list.response, "\"brightness\":65"));
     CHECK(strstr(list.response, "\"id\":\"local\""));
     CHECK(!strstr(list.response, grant));
@@ -357,6 +368,51 @@ int main(int argc, char **argv)
         request("/api/display-settings?id=local&action=brightness-55", HTTP_POST, session, NULL, NULL);
     CHECK(!strcmp(action.response, "{}"));
     CHECK(actions == 1);
+    const char *invalid_automation[] = {"schedule-1-1-1-20-0", "schedule-1-0-1440-20-0",
+        "schedule-1-0-1-4-0", "schedule-1-0-1-20-1562", "schedule-01-0-1-20-0",
+        "carousel-2", "carousel-3601", "carousel-03", "carousel-3x", "offline-1441-10", "offline-1-4", "offline-0-101",
+        "offline-01-10", "offline-1-010", "offline--1-10", "offline-1-10x", "offline-1-10\n"};
+    for (size_t i = 0; i < sizeof(invalid_automation)/sizeof(*invalid_automation); ++i) {
+        char uri[128];
+        snprintf(uri, sizeof(uri), "/api/display-settings?id=local&action=%s", invalid_automation[i]);
+        httpd_req_t bad = request(uri, HTTP_POST, session, NULL, NULL);
+        CHECK(!strcmp(bad.status, "409 Conflict"));
+        CHECK(actions == 1);
+    }
+    automation_report = "1-0-0-20-0-15-1-0-0-10";
+    list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+    CHECK(!strstr(list.response, "\"automation\""));
+    httpd_req_t unsupported = request("/api/display-settings?id=local&action=carousel-3", HTTP_POST, session, NULL, NULL);
+    CHECK(!strcmp(unsupported.status, "409 Conflict"));
+    CHECK(actions == 1);
+    const char *bad_automation_reports[] = {"", "1-0-1-5-0-2-1-0-0-10", "1-0-1-5-0-0-2-0-0-10",
+        "1-0-1-5-0-0-0-2-0-10", "1-0-1-5-0-0-0-0-1441-10",
+        "1-0-1-5-0-0-0-0-1-4", "1-0-1-5-0-0-0-0-0-101", "1-0-1-5-0-0-0-0", "1-0-1-5-1562-0-0-0-0-10", "1-00-1-5-0-0-0-0-0-10",
+        "1-0-1-5-0-0-0-0-0-10\n", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"};
+    for (size_t i = 0; i < sizeof(bad_automation_reports)/sizeof(*bad_automation_reports); ++i) {
+        automation_report = bad_automation_reports[i];
+        list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+        CHECK(!strstr(list.response, "\"automation\""));
+    }
+    automation_report = "1-1320-420-20-0-15-1-0-0-10";
+    const char *offline_reports[] = {"0-0-1-5-0-0-0-0-1-5", "0-0-1-5-0-0-0-0-1440-100"};
+    const char *offline_json[] = {"\"minutes\":1,\"offlineCap\":5", "\"minutes\":1440,\"offlineCap\":100"};
+    for (size_t i = 0; i < 2; ++i) {
+        automation_report = offline_reports[i];
+        list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
+        CHECK(strstr(list.response, offline_json[i]));
+    }
+    automation_report = "0-0-1-5-0-0-0-0-0-10";
+    const char *good_actions[] = {"schedule-0-0-1439-5-0", "schedule-1-1439-0-100-1561",
+        "carousel-0", "carousel-3", "carousel-3600", "offline-0-10", "offline-1-5", "offline-1440-100"};
+    for (size_t i = 0; i < sizeof(good_actions)/sizeof(*good_actions); ++i) {
+        char uri[128];
+        snprintf(uri, sizeof(uri), "/api/display-settings?id=local&action=%s", good_actions[i]);
+        httpd_req_t good = request(uri, HTTP_POST, session, NULL, NULL);
+        CHECK(!strcmp(good.response, "{}"));
+        CHECK(!strcmp(last_automation_action, good_actions[i]));
+    }
+
     list = request("/api/display-settings", HTTP_GET, session, NULL, NULL);
     CHECK(strstr(list.response, "\"brightness\":55"));
     const char *layouts[] = {"rb", "br", "r", "b"};

@@ -718,3 +718,19 @@ footer {
 .settings .library-category > summary.github-label { display:list-item; }
 .settings .library-category > summary .github-mark { vertical-align:middle; margin-right:6px; }
 .settings .library-category[open] > summary { margin-bottom:8px; }
+
+/* Shared desktop and phone automation editors. */
+.settings .automation { margin-top:20px; }
+.settings #carousel-settings { padding-top:4px; border-top:1px solid var(--line); }
+.settings .automation-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:20px; }
+.settings .automation-grid label { display:flex; flex-direction:column; gap:8px; font-size:.88rem; font-weight:600; min-width:0; }
+.preferences .settings .automation input,.preferences .settings .automation select { box-sizing:border-box; width:100%; min-width:0; min-height:48px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--inset); color:var(--ink); font:inherit; color-scheme:dark; }
+.preferences[data-theme=light] .settings .automation input,.preferences[data-theme=light] .settings .automation select { color-scheme:light; }
+.settings .automation input[aria-invalid=true] { outline:2px solid #d86b58; }
+.settings .automation-footer { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:18px; border-top:1px solid var(--line); padding-top:16px; }
+.settings .automation-footer p,.settings .automation-help { font-size:.85rem; margin:0; }
+.settings .automation-help { margin-top:16px; }
+.settings .automation-readback { padding:12px 14px; border-radius:10px; background:var(--wash); font-size:.85rem; }
+.preferences .settings .automation-footer button { flex-shrink:0; background:var(--solid); color:var(--on-solid); }
+.settings .automation :disabled { opacity:.5; cursor:not-allowed; }
+@media(max-width:600px) { .settings .automation-grid { grid-template-columns:minmax(0,1fr); gap:14px; } .settings .automation-footer { align-items:stretch; flex-direction:column; } .settings .automation-footer button { width:100%; } }
