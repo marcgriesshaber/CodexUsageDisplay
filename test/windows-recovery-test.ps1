@@ -99,6 +99,8 @@ foreach ($action in @('Install','Start','Restart')) {
 # Execute the actual fresh-install recovery/start sequence with the same mocks.
 $fresh = [regex]::Match($wrapper, '(?s)        \$recovery = New-RecoveryPolicy\r?\n        try \{ \$recovery.Apply\(\) \} finally \{ \$recovery.Dispose\(\) \}\r?\n        Start-Service -Name \$d.name\r?\n        \(Get-Service -Name \$d.name\)\.WaitForStatus\([^\r\n]+')
 if (-not $fresh.Success) { throw 'Fresh install must configure recovery before starting.' }
+# The fresh-install fragment runs outside the existing-service script block.
+. ([scriptblock]::Create($mockFactory))
 # Adapt only the mocked Start-Service argument binder for the Name call.
 function Start-Service {
     param($InputObject, $Name)
