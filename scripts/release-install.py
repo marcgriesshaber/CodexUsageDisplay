@@ -557,7 +557,7 @@ def check_health(tag, seconds=15, port=8787):
         time.sleep(.25)
 
 
-def external_companion(home, port):
+def external_companion(home, port, identity=False, *, standalone=False):
     """Recognize an owner's already configured companion for read-only reuse, never adoption."""
     def get(route, statuses=(200,), limit=4096):
         connection = http.client.HTTPConnection('127.0.0.1', port, timeout=1)
@@ -596,12 +596,16 @@ def external_companion(home, port):
         health = get('/healthz', (200, 503))
         service = get('/api/usage', (200, 503), 256 * 1024)['service']
         if (health.get('v') != 1 or health.get('transport') != dict(mode='wifi', wifi='listening', ble='disabled')
-                or service.get('ownerAuthOnly') is not True or service['transports']['wifi']['bind'] != '0.0.0.0'):
+                or service.get('ownerAuthOnly') is not (False if standalone else True)
+                or service['transports']['wifi']['bind'] != '0.0.0.0'):
             return None
         tag = health.get('release')
-        if tag is None:
-            return 'unversioned'
-        return tag if isinstance(tag, str) and semver(tag) else None
+        if tag is not None and (not isinstance(tag, str) or not semver(tag)):
+            return None
+        if identity:
+            # Compare across consent without exposing the saved secret.
+            return hashlib.sha256((owner['hostId'] + ':' + owner['pairingToken']).encode('ascii')).digest()
+        return tag or 'unversioned'
     except (OSError, ValueError, TypeError, KeyError, AttributeError, http.client.HTTPException):
         return None
 
@@ -640,6 +644,188 @@ def check_new_host(home, port=8787):
     raise ValueError(f'Port {port} is already in use by an unverified listener. '
                      'The existing service and pairing are untouched. For a legacy installation, save its native '
                      'service definition first; follow the README legacy migration before retrying --skip-flash.')
+
+
+# This program never prints process commands or endpoint response bodies. The
+# pinned Process.Handle is retained across the consent prompt; Kill() therefore
+# cannot target a replacement process that happens to reuse the numeric PID.
+WINDOWS_MANAGED_LISTENER = r'''
+$ErrorActionPreference = 'Stop'
+$process = $null
+try {
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    if ($sid -notmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') { throw 'owner' }
+    $name = "CodexUsageMeterCompanion-$sid"
+    $anchor = $env:METER_REPAIR_ANCHOR
+    $entry = Join-Path $anchor 'scripts\companion-entry.mjs'
+    $config = Join-Path $anchor '.windows-service.json'
+    $exe = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "CodexMeter-$sid\CompanionService.exe"
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
+    $definition = Get-ItemProperty -LiteralPath $key
+    $prefix = '"' + $exe + '" "' + $name + '" "' + $sid + '" "'
+    $suffix = '" "' + $entry + '" "' + $config + '"'
+    $pattern = '^' + [regex]::Escape($prefix) + '([A-Za-z]:\\[^"\r\n]+)' + [regex]::Escape($suffix) + '$'
+    if ($definition.ObjectName -ine 'LocalSystem' -or $definition.ImagePath -inotmatch $pattern) { throw 'definition' }
+    $node = $Matches[1]
+    if ([IO.Path]::GetFileName($node) -ine 'node.exe') { throw 'node' }
+    $image = $definition.ImagePath
+    function ServiceRecord {
+        $d = Get-ItemProperty -LiteralPath $key
+        if ($d.ImagePath -cne $image -or $d.ObjectName -ine 'LocalSystem') { throw 'definition changed' }
+        $s = Get-CimInstance Win32_Service -Filter "Name='$name'"
+        if (-not $s -or $s.PathName -cne $image -or $s.StartName -ine 'LocalSystem') { throw 'service changed' }
+        return $s
+    }
+    function Listener {
+        $ids = @(Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction Stop |
+            Select-Object -ExpandProperty OwningProcess -Unique)
+        if ($ids.Count -ne 1 -or $ids[0] -le 0) { throw 'ambiguous listener' }
+        return $ids[0]
+    }
+    function Owned($record) {
+        $owner = Invoke-CimMethod -InputObject $record -MethodName GetOwnerSid
+        return $owner.ReturnValue -eq 0 -and $owner.Sid -ceq $sid
+    }
+    $listenerId = Listener
+    $record = Get-CimInstance Win32_Process -Filter "ProcessId=$listenerId"
+    if (-not $record -or -not (Owned $record) -or $record.ExecutablePath -ine $node) { throw 'listener owner' }
+    $process = Get-Process -Id $listenerId
+    $null = $process.Handle
+    if ([Math]::Abs(($process.StartTime - $record.CreationDate).TotalMilliseconds) -gt 20) { throw 'process changed' }
+    $command = $record.CommandLine
+    $created = $record.CreationDate
+    function Revalidate {
+        if ($process.HasExited -or (Listener) -ne $listenerId) { throw 'listener changed' }
+        $r = Get-CimInstance Win32_Process -Filter "ProcessId=$listenerId"
+        if (-not $r -or $r.CreationDate -ne $created -or $r.CommandLine -cne $command -or
+            $r.ExecutablePath -ine $node -or -not (Owned $r)) { throw 'process changed' }
+        return (ServiceRecord)
+    }
+    $service = Revalidate
+    # Current services spawn a supervisor which forks the HTTP worker.
+    $managedCommand = '"' + $node + '" "' + $entry + '" --windows-service "' + $config + '" --transport=wifi --interval-ms=300000 --bind=0.0.0.0 --port=8787 --owner-auth-only'
+    if ($service.State -eq 'Running' -and $service.ProcessId -gt 0) {
+        if ($record.ParentProcessId -eq $service.ProcessId) {
+            if ($command -ine $managedCommand) { throw 'wrong entry' }
+        } else {
+            $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($record.ParentProcessId)"
+            if (-not $parent -or $parent.ExecutablePath -ine $node -or $parent.CreationDate -gt $created -or
+                $parent.ParentProcessId -ne $service.ProcessId -or $parent.CommandLine -ine $managedCommand -or
+                -not (Owned $parent)) { throw 'wrong supervisor' }
+        }
+        Write-Output 'managed'; exit 0
+    }
+    if ($service.State -ne 'Stopped' -or $service.ProcessId -ne 0) { throw 'service is not stopped' }
+    # Deliberately narrow grammar: no Node flags, shell, preload, extra options,
+    # another Node executable. Relative src/daemon.mjs requires the
+    # independently matched pairing identity; its cwd is never inferred.
+    $daemon = '[A-Za-z]:\\[^"\r\n]+\\src\\daemon\.mjs'
+    $standalone = '^(?:' + [regex]::Escape('"' + $node + '"') + '|' + [regex]::Escape($node) + '|node(?:\.exe)?) (?:"' + $daemon + '"|[A-Za-z]:\\[^\s"\r\n]+\\src\\daemon\.mjs|src[/\\]daemon\.mjs) --bind=0\.0\.0\.0$'
+    if ($command -cnotmatch $standalone) { throw 'not an exact standalone command' }
+    [Console]::WriteLine('standalone')
+    if ([Console]::ReadLine() -cne 'stop-verified-listener') { exit 0 }
+    $service = Revalidate
+    if ($service.State -ne 'Stopped' -or $service.ProcessId -ne 0) { throw 'service changed' }
+    $process.Kill()
+    if (-not $process.WaitForExit(5000)) { throw 'exit timeout' }
+    Write-Output 'stopped'
+} catch {
+    # Exception messages may contain raw command lines or local paths.
+    Write-Output 'unverified'; exit 2
+} finally { if ($process) { $process.Dispose() } }
+'''
+
+
+REPAIR_GUIDANCE = (
+    'Unverified listeners are never stopped or adopted. Stop the standalone companion in its original terminal '
+    '(Ctrl+C), or use its original service manager, then rerun --service-only and choose '
+    'Start the installed service. Keep the installation directory, pairing and settings. '
+    'For an older release without verifiable identity, use this manual stop procedure. '
+    'See docs/COMPANION-REPAIR.md.'
+)
+
+
+@contextmanager
+def windows_listener_proof(home, state):
+    """Keep the verified listener handle alive until consent or cancellation."""
+    import queue
+    import threading
+
+    anchor = home / state['anchor']
+    if not (anchor / 'scripts/windows-service.ps1').is_file():
+        raise ValueError('Legacy service ownership cannot be verified. ' + REPAIR_GUIDANCE)
+    shell = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    payload = base64.b64encode(WINDOWS_MANAGED_LISTENER.encode('utf-16le')).decode('ascii')
+    env = dict(windows_env(), METER_REPAIR_ANCHOR=str(anchor))
+    process = subprocess.Popen([shell, '-NoProfile', '-NonInteractive', '-EncodedCommand', payload],
+                               env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True)
+    try:
+        ready = queue.Queue()
+        def read_ready():
+            ready.put(process.stdout.readline().strip())
+        threading.Thread(target=read_ready, daemon=True).start()
+        try:
+            status = ready.get(timeout=20)
+        except queue.Empty:
+            raise ValueError('Listener verification timed out. ' + REPAIR_GUIDANCE) from None
+        if status not in ('managed', 'standalone'):
+            raise ValueError('The Windows service or listener could not be verified. ' + REPAIR_GUIDANCE)
+        yield status, process
+    finally:
+        # Only the inspection helper is terminated here, never a listener.
+        if process.poll() is None:
+            process.kill()
+        if not process.stdin.closed:
+            process.communicate(timeout=5)
+
+
+def inspect_or_repair_managed(home, state):
+    """Called only by the interactive managed install path, under owner_lock."""
+    with windows_listener_proof(home, state) as (status, process):
+        if status == 'managed':
+            return check_new_host(home)
+        identity = external_companion(home, 8787, identity=True, standalone=True)
+        if not identity:
+            raise ValueError('The standalone listener does not prove matching pairing identity. ' + REPAIR_GUIDANCE)
+        approved = terminal_choice(
+            'A standalone companion occupies TCP 8787 while your installed Windows service is stopped.\n'
+            'Recovery stops only that verified Node process and starts the installed service.\n'
+            'Display updates pause briefly; pairing and settings are preserved. No USB or account login.',
+            [(False, 'Cancel'), (True, 'Stop verified standalone companion and start installed service')])
+        if approved is not True:
+            raise ValueError('Recovery cancelled. ' + REPAIR_GUIDANCE)
+        if read_state(home) != state or external_companion(home, 8787, identity=True, standalone=True) != identity:
+            raise ValueError('Installation or pairing identity changed before recovery. ' + REPAIR_GUIDANCE)
+        output, _ = process.communicate('stop-verified-listener\n', timeout=25)
+        if process.returncode or output.strip() != 'stopped':
+            raise ValueError('The listener changed or could not be stopped safely. ' + REPAIR_GUIDANCE)
+    # Recheck the port before invoking a service manager. A replacement listener
+    # is never killed; no attempt is made to reserve/adopt its socket.
+    if check_new_host(home):
+        raise ValueError('Another listener appeared during recovery. ' + REPAIR_GUIDANCE)
+    restart(None, home / state['anchor'])
+    check_health(state['tag'])
+    with windows_listener_proof(home, state) as (status, _):
+        if status != 'managed' or external_companion(home, 8787, identity=True) != identity:
+            raise ValueError('Managed worker or pairing verification failed after restart. Keep settings and inspect the service.')
+    print('Installed managed worker verified on loopback; pairing and settings preserved.')
+    return True
+
+
+def interactive_host_check(home, state):
+    # Preserve the normal versioned startup and update workflow on every OS.
+    try:
+        return check_new_host(home)
+    except ValueError as exc:
+        if not state or 'trial' in state:
+            raise
+        if not WINDOWS:
+            raise ValueError(f'{exc} {REPAIR_GUIDANCE}') from None
+    with owner_lock(home):
+        if read_state(home) != state:
+            raise ValueError('Installation changed. Run the installer again.')
+        return inspect_or_repair_managed(home, state)
 
 
 def restart(node, anchor):
@@ -898,7 +1084,7 @@ def run(args, token=None):
         default_service = intent == 'service' and not (args.version or args.preview or args.advanced)
         # An interrupted activation can only be handled by the signed update path.
         pending = state and 'trial' in state
-        running = False if default_service and pending else check_new_host(owner)
+        running = False if default_service and pending else interactive_host_check(owner, state)
         installed = state if running else None
         if isinstance(running, str) and intent == 'service':
             if args.version and args.version != running:
@@ -923,8 +1109,13 @@ def run(args, token=None):
                 except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException) as error:
                     print(f'Update check unavailable: {error}. The installed service is unchanged.', file=sys.stderr)
             options: list[tuple[str | None, str]]
+            # The stable service entry stays in its original slot. Use the
+            # updated manager with that original anchor for opt-in SCM repair.
+            manager = owner / state['slot'] / 'scripts/windows-service.ps1'
+            recovery = (WINDOWS and running and not pending and manager.is_file()
+                        and b'New-RecoveryPolicy' in manager.read_bytes())
             if running:
-                if not offered:
+                if not offered and not recovery:
                     print(f'The companion service is already running ({tag}).')
                     return 0
                 question = f'The companion service is already running ({tag}).'
@@ -939,7 +1130,17 @@ def run(args, token=None):
                     options.append(('update', 'Recover interrupted update'))
             if offered:
                 options.append(('update', f'Update {tag} to {offered[0]}'))
+            if recovery:
+                options.append(('recovery', 'Enable automatic crash recovery and restart service (administrator approval)'))
             action = terminal_choice(question, options)
+            if action == 'recovery' and recovery:
+                with owner_lock(owner):
+                    if read_state(owner) != state:
+                        raise ValueError('The installed version changed. Run setup again.')
+                    windows_service(owner / state['slot'], 'Restart', '-LegacyAnchor', str(owner / state['anchor']))
+                    check_health(tag)
+                print('Crash recovery enabled. Service restarted and verified.')
+                return 0
             if action is None:
                 print('Installation cancelled. No changes were made.')
                 return 1
