@@ -10,7 +10,7 @@ BASE = 'http://display.invalid'
 
 def run(browser, screenshots):
     for phone, width in [(False, 1280), (True, 390)]:
-        automation = dict(enabled=False, start=1320, end=420, cap=10, zone=0, seconds=0, clock=False, active=False)
+        automation = dict(enabled=False, start=1320, end=420, cap=10, zone=0, seconds=0, clock=False, active=False, minutes=0, offlineCap=10)
         devices = [dict(id=str(i), address='192.0.2.10', pages='rb', widgets=5, online=True,
                         pending=False, flags=127, brightness=70, bindings='np0', count=1,
                         automation=dict(automation)) for i in range(2)]
@@ -40,6 +40,12 @@ def run(browser, screenshots):
                         values = list(map(int, action.split('-')[1:]))
                         d['automation'].update(zip(['enabled','start','end','cap','zone'], values))
                         d['automation']['enabled'] = bool(values[0])
+                    elif action.startswith('offline-'):
+                        import re
+                        assert re.fullmatch(r'offline-(0|[1-9]\d*)-([1-9]\d*)', action)
+                        minutes, cap = map(int, action.split('-')[1:])
+                        assert 0 <= minutes <= 1440 and 5 <= cap <= 100
+                        d['automation'].update(minutes=minutes, offlineCap=cap)
                     elif action.startswith('carousel-'):
                         d['automation']['seconds'] = int(action.split('-')[1])
                     return r.fulfill(json={'ok': True})
@@ -109,6 +115,81 @@ def run(browser, screenshots):
         page.locator('#schedule-save').click()
         expect(page.locator('#schedule-state')).to_contain_text('Saved')
         assert actions[-1][1] == 'schedule-0-1320-420-10-1561'
+        # Offline dimming has its own draft and confirmed readback.
+        expect(page.locator('#offline-switch')).to_have_attribute('aria-checked', 'false')
+        page.locator('#offline-switch').click()
+        expect(page.locator('#offline-minutes')).to_have_value('5')
+        page.locator('#offline-minutes').fill('12')
+        poll()
+        expect(page.locator('#offline-minutes')).to_have_value('12')
+        page.locator('#panel').select_option('1')
+        expect(page.locator('#offline-minutes')).to_have_value('5')
+        page.locator('#panel').select_option('0')
+        expect(page.locator('#offline-minutes')).to_have_value('12')
+        for field, invalid in [('minutes', ['', '0', '1441', '05', '1.5', '1e1']),
+                               ('offlineCap', ['', '4', '101', '010', '5.5', '1e1'])]:
+            for value in invalid:
+                before = len(actions)
+                page.locator('#offline-' + field).fill(value)
+                page.locator('#offline-save').click()
+                expect(page.locator('#offline-' + field)).to_have_attribute('aria-invalid', 'true')
+                assert len(actions) == before
+            page.locator('#offline-' + field).fill('5' if field == 'minutes' else '10')
+        page.locator('#offline-save').click()
+        expect(page.locator('#offline-state')).to_contain_text('Saved')
+        assert actions[-1] == ('0', 'offline-5-10')
+        expect(page.locator('#offline-live')).to_contain_text('10% after 5 minutes')
+        expect(page.locator('#schedule-switch')).to_have_attribute('aria-checked', 'false')
+        if screenshots:
+            page.locator('#offline-settings').screenshot(path=str(screenshots / f'{width}-offline.png'))
+        page.locator('#offline-minutes').fill('1440')
+        page.locator('#offline-offlineCap').fill('100')
+        reject = True
+        page.locator('#offline-save').click()
+        expect(page.locator('#offline-state')).to_contain_text('Not confirmed')
+        expect(page.locator('#offline-minutes')).to_have_value('1440')
+        expect(page.locator('#offline-live')).to_contain_text('10% after 5 minutes')
+        reject = False
+        hold = True
+        page.locator('#offline-save').click()
+        expect(page.locator('#offline-switch')).to_be_disabled()
+        expect(page.locator('#offline-minutes')).to_be_disabled()
+        expect(page.locator('#offline-state')).to_contain_text('Waiting')
+        devices[0]['pending'] = False
+        hold = False
+        poll()
+        expect(page.locator('#offline-state')).to_contain_text('Not confirmed')
+        page.locator('#offline-save').click()
+        expect(page.locator('#offline-state')).to_contain_text('Saved')
+        assert actions[-1][1] == 'offline-1440-100'
+        page.locator('#offline-minutes').fill('1')
+        page.locator('#offline-offlineCap').fill('5')
+        page.locator('#offline-save').click()
+        expect(page.locator('#offline-state')).to_contain_text('Saved')
+        assert actions[-1][1] == 'offline-1-5'
+        page.locator('#offline-minutes').fill('')
+        page.locator('#offline-switch').click()
+        page.locator('#offline-save').click()
+        expect(page.locator('#offline-state')).to_contain_text('Saved')
+        assert actions[-1][1] == 'offline-0-5'
+        devices[0]['stale'] = True
+        poll()
+        expect(page.locator('#offline-switch')).to_be_disabled()
+        expect(page.locator('#offline-state')).to_contain_text('stale')
+        devices[0]['stale'] = False
+        devices[0]['online'] = False
+        poll()
+        expect(page.locator('#offline-switch')).to_be_disabled()
+        devices[0]['online'] = True
+        for field in ['minutes', 'offlineCap']:
+            value = devices[0]['automation'].pop(field)
+            poll()
+            expect(page.locator('#offline-settings')).to_be_hidden()
+            expect(page.locator('#schedule-settings')).to_be_visible()
+            devices[0]['automation'][field] = value
+        poll()
+        expect(page.locator('#offline-settings')).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.goto(BASE + ('/phone/settings' if phone else '/settings') + '#widgets')
         page.locator('#carousel-switch').click()
         page.locator('#carousel-seconds').fill('2')

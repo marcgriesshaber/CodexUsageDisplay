@@ -219,26 +219,30 @@ static esp_err_t remember(httpd_req_t *r, const uint8_t session[32])
     return ok ? issue_cookie(r, token, true) : deny(r);
 }
 /* The automation wire format is canonical, unpadded ASCII, never locale data. */
-static bool automation_parse(const char *text, int v[8])
+static bool automation_parse(const char *text, int v[10])
 {
-    const int maximum[8] = {1, 1439, 1439, 100, 1561, 3600, 1, 1};
-    for (int i = 0; i < 8; ++i) {
+    const int maximum[10] = {1, 1439, 1439, 100, 1561, 3600, 1, 1, 1440, 100};
+    for (int i = 0; i < 10; ++i) {
         size_t digits = strspn(text, "0123456789");
         if (!digits || digits > 4 || (digits > 1 && *text == '0') ||
-            text[digits] != (i == 7 ? '\0' : '-')) return false;
+            text[digits] != (i == 9 ? '\0' : '-')) return false;
         v[i] = atoi(text);
         if (v[i] > maximum[i]) return false;
         text += digits + 1;
     }
-    return v[1] != v[2] && v[3] >= 5 && (v[5] == 0 || v[5] >= 3);
+    return v[1] != v[2] && v[3] >= 5 && (v[5] == 0 || v[5] >= 3) && v[9] >= 5;
 }
 
 static bool automation_action(const char *action, bool capable)
 {
-    int v[8];
-    char text[40];
+    int v[10];
+    char text[48];
     if (!strncmp(action, "schedule-", 9)) {
-        int n = snprintf(text, sizeof(text), "%s-0-0-0", action + 9);
+        int n = snprintf(text, sizeof(text), "%s-0-0-0-0-10", action + 9);
+        return capable && n > 0 && (size_t)n < sizeof(text) && automation_parse(text, v);
+    }
+    if (!strncmp(action, "offline-", 8)) {
+        int n = snprintf(text, sizeof(text), "0-0-1-5-0-0-0-0-%s", action + 8);
         return capable && n > 0 && (size_t)n < sizeof(text) && automation_parse(text, v);
     }
     if (!strncmp(action, "carousel-", 9)) {
@@ -262,8 +266,8 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
         return deny(r);
     }
     bool ok = true;
-    char report[200], automation[40];
-    int av[8];
+    char report[200], automation[48];
+    int av[10];
     int an = meter_ui_automation_state(automation, sizeof(automation));
     bool automation_ok = an > 0 && (size_t)an < sizeof(automation) &&
                          automation[an] == 0 && strlen(automation) == (size_t)an && automation_parse(automation, av);
@@ -349,6 +353,8 @@ static esp_err_t settings(httpd_req_t *r, const uint8_t session[32])
         cJSON_AddNumberToObject(a, "seconds", av[5]);
         cJSON_AddBoolToObject(a, "clock", av[6]);
         cJSON_AddBoolToObject(a, "active", av[7]);
+        cJSON_AddNumberToObject(a, "minutes", av[8]);
+        cJSON_AddNumberToObject(a, "offlineCap", av[9]);
     }
     cJSON_AddStringToObject(d, "address", address);
     cJSON_AddBoolToObject(d, "online", true);

@@ -7,15 +7,15 @@
 #include <time.h>
 
 typedef struct {
-    unsigned enabled, start, end, cap, zone, seconds;
+    unsigned enabled, start, end, cap, zone, seconds, minutes, offline_cap;
 } meter_automation_t;
-#define METER_AUTOMATION_INITIALIZER {0, 1320, 420, 10, 0, 0}
+#define METER_AUTOMATION_INITIALIZER {0, 1320, 420, 10, 0, 0, 0, 10}
 #define METER_AUTOMATION_DEFAULT ((meter_automation_t)METER_AUTOMATION_INITIALIZER)
 
 static inline bool meter_automation_valid(meter_automation_t a)
 {
     return a.enabled <= 1 && a.start < 1440 && a.end < 1440 && a.start != a.end &&
-        a.cap >= 5 && a.cap <= 100 && a.zone <= 1561 &&
+        a.cap >= 5 && a.cap <= 100 && a.zone <= 1561 && a.minutes <= 1440 && a.offline_cap >= 5 && a.offline_cap <= 100 &&
         (!a.seconds || (a.seconds >= 3 && a.seconds <= 3600));
 }
 
@@ -49,6 +49,10 @@ static inline bool meter_automation_parse(const char *text, meter_automation_t o
     } else if (!strncmp(text, "carousel-", 9)) {
         text += 9;
         if (!meter_automation_number(&text, &a.seconds, true)) return false;
+    } else if (!strncmp(text, "offline-", 8)) {
+        text += 8;
+        if (!meter_automation_number(&text, &a.minutes, false) ||
+            !meter_automation_number(&text, &a.offline_cap, true)) return false;
     } else return false;
     if (!meter_automation_valid(a)) return false;
     *out = a;
@@ -101,8 +105,8 @@ static inline bool meter_automation_active(meter_automation_t a, time_t now)
 
 static inline int meter_automation_state(char *dst, size_t size, meter_automation_t a, time_t now)
 {
-    return snprintf(dst, size, "%u-%u-%u-%u-%u-%u-%d-%d", a.enabled, a.start, a.end,
-        a.cap, a.zone, a.seconds, meter_automation_clock(now), meter_automation_active(a, now));
+    return snprintf(dst, size, "%u-%u-%u-%u-%u-%u-%d-%d-%u-%u", a.enabled, a.start, a.end,
+        a.cap, a.zone, a.seconds, meter_automation_clock(now), meter_automation_active(a, now), a.minutes, a.offline_cap);
 }
 
 static inline int meter_automation_brightness(meter_automation_t a, time_t now,
@@ -124,4 +128,28 @@ static inline bool meter_automation_due(unsigned seconds, uint32_t now, uint32_t
     if ((uint32_t)(now - *since) < seconds * 1000U) return false;
     *since = now;
     return true;
+}
+
+/* Monotonic milliseconds, deliberately wider than the LVGL/RTOS tick. Repeated
+ * loss notifications (retry/discovery/cached data) never restart the deadline. */
+typedef struct {
+    bool initialized, connected;
+    uint64_t since;
+} meter_automation_connection_t;
+
+static inline void meter_automation_connection(meter_automation_connection_t *c,
+                                               bool connected, uint64_t now)
+{
+    if (!c->initialized || c->connected != connected) c->since = now;
+    c->initialized = true;
+    c->connected = connected;
+}
+
+static inline int meter_automation_offline_brightness(meter_automation_t a,
+    const meter_automation_connection_t *c, uint64_t now, bool setup, int brightness)
+{
+    if (!setup && a.minutes && c->initialized && !c->connected &&
+        now >= c->since && now - c->since >= (uint64_t)a.minutes * 60000 &&
+        brightness > (int)a.offline_cap) return (int)a.offline_cap;
+    return brightness;
 }

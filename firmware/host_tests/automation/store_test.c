@@ -42,16 +42,16 @@ void nvs_close(nvs_handle_t h) { assert(opened && h==1); opened=false; pending_s
 static void same(meter_automation_t a,meter_automation_t b)
 {
     assert(a.enabled==b.enabled && a.start==b.start && a.end==b.end &&
-        a.cap==b.cap && a.zone==b.zone && a.seconds==b.seconds);
+        a.cap==b.cap && a.zone==b.zone && a.seconds==b.seconds && a.minutes==b.minutes && a.offline_cap==b.offline_cap);
 }
 int main(void)
 {
     meter_automation_t defaults=METER_AUTOMATION_DEFAULT;
     same(meter_automation_load(),defaults);
-    meter_automation_t a={1,0,1439,5,1561,3600};
+    meter_automation_t a={1,0,1439,5,1561,3600,1440,10};
     assert(meter_automation_save(a));
     same(meter_automation_load(),a); /* Fresh load models reboot, no cached state. */
-    assert(!strcmp(saved,"1:1-0-1439-5-1561-3600"));
+    assert(!strcmp(saved,"2:1-0-1439-5-1561-3600-1440-10"));
     fail_open=1;
     assert(!meter_automation_save(defaults));
     same(meter_automation_load(),defaults);
@@ -64,7 +64,13 @@ int main(void)
     fail_commit=0;
     assert(meter_automation_save(defaults)); /* Same atomic write used by factory reset. */
     same(meter_automation_load(),defaults);
-    const char *bad[]={"2:1-0-1439-5-1561-3600", "1:1-0-0-10-0-0", "1:01-0-1439-5-0-3",
+    strcpy(saved,"1:1-0-1439-5-1561-3600"); saved_size=strlen(saved)+1;
+    meter_automation_t migrated = a; migrated.minutes=0;
+    same(meter_automation_load(),migrated);
+    assert(meter_automation_save(meter_automation_load()));
+    assert(!strcmp(saved,"2:1-0-1439-5-1561-3600-0-10"));
+    const char *bad[]={"2:1-0-1439-5-1561-3600", "2:1-0-1439-5-1561-3600-1441-10",
+        "2:1-0-1439-5-1561-3600-1-4", "2:1-0-1439-5-1561-3600-01-10", "1:1-0-0-10-0-0", "1:01-0-1439-5-0-3",
         "1:1-0-1439-5-1562-3600", "1:1-0-1439-5-0-2", "1:1-0-1439-5-0-3-extra"};
     for (unsigned i=0;i<sizeof(bad)/sizeof(*bad);i++) {
         strcpy(saved,bad[i]); saved_size=strlen(saved)+1;

@@ -61,6 +61,21 @@ with tempfile.TemporaryDirectory(prefix="automation-ui-") as temp:
 9400 automation ota-resumed
 9500 end done
 """
+    if "--offline" in sys.argv:
+        events = """100 connection down
+200 remote offline-1-10
+300 automation before
+30000 connection down
+59900 automation waiting
+60300 automation offline
+60400 connection up
+60600 automation reconnected
+60700 remote night-1
+60900 connection down
+61000 remote offline-0-5
+61200 automation disabled
+61300 end done
+"""
     events = events.replace("0-1439", f"{minute}-{end}")
     script.write_text(events)
     result = subprocess.run([sim, "--scenario", "healthy", "--interaction-script", str(script)],
@@ -72,6 +87,17 @@ with tempfile.TemporaryDirectory(prefix="automation-ui-") as temp:
         if line.startswith("Automation: "):
             _, label, page, brightness, state = line.split()
             states[label] = (page, int(brightness), state)
+    if "--offline" in sys.argv:
+        assert states["before"][1] > 10, states
+        assert states["waiting"][1] > 10, states
+        assert states["offline"][1] == 10, states
+        # Idle dimming remains in effect when just the offline ceiling is removed.
+        assert states["reconnected"][1] == 30, states
+        assert states["disabled"][1] > 5, states
+        assert states["offline"][2].endswith("-1-10"), states
+        assert states["disabled"][2].endswith("-0-5"), states
+        print("automation SDL: continuous offline deadline, reconnect retains idle cap, disable")
+        sys.exit(0)
     if "--idle" in sys.argv:
         assert states["idle"][1] == 30, states
         assert states["idle-capped"][1] == 5, states

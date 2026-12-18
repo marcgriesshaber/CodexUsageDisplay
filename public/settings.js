@@ -300,22 +300,24 @@ el('identify-key').onclick = () => sendAction('identify-key');
 // Keep each display's unsaved values independent of polling and other displays.
 const automationDrafts = new Map();
 const automationFields = {
-  schedule:['start','end','cap','zone','offset'], carousel:['seconds']
+  schedule:['start','end','cap','zone','offset'], carousel:['seconds'], offline:['minutes','offlineCap']
 };
 function automationValue(a, kind) {
-  return kind === 'schedule' ? [a.enabled,a.start,a.end,a.cap,a.zone] : [a.seconds];
+  return kind === 'schedule' ? [a.enabled,a.start,a.end,a.cap,a.zone] : kind === 'offline' ? [a.minutes,a.offlineCap] : [a.seconds];
 }
 function automationEditor(d, kind) {
   const key = d.id + ':' + kind;
   if (!automationDrafts.has(key)) automationDrafts.set(key, {dirty:false, waiting:null, message:''});
   return automationDrafts.get(key);
 }
+const offlineCapable = a => Number.isInteger(a?.minutes) && a.minutes >= 0 && a.minutes <= 1440 && Number.isInteger(a?.offlineCap) && a.offlineCap >= 5 && a.offlineCap <= 100;
 const timeText = n => `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
 function renderAutomation(d, ready) {
   const a = d?.automation;
-  for (const kind of ['schedule','carousel']) {
-    el(kind+'-settings').hidden = !a;
-    if (!a) continue;
+  for (const kind of ['schedule','carousel','offline']) {
+    const supported = !!a && (kind !== 'offline' || offlineCapable(a));
+    el(kind+'-settings').hidden = !supported;
+    if (!supported) continue;
     const q = automationEditor(d,kind), saved = JSON.stringify(automationValue(a,kind));
     if (q.waiting && ready) {
       q.message = saved === q.waiting ? 'Saved on this display.' : 'Not confirmed by the display. Review your values and retry.';
@@ -323,8 +325,8 @@ function renderAutomation(d, ready) {
       q.waiting = null;
     }
     if (!q.dirty) {
-      q.on = kind === 'schedule' ? a.enabled : a.seconds > 0;
-      q.values = kind === 'schedule' ? {start:timeText(a.start ?? 1320),end:timeText(a.end ?? 420),cap:String(a.cap ?? 10),zone:a.zone ? 'fixed':'berlin',offset:String(a.zone ? a.zone-721:0)} : {seconds:String(a.seconds || 15)};
+      q.on = kind === 'schedule' ? a.enabled : kind === 'offline' ? a.minutes > 0 : a.seconds > 0;
+      q.values = kind === 'schedule' ? {start:timeText(a.start ?? 1320),end:timeText(a.end ?? 420),cap:String(a.cap ?? 10),zone:a.zone ? 'fixed':'berlin',offset:String(a.zone ? a.zone-721:0)} : kind === 'offline' ? {minutes:String(a.minutes || 5),offlineCap:String(a.offlineCap)} : {seconds:String(a.seconds || 15)};
     }
     for (const field of automationFields[kind]) {
       const input = el(kind+'-'+field);
@@ -339,12 +341,13 @@ function renderAutomation(d, ready) {
     el(kind+'-save').disabled = !ready || !!q.waiting || !q.dirty;
     el(kind+'-state').textContent = !d.online ? 'Display offline. Reconnect to save.' : d.stale ? 'Settings are stale. Waiting for fresh display readback…' : !ready || q.waiting ? 'Waiting for display confirmation…' : q.message || (q.dirty ? 'Unsaved changes' : 'Saved on this display.');
   }
+  if (offlineCapable(a)) el('offline-live').textContent = a.minutes === 0 ? 'Reported by display · Offline dimming off' : `Reported by display · Limit to ${a.offlineCap}% after ${a.minutes} minute${a.minutes === 1 ? '' : 's'} without the companion`;
   if (a) {
     el('schedule-offset-wrap').hidden = el('schedule-zone').value !== 'fixed';
     el('schedule-live').textContent = !a.enabled ? 'Reported by display · Schedule off' : !a.clock ? 'Reported by display · Waiting for clock synchronization' : a.active ? 'Reported by display · Scheduled dimming active' : 'Reported by display · Clock ready; outside scheduled hours';
   }
 }
-for (const kind of ['schedule','carousel']) {
+for (const kind of ['schedule','carousel','offline']) {
   const edit = () => {
     const d = current(); if (!d?.automation) return;
     const q = automationEditor(d,kind);
@@ -366,6 +369,7 @@ for (const kind of ['schedule','carousel']) {
     const q = automationEditor(d,kind); if (!q.dirty || q.waiting) return;
     const fail = (field,message) => { q.invalid=field; q.message=message; render(); el(kind+'-'+field).focus(); };
     const integer = (field,min,max) => /^-?\d+$/.test(q.values[field]) && Number(q.values[field]) >= min && Number(q.values[field]) <= max;
+    if (kind === 'offline' && !offlineCapable(d.automation)) return;
     let action, expected;
     if (kind === 'schedule' && !q.on) {
       // Disabling must work even if an unfinished edit is invalid.
@@ -382,6 +386,13 @@ for (const kind of ['schedule','carousel']) {
       const cap = Number(q.values.cap), zone = q.values.zone === 'fixed' ? Number(q.values.offset)+721 : 0;
       expected = [!!q.on,start,end,cap,zone];
       action = `schedule-${q.on?1:0}-${start}-${end}-${cap}-${zone}`;
+    } else if (kind === 'offline') {
+      const strictInteger = (field,min,max) => /^(0|[1-9]\d*)$/.test(q.values[field]) && integer(field,min,max);
+      if (q.on && !strictInteger('minutes',1,1440)) return fail('minutes','Enter whole minutes from 1 to 1440 without leading zeros.');
+      if (q.on && !strictInteger('offlineCap',5,100)) return fail('offlineCap','Enter a whole brightness percent from 5 to 100 without leading zeros.');
+      const minutes = q.on ? Number(q.values.minutes) : 0;
+      const cap = q.on ? Number(q.values.offlineCap) : d.automation.offlineCap;
+      expected = [minutes,cap]; action = `offline-${minutes}-${cap}`;
     } else {
       if (q.on && !integer('seconds',3,3600)) return fail('seconds','Enter a whole interval from 3 to 3600 seconds.');
       if (q.on && (!validPages(d) || d.pages.length < 2)) return fail('seconds','Add at least two active widgets before enabling the carousel.');

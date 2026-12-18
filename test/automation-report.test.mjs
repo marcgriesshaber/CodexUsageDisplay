@@ -37,7 +37,7 @@ static int meter_github_request(char *dst,size_t size) {
 static char meter_widget_active(void) {return 'r';}
 static int meter_ui_automation_state(char *dst,size_t size) {
   if(mode==1) return -1;
-  return snprintf(dst,size,"%s",mode==2 ? "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" : "1-1439-1438-100-1561-3600-1-1");
+  return snprintf(dst,size,"%s",mode==2 ? "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" : "1-1439-1438-100-1561-3600-1-1-1440-100");
 }
 static bool settings_mac(const char *kind,const char *nonce,const char *text,char proof[65]) {
   (void)kind;(void)nonce;strcpy(signed_text,text);memset(proof,'a',64);proof[64]=0;return true;
@@ -59,7 +59,7 @@ int main(int argc,char **argv) {mode=argc>1?atoi(argv[1]):0;report_settings(NULL
       const headers=Object.fromEntries(run.stdout.trimEnd().split(/\r?\n/).map(l=>l.split('\t')));
       const v5=headers['X-Meter-Settings-V5'];
       assert.ok(v5.endsWith('|r'));
-      if(mode===0) assert.equal(headers['X-Meter-Settings-V6'],v5+'|1-1439-1438-100-1561-3600-1-1');
+      if(mode===0) assert.equal(headers['X-Meter-Settings-V6'],v5+'|1-1439-1438-100-1561-3600-1-1-1440-100');
       else assert.equal(headers['X-Meter-Settings-V6'],undefined);
       for(const version of ['','-V2','-V3','-V4','-V5',...(mode===0?['-V6']:[])]) {
         assert.ok(headers['X-Meter-Settings'+version]);

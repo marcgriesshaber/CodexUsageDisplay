@@ -94,6 +94,22 @@ static uint8_t active_brightness = CONFIG_METER_BRIGHTNESS;
 static bool night_mode;
 static meter_automation_t automation = METER_AUTOMATION_INITIALIZER;
 static bool automation_loaded;
+static meter_automation_connection_t companion_connection;
+
+void meter_ui_connection(bool connected)
+{
+    meter_automation_connection(&companion_connection, connected,
+        (uint64_t)esp_timer_get_time() / 1000ULL);
+}
+
+static int offline_brightness(int brightness)
+{
+    /* Automatic recovery can advertise setup throughout a long outage. Only
+     * lift this limit while the owner is actually using device settings. */
+    bool editing = settings_page && !lv_obj_has_flag(settings_page, LV_OBJ_FLAG_HIDDEN);
+    return meter_automation_offline_brightness(automation, &companion_connection,
+        (uint64_t)esp_timer_get_time() / 1000ULL, editing, brightness);
+}
 static uint32_t carousel_since;
 static void carousel_cancel(void);
 static void automation_tick(lv_timer_t *timer);
@@ -192,7 +208,7 @@ void meter_ui_configure_display(meter_display_preferences_t prefs,
 int meter_ui_initial_brightness(void)
 {
     automation_load();
-    return meter_automation_brightness(automation, time(NULL), active_brightness, night_mode, false, 0);
+    return offline_brightness(meter_automation_brightness(automation, time(NULL), active_brightness, night_mode, false, 0));
 }
 
 LV_FONT_DECLARE(meter_font_digits_84);
@@ -610,6 +626,7 @@ static bool apply_brightness_action(meter_activity_action_t action)
     } else if (action == METER_ACTIVITY_DIM) {
         brightness = meter_automation_brightness(automation, time(NULL), active_brightness,
             night_mode, true, CONFIG_METER_IDLE_BRIGHTNESS);
+        brightness = offline_brightness(brightness);
     } else {
         return true;
     }
@@ -1571,6 +1588,7 @@ static void automation_tick(lv_timer_t *timer)
     /* Schedule transitions never commit WAKE or change the idle deadline. */
     int brightness = meter_automation_brightness(automation, time(NULL), active_brightness,
         night_mode, meter_activity_policy_is_dimmed(&s_activity_policy), CONFIG_METER_IDLE_BRIGHTNESS);
+    brightness = offline_brightness(brightness);
     if (brightness != applied_brightness && bsp_display_brightness_set(brightness) == ESP_OK)
         applied_brightness = brightness;
     if (!automation.seconds) return;
@@ -1729,7 +1747,7 @@ bool meter_ui_remote_action(const char *action)
 #endif
     carousel_since = monotonic_ms();
     carousel_cancel();
-    if (!strncmp(action, "schedule-", 9) || !strncmp(action, "carousel-", 9)) {
+    if (!strncmp(action, "schedule-", 9) || !strncmp(action, "carousel-", 9) || !strncmp(action, "offline-", 8)) {
         automation_load();
         meter_automation_t next;
         if (!meter_automation_parse(action, automation, &next)) return false;
@@ -2392,6 +2410,7 @@ void meter_ui_create(lv_display_t *display)
     apply_battery_state(NULL);
 
     automation_load();
+    meter_ui_connection(false);
     carousel_since = monotonic_ms();
     meter_activity_policy_init(&s_activity_policy, monotonic_ms());
     if (!lv_timer_create(automation_tick, 50, NULL))

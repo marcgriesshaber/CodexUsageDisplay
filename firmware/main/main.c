@@ -69,6 +69,10 @@ static meter_battery_snapshot_t s_battery = {
     .percent = -1,
 };
 
+/* Keep transport callbacks (including Wi-Fi provisioning) independent of LVGL.
+ * Record replies separately: a cached quota can still prove host reachability. */
+static bool companion_online, companion_replied;
+
 static void snapshot_copy(
     usage_snapshot_t *target,
     meter_battery_snapshot_t *battery)
@@ -76,7 +80,12 @@ static void snapshot_copy(
     xSemaphoreTake(s_snapshot_mutex, portMAX_DELAY);
     *target = s_snapshot;
     *battery = s_battery;
+    bool online = companion_online, replied = companion_replied;
+    companion_replied = false;
     xSemaphoreGive(s_snapshot_mutex);
+    /* A short reconnect between frames must also reset the deadline. */
+    if (replied && !online) meter_ui_connection(true);
+    meter_ui_connection(online);
 }
 
 static void on_transport_snapshot(const usage_snapshot_t *snapshot, void *context)
@@ -88,6 +97,7 @@ static void on_transport_snapshot(const usage_snapshot_t *snapshot, void *contex
     meter_account_selection_reconcile(&s_account_selection, &s_snapshot);
     meter_account_selection_apply_transport_link(
         &s_snapshot, s_transport_link_state);
+    companion_online = companion_replied = true;
     xSemaphoreGive(s_snapshot_mutex);
 }
 
@@ -98,6 +108,7 @@ static void on_transport_link(meter_link_state_t state, void *context)
     s_transport_link_state = state;
     meter_account_selection_apply_transport_link(
         &s_snapshot, s_transport_link_state);
+    companion_online = state == METER_LINK_LIVE;
     xSemaphoreGive(s_snapshot_mutex);
 }
 
@@ -114,6 +125,7 @@ static void on_transport_setup(const char *ssid, const char *password, void *con
     snprintf(s_snapshot.setup_ssid, sizeof(s_snapshot.setup_ssid), "%s", ssid ? ssid : "");
     snprintf(s_snapshot.setup_psk, sizeof(s_snapshot.setup_psk), "%s",
              password ? password : "");
+    companion_online = false;
     xSemaphoreGive(s_snapshot_mutex);
 }
 

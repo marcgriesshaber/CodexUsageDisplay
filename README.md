@@ -36,7 +36,7 @@ Choose **Install the companion service only** or **Set up a new display**. New-d
 
 ## Set up your widgets
 
-In [Device settings](docs/COMPANION-SETUP.md#change-device-settings-in-the-browser), set a nightly brightness limit under **Appearance** or cycle through your chosen pages automatically under **Widgets**. Both features are optional and run on the display.
+In [Device settings](docs/COMPANION-SETUP.md#change-device-settings-in-the-browser), dim the display at night or after a connection loss under **Appearance**. Under **Widgets**, cycle through your chosen pages automatically. All three options run on the display.
 
 On your [phone](docs/assets/companion/github-phone-authenticated.png) or [desktop](docs/assets/companion/github-desktop-authenticated.png), open **Device settings → Screen lineup**. Add a GitHub widget and choose **Connect GitHub**. For the default setup, sign in with `gh auth login` on the computer running the companion, not on your phone.
 

@@ -840,6 +840,9 @@ int main(int argc, char **argv)
                 if (ota_success) meter_ui_simulator_set_page(0);
                 render_fixture(&state);
 #endif
+            } else if (!strcmp(interaction_op, "connection")) {
+                if (strcmp(interaction_arg, "up") && strcmp(interaction_arg, "down")) return EXIT_FAILURE;
+                meter_ui_connection(!strcmp(interaction_arg, "up"));
             } else if (!strcmp(interaction_op, "automation")) {
                 char automation[48];
                 meter_ui_automation_state(automation, sizeof(automation));

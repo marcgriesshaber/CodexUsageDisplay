@@ -3,7 +3,7 @@ import { createCipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:c
 // A boot session identifies one live panel even when several share a host/pairing key.
 // Never persist commands across a restart/re-pair; never infer settings from quota.
 const LIVE = 75_000, WAIT = 145_000;
-const reportPattern = /^([a-f0-9]{16}):(\d{1,3}):([01]):([01]):(\d{1,3}):(\d{1,2}):(\d{1,2}):([a-f0-9]{16}|-):([01]):([A-Za-z0-9 .?!-]{1,80})(?::([a-zA-Z]{1,27})(?::([0npfbrutsld]{3}))?)?(?:\|([0-9]{1,10})\|(-|gh-[a-zA-Z0-9-]{1,44})(?:\|([a-zA-Z])(?:\|([0-9-]{15,32}))?)?)?(?![\s\S])/;
+const reportPattern = /^([a-f0-9]{16}):(\d{1,3}):([01]):([01]):(\d{1,3}):(\d{1,2}):(\d{1,2}):([a-f0-9]{16}|-):([01]):([A-Za-z0-9 .?!-]{1,80})(?::([a-zA-Z]{1,27})(?::([0npfbrutsld]{3}))?)?(?:\|([0-9]{1,10})\|(-|gh-[a-zA-Z0-9-]{1,44})(?:\|([a-zA-Z])(?:\|([0-9-]{19,41}))?)?)?(?![\s\S])/;
 const widgets = 'ahmngctoldxFBHRPMCSATz';
 const layout = (pages, expanded) => /[rb]/.test(pages) && new Set(pages).size === pages.length &&
   [...pages].every(k => 'rbpvi'.includes(k) || (expanded && widgets.includes(k)));
@@ -49,14 +49,15 @@ export function settingsProof(key, kind, nonce, text) {
   return createHmac('sha256', key).update(`codex-meter-v2\nsettings-${kind}\n${nonce}\n${text}`).digest('hex');
 }
 function automationState(text) {
-  if (!/^(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-[01]-[01](?![\s\S])/.test(text ?? '')) return;
-  const [enabled,start,end,cap,zone,seconds,clock,active] = text.split('-').map(Number);
-  if (enabled > 1 || start > 1439 || end > 1439 || start === end || cap < 5 || cap > 100 || zone > 1561 || (seconds !== 0 && (seconds < 3 || seconds > 3600))) return;
-  return {enabled:!!enabled,start,end,cap,zone,seconds,clock:!!clock,active:!!active};
+  if (!/^(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-[01]-[01]-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)(?![\s\S])/.test(text ?? '')) return;
+  const [enabled,start,end,cap,zone,seconds,clock,active,minutes,offlineCap] = text.split('-').map(Number);
+  if (minutes > 1440 || offlineCap < 5 || offlineCap > 100 || enabled > 1 || start > 1439 || end > 1439 || start === end || cap < 5 || cap > 100 || zone > 1561 || (seconds !== 0 && (seconds < 3 || seconds > 3600))) return;
+  return {enabled:!!enabled,start,end,cap,zone,seconds,clock:!!clock,active:!!active,minutes,offlineCap};
 }
 function permitted(action, s) {
   if (typeof action !== 'string') return false;
-  if (action.startsWith('schedule-')) return !!s.automation && !!automationState(action.slice(9) + '-0-0-0');
+  if (action.startsWith('schedule-')) return !!s.automation && !!automationState(action.slice(9) + '-0-0-0-0-10');
+  if (action.startsWith('offline-')) return !!s.automation && !!automationState('0-0-1-5-0-0-0-0-' + action.slice(8));
   if (action.startsWith('carousel-')) return !!s.automation && /^carousel-(?:0|[3-9]|[1-9]\d{1,2}|[12]\d{3}|3[0-5]\d{2}|3600)(?![\s\S])/.test(action);
 
   if (s.v4 && action.startsWith('pages-')) return layout(action.slice(6), s.widgets === 5);
@@ -144,7 +145,7 @@ export function displaySettings(key, clock = Date.now, github, provider) {
       Object.assign(d,{automation,brightness:+b, night:n==='1', autoDim:a==='1', flags:+f,index:+index,count:+count,ota,pages,bindings,address,release,seen:clock()});
       devices.delete(id); devices.set(id,d);
       if (devices.size > 16) devices.delete(devices.keys().next().value);
-      if (d.pending && /^(schedule|carousel)-/.test(d.pending.action) && !permitted(d.pending.action, d)) {
+      if (d.pending && /^(schedule|carousel|offline)-/.test(d.pending.action) && !permitted(d.pending.action, d)) {
         d.pending = null; d.result = 'Display no longer supports this request';
       }
       if (!d.pending) return extra;

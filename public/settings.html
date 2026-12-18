@@ -65,6 +65,14 @@
 <label id="schedule-offset-wrap" for="schedule-offset" hidden>UTC offset in minutes<input id="schedule-offset" type="number" min="-720" max="840" step="1" inputmode="numeric" value="0" required><small>−720 to +840 · e.g. +330 for UTC+05:30. No daylight saving changes.</small></label>
 </div><p class="automation-help">Uses the display’s clock. End times before start times continue into the next day.</p><p id="schedule-live" class="automation-readback" role="status"></p><div class="automation-footer"><p id="schedule-state" role="status" aria-live="polite"></p><button id="schedule-save" type="submit" disabled>Save schedule</button></div></form>
 </section>
+<section id="offline-settings" class="automation" hidden aria-labelledby="offline-title">
+<h2 id="offline-title">Offline dimming</h2>
+<div class="setting-row"><label for="offline-switch">Dim when disconnected<small id="offline-help">Limit brightness after the display loses its companion connection.</small></label><button id="offline-switch" type="button" role="switch" aria-checked="false" aria-describedby="offline-help" disabled></button></div>
+<form id="offline-form" novalidate><div class="automation-grid">
+<label for="offline-minutes">Minutes before dimming<input id="offline-minutes" type="number" min="1" max="1440" step="1" inputmode="numeric" value="5" required></label>
+<label for="offline-offlineCap">Brightness limit (%)<input id="offline-offlineCap" type="number" min="5" max="100" step="1" inputmode="numeric" value="10" required></label>
+</div><p class="automation-help">When the companion reconnects, this limit is removed. Night mode, scheduled dimming and idle dimming still apply.</p><p id="offline-live" class="automation-readback" role="status"></p><div class="automation-footer"><p id="offline-state" role="status" aria-live="polite"></p><button id="offline-save" type="submit" disabled>Save offline dimming</button></div></form>
+</section>
 </div>
 <div data-page="account" hidden><section>
   <h2>Quota source</h2>

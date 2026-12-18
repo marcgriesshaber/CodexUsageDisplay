@@ -12,8 +12,8 @@ int main(void)
     meter_automation_t a = METER_AUTOMATION_DEFAULT, b;
     assert(meter_automation_valid(a));
     char state[80];
-    assert(meter_automation_state(state,sizeof(state),a,0) == (int)strlen("0-1320-420-10-0-0-0-0"));
-    assert(!strcmp(state,"0-1320-420-10-0-0-0-0"));
+    assert(meter_automation_state(state,sizeof(state),a,0) == (int)strlen("0-1320-420-10-0-0-0-0-0-10"));
+    assert(!strcmp(state,"0-1320-420-10-0-0-0-0-0-10"));
     assert(meter_automation_parse("schedule-1-1320-420-10-0", a, &b));
     a = b;
     assert(meter_automation_parse("carousel-3",a,&b) && b.seconds == 3 && b.enabled == 1);
@@ -66,7 +66,7 @@ int main(void)
     assert(meter_automation_brightness(a,0,5,false,true,15)==5);
     assert(meter_automation_brightness(a,0,65,true,true,15)==10);
     meter_automation_state(state,sizeof(state),a,active);
-    assert(!strcmp(state,"1-60-120-10-721-0-1-1"));
+    assert(!strcmp(state,"1-60-120-10-721-0-1-1-0-10"));
     char small[3];
     int length=meter_automation_state(small,sizeof(small),a,active);
     assert(length==(int)strlen(state) && !strcmp(small,"1-"));
@@ -78,6 +78,38 @@ int main(void)
     assert(!meter_automation_due(3,7999,&since,false));
     assert(meter_automation_due(3,8000,&since,false));
     assert(!meter_automation_due(0,100000,&since,false) && since==100000);
+    assert(meter_automation_parse("offline-1440-100",a,&b));
+    assert(b.minutes == 1440 && b.offline_cap == 100 && b.seconds == a.seconds && b.enabled == a.enabled);
+    assert(meter_automation_parse("offline-0-5",b,&b) && b.minutes == 0);
+    const char *offline_bad[] = {"offline-01-10", "offline-1441-10", "offline-1-4",
+        "offline-1-101", "offline-1-010", "offline-1", "offline-1-10-0", "offline--1-10",
+        "offline-1-10\n", "offline-1-+10", "offline-999999999999-10"};
+    for (unsigned i=0;i<sizeof(offline_bad)/sizeof(*offline_bad);++i)
+        assert(!meter_automation_parse(offline_bad[i],a,&b));
+    a.minutes = 1; a.offline_cap = 10;
+    meter_automation_connection_t c = {0};
+    uint64_t start = (uint64_t)UINT32_MAX - 1000;
+    meter_automation_connection(&c, false, start);
+    assert(meter_automation_offline_brightness(a,&c,start+59999,false,65)==65);
+    meter_automation_connection(&c, false, start+59999); /* retries do not reset */
+    assert(meter_automation_offline_brightness(a,&c,start+60000,false,65)==10);
+    assert(meter_automation_offline_brightness(a,&c,start+60000,true,65)==65);
+    assert(meter_automation_offline_brightness(a,&c,start+60000,false,5)==5);
+    /* Offline is one ceiling: reconnection preserves schedule/night/idle. */
+    a.offline_cap = 50;
+    int composed = meter_automation_brightness(a,active,65,true,true,15);
+    assert(composed == 10);
+    assert(meter_automation_offline_brightness(a,&c,start+60000,false,composed)==10);
+    a.offline_cap = 10;
+    meter_automation_connection(&c, true, start+60001);
+    assert(meter_automation_offline_brightness(a,&c,start+60001,false,20)==20);
+    meter_automation_connection(&c, false, start+60002);
+    assert(meter_automation_offline_brightness(a,&c,start+60003,false,65)==65);
+    a.minutes = 1440;
+    assert(meter_automation_offline_brightness(a,&c,start+60002+86400000ULL,false,65)==10);
+    assert(meter_automation_offline_brightness(a,&c,start+(1ULL<<34),false,65)==10);
+    a.minutes = 0;
+    assert(meter_automation_offline_brightness(a,&c,start+(1ULL<<34),false,65)==65);
     puts("automation policy passed");
     return 0;
 }
