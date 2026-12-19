@@ -761,8 +761,10 @@ static void page_event_cb(lv_event_t *event)
     else settings_click(event);
 }
 
+static void task_pulse(void);
 static void idle_timer_cb(lv_timer_t *timer)
 {
+    task_pulse();
     for (unsigned i = 0; i < sizeof(METER_WIDGET_KEYS)-1; ++i) {
         if (*tiles[i].value && !tiles[i].stale && lv_tick_elaps(tile_ticks[i]) > 90000) {
             tiles[i].stale = true;

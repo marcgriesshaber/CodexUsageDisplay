@@ -12,7 +12,10 @@ const rows=[{id:1,type:1,users_id:42,billable:2,time_since:date(14,23),time_unti
   {id:2,type:1,users_id:42,billable:0,time_since:date(15,9),time_until:null,clocked:true}];
 test('local midnight, Monday boundary, timer, daily targets, empty and lump sums',()=>{
   const {D,W,K}=summarize([...rows,{type:2},{type:3}],now,28800);
-  assert.equal(D.value,'2:00');assert.equal(D.detail,'Tracking since 09:00');assert.equal(D.chart,'900000000900000000000000');
+  assert.equal(D.value,'2:00');assert.equal(D.detail,'1h 00m');assert.equal(D.chart,'900000000900000000000000');
+  assert.equal(D.label,'Current task');assert.equal(summarize([],now).D.label,'No running timer');
+  const night=summarize([{...rows[1],time_since:date(14,23)}],now+5*60000).D;
+  assert.equal(night.value,'10:05');assert.equal(night.detail,'11h 05m');
   assert.equal(W.value,'3:00');assert.equal(W.chart,'5900000');assert.equal(K.label,'Target today   8:00');
   assert.equal(K.detail,'6:00 remaining');assert.equal(K.chart,'99999'+'0'.repeat(15));
   assert.equal(summarize([],now).K.detail,'Target unavailable');
@@ -20,6 +23,26 @@ test('local midnight, Monday boundary, timer, daily targets, empty and lump sums
   assert.equal(summarize(rows,now,5400).K.detail,'0:30 over target');
   assert.equal(summarize(rows,now,7200).K.detail,'Target reached');
   assert.equal(summarize([{...rows[0],time_since:date(13,23),time_until:date(14,1)}],now).W.value,'1:00');
+});
+test('only Today resolves the active project, without exposing descriptions or losing time on permission errors',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'clockodo-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  let time=now, deny=false, stopped=false;
+  const calls=[];
+  const request=async (url,options)=>{
+    const path=new URL(url).pathname;
+    calls.push([options.method,path]);
+    if(path==='/api/v4/users/me')return Response.json({data:{id:42}});
+    if(path==='/api/v2/entries')return Response.json({entries:[{...rows[1],projects_id:7,text:'private',time_until:stopped?date(15,10):null}],paging:{current_page:1,count_pages:1,count_items:1}});
+    return deny?new Response(null,{status:403}):Response.json({data:{id:7,name:'Büro | Test'}});
+  };
+  const c=createClockodo({path:join(dir,'key'),clock:()=>time,request});
+  c.snapshot('W');assert.ok(await c.connect('demo@example.com','fixture-only'));assert.equal(calls.length,2);
+  async function poll(){c.snapshot('D');await new Promise(r=>setImmediate(r));return c.snapshot('D').D;}
+  const d=await poll();assert.equal(d.note,'Buro Test');assert.doesNotMatch(JSON.stringify(d),/private/);
+  assert.deepEqual(calls.at(-1),['GET','/api/v4/projects/7']);
+  deny=true;time+=60000;const missing=await poll();assert.equal(missing.note,'Project unavailable');assert.equal(missing.detail,'1h 01m');
+  stopped=true;time+=60000;const idle=await poll();assert.equal(idle.note,'');assert.equal(idle.detail,'');assert.equal(calls.filter(x=>x[1].includes('projects')).length,2);
 });
 test('verify before save, GET only, own paginated entries, restore and disconnect during refresh',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'clockodo-')), path=join(dir,'clockodo.json');

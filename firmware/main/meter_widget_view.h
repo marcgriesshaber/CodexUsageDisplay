@@ -50,13 +50,21 @@ static const widget_design_t widget_designs[] = {
 };
 
 static struct {
-    lv_obj_t *root, *brand, *mark, *title, *eyebrow, *value, *label;
+    lv_obj_t *root, *brand, *mark, *title, *eyebrow, *value, *label, *dot;
     lv_obj_t *icon, *pr_icon, *panel, *detail, *note, *status, *legend;
     lv_obj_t *cells[84], *axis[7];
     char key;
     bool rendered;
     meter_widget_data_t last;
 } widget_view;
+
+static void task_pulse(void)
+{
+    lv_obj_t *dot = widget_view.dot;
+    if (dot && lv_obj_is_visible(dot)) {
+        lv_obj_set_style_bg_opa(dot, lv_obj_get_style_bg_opa(dot, 0) == LV_OPA_COVER ? LV_OPA_30 : LV_OPA_COVER, 0);
+    }
+}
 
 static void widget_passive(lv_obj_t *obj)
 {
@@ -95,6 +103,12 @@ static void widget_create(lv_obj_t *page)
     /* The parent belongs to the caller, including all swipe callbacks. */
     memset(&widget_view, 0, sizeof(widget_view));
     widget_view.root = page;
+    widget_view.dot = widget_block(page);
+    lv_obj_set_size(widget_view.dot, 12, 12);
+    lv_obj_set_pos(widget_view.dot, 34, 388);
+    lv_obj_set_style_radius(widget_view.dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(widget_view.dot, lv_color_hex(COLOR_HEALTHY), 0);
+    lv_obj_add_flag(widget_view.dot, LV_OBJ_FLAG_HIDDEN);
     widget_view.mark = lv_image_create(page);
     lv_image_set_src(widget_view.mark, &github_mark);
     lv_obj_set_pos(widget_view.mark, 34, 22);
@@ -287,19 +301,29 @@ static void widget_render(char key, const meter_widget_data_t *data)
         }
         lv_obj_set_style_text_color(widget_view.icon, lv_color_hex(design->accent), 0);
     }
-    /* Digits-only font must never receive punctuation, units, or missing markers. */
+    /* Only use the numeric subset for counts and valid H:MM through HHH:MM. */
     size_t len = strlen(safe.value);
     bool digits = len > 0 && len <= 6;
     for (size_t i = 0; i < len; ++i) if (safe.value[i] < '0' || safe.value[i] > '9') digits = false;
-    const lv_font_t *font = digits ? &meter_font_digits_84 : len > 9 ? &lv_font_montserrat_28 : &lv_font_montserrat_48;
+    bool duration = (key == 'D' || key == 'W') && len >= 4 && len <= 6 &&
+                    strspn(safe.value, "0123456789") == len - 3 && safe.value[len - 3] == ':' &&
+                    strspn(safe.value + len - 2, "0123456789") == 2;
+    bool week = duration && key == 'W' && safe.chart[0];
+    const lv_font_t *font = digits || duration ? &meter_font_digits_84 : len > 9 ? &lv_font_montserrat_28 : &lv_font_montserrat_48;
     char added[16], deleted[16];
     bool diff = key == 'x' && widget_line_count(added, safe.value, '+') &&
                 widget_line_count(deleted, safe.detail, '-');
     if (diff) font = strlen(added) > 13 || strlen(deleted) > 13 ? &lv_font_montserrat_28 : &lv_font_montserrat_48;
     lv_obj_set_style_text_color(widget_view.value, lv_color_hex(diff ? COLOR_HEALTHY : COLOR_PRIMARY_TEXT), 0);
     lv_obj_set_style_text_color(widget_view.detail, lv_color_hex(diff ? COLOR_CRITICAL : COLOR_PRIMARY_TEXT), 0);
-    lv_obj_set_style_text_font(widget_view.detail, diff ? font : &lv_font_montserrat_20, 0);
-    lv_obj_set_style_text_font(widget_view.note, diff ? &lv_font_montserrat_18 : &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(widget_view.detail, diff ? font : week ? &lv_font_montserrat_28 : &lv_font_montserrat_20, 0);
+    bool today = key == 'D' && duration;
+    bool task = today && !strcmp(safe.label, "Current task") && safe.detail[0];
+    lv_obj_set_flag(widget_view.dot, LV_OBJ_FLAG_HIDDEN, !task || safe.stale);
+    lv_obj_set_style_text_align(widget_view.label, task ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
+    lv_obj_set_style_text_font(widget_view.label, task ? &lv_font_montserrat_24 : &lv_font_montserrat_18, 0);
+    lv_obj_set_style_text_color(widget_view.label, lv_color_hex(task && !safe.stale ? COLOR_HEALTHY : COLOR_SECONDARY_TEXT), 0);
+    lv_obj_set_style_text_font(widget_view.note, diff || task ? &lv_font_montserrat_18 : &lv_font_montserrat_14, 0);
     lv_obj_set_flag(widget_view.panel, LV_OBJ_FLAG_HIDDEN, diff);
     lv_obj_set_style_text_font(widget_view.value, font, 0);
     bool chart = safe.chart[0] != 0;
@@ -313,8 +337,27 @@ static void widget_render(char key, const meter_widget_data_t *data)
         widget_text_set(widget_view.label, "Lines added");
         widget_text_set(widget_view.detail, deleted);
         widget_text_set(widget_view.note, "Lines deleted");
+    } else if (today) {
+        lv_obj_set_pos(widget_view.value, 32, 141);
+        lv_obj_set_y(widget_view.panel, 240);
+        lv_obj_set_pos(widget_view.label, 34, 379);
+        lv_obj_set_pos(widget_view.detail, task && !safe.stale ? 56 : 34, task ? 382 : 388);
+        lv_obj_set_pos(widget_view.note, 34, 414);
+        widget_text_set(widget_view.value, safe.value);
+        widget_text_set(widget_view.label, task ? safe.detail : "");
+        widget_text_set(widget_view.detail, task || !safe.detail[0] ? safe.label : safe.detail);
+        widget_text_set(widget_view.note, task ? safe.note : "");
+    } else if (week) {
+        /* Older companions send day count and average; only surface today's total. */
+        lv_obj_set_pos(widget_view.value, 32, 141);
+        lv_obj_set_y(widget_view.panel, 240);
+        lv_obj_set_pos(widget_view.detail, 34, 388);
+        widget_text_set(widget_view.value, safe.value);
+        widget_text_set(widget_view.label, "");
+        widget_text_set(widget_view.detail, safe.note);
+        widget_text_set(widget_view.note, "");
     } else {
-        lv_obj_set_pos(widget_view.value, 32, (digits ? 125 : 143) + (chart ? 0 : 30));
+        lv_obj_set_pos(widget_view.value, 32, (digits || duration ? 125 : 143) + (chart ? 0 : 30));
         lv_obj_set_pos(widget_view.label, 34, (digits ? 211 : 205) + (chart ? 0 : 36));
         lv_obj_set_y(widget_view.panel, chart ? 240 : 301);
         lv_obj_set_pos(widget_view.detail, chart ? 34 : 48, chart ? 382 : 330);
@@ -339,7 +382,7 @@ static meter_widget_data_t widget_fixture(char key)
     meter_widget_data_t result = {0};
     const char *value = "", *label = "No sample", *detail = "Synthetic simulator fixture", *note = "", *chart = "";
     switch (key) {
-    case 'D': value="6:30"; label="4 entries today"; detail="Tracking since 14:00"; note="First entry at 08:00"; chart="000000009999009950000000"; break;
+    case 'D': value="6:30"; label="Current task"; detail="2h 30m"; note="CodexMeter Companion"; chart="000000009999009950000000"; break;
     case 'W': value="30:00"; label="4 days tracked"; detail="7:30 per active day"; note="6:30 today"; chart="9897000"; break;
     case 'K': value="6:30"; label="Target today   8:00"; detail="1:30 remaining"; note="Tracking since 14:00"; chart="99999999999999990000"; break;
     case 'a': value="184"; label="Workflow runs"; detail="1 active 2 failed"; note="Last 30 / high = success"; chart="99919999999991999995"; break;
