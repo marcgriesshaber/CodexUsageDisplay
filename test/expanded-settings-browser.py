@@ -137,14 +137,14 @@ def run(browser, screenshots):
                     preview = tile.locator('.tile-preview')
                     position = preview.evaluate('(n) => getComputedStyle(n).backgroundPositionX')
                     assert abs(float(position.rstrip('%')) - SPRITE.index(key)*100/27) < .001
-                    assert preview.evaluate('(n) => getComputedStyle(n).backgroundSize') == '2800% 200%'
+                    assert preview.evaluate('(n) => getComputedStyle(n).backgroundSize') == '2800% 400%'
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 if screenshots:
                     screenshots.mkdir(parents=True,exist_ok=True)
                     page.screenshot(path=str(screenshots/f'{width}-{"light" if light else "dark"}-{label.lower()}.png'),full_page=True)
                 group.locator('summary').click()
     # Explicit future/old versions preserve the existing library and reject expanded pages.
-    for version in [None,4,6,'5']:
+    for version in [None,4,7,'5','6']:
         device['widgets'] = version
         device['pages'] = 'rb'
         load(); page.locator('#widget-add').click()

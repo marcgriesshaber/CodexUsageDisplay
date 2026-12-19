@@ -293,9 +293,11 @@ static void load_display_settings(void)
         if (nvs_get_u32(handle, DISPLAY_WIDGETS, &value) != ESP_OK &&
             nvs_get_u16(handle, DISPLAY_PREFERENCES, &legacy) == ESP_OK) value = legacy;
         prefs = meter_display_preferences_decode(value);
-        uint8_t record[METER_RECORD_SIZE];
+        uint8_t record[METER_RECORD_SIZE] = {0};
         size_t len = sizeof(record);
-        if (nvs_get_blob(handle, DISPLAY_LINEUP, record, &len) == ESP_OK && len == sizeof(record))
+        // Previous 27-widget records are identical apart from trailing padding.
+        if (nvs_get_blob(handle, DISPLAY_LINEUP, record, &len) == ESP_OK &&
+            (len == sizeof(record) || len == 30) && !record[len-1])
             (void)meter_record_read(record, &prefs);
         if (nvs_get_str(handle, KEY_BINDINGS, map, &size) != ESP_OK) map[0] = 0;
         nvs_close(handle);

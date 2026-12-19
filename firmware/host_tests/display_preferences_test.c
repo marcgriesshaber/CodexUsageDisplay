@@ -55,16 +55,16 @@ int main(void)
         meter_layout_parse("ip", &mixed) || meter_layout_parse("bvv", &mixed)) return 11;
     meter_display_preferences_t p = meter_display_preferences_decode((uint32_t)mixed << 16 | 70);
     if (strcmp(p.order, "irpvb")) return 12;
-    strcpy(p.order, "z" METER_GITHUB_EXTRA "rbpviFBHRPMCSAT");
+    strcpy(p.order, "z" METER_GITHUB_EXTRA "rbpviFBHRPMCSATDWK");
     uint8_t record[METER_RECORD_SIZE];
     meter_display_preferences_t copy;
     p.light = true;
     if (!meter_record_write(record, p) || !meter_record_read(record, &copy) || strcmp(copy.order,p.order) ||
         !copy.light || copy.brightness != 70 || meter_order_page(copy.order, 0) != 27 ||
-        meter_order_page(copy.order, 27) != 2) return 13;
+        meter_order_page(copy.order, 30) != 2) return 13;
     record[sizeof(record)-1] = 'r';
     if (meter_record_read(record,&copy) || meter_order_valid("rzz") || meter_order_valid("zA") ||
         meter_order_valid("rs") || meter_order_valid("r!")) return 14;
-    puts("Legacy migration and full 27-widget order with preferences verified.");
+    puts("Legacy migration and full 30-widget order with preferences verified.");
     return 0;
 }

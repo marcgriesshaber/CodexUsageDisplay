@@ -205,6 +205,14 @@ static void report_settings(esp_http_client_handle_t client, const char *nonce)
         if (added > 0 && (size_t)added < sizeof(report) - v5_end && settings_mac("report", nonce, report, proof)) {
             esp_http_client_set_header(client, "X-Meter-Settings-V6", report);
             esp_http_client_set_header(client, "X-Meter-Settings-V6-Proof", proof);
+            size_t end = v5_end + added;
+            if (end + 3 <= sizeof(report)) {
+                memcpy(report + end, "|6", 3);
+                if (settings_mac("report", nonce, report, proof)) {
+                    // Sign the V6 text plus the capability suffix without resending the full report.
+                    esp_http_client_set_header(client, "X-Meter-Settings-V7-Proof", proof);
+                }
+            }
         }
         report[v5_end] = 0;
     }
@@ -381,7 +389,7 @@ static fetch_result_t fetch_usage(const meter_endpoint_t *endpoint, http_buffer_
         .user_data = buffer,
         .timeout_ms = 8000,
         .buffer_size = 1536,
-        .buffer_size_tx = 2560,
+        .buffer_size_tx = 2816,
         .disable_auto_redirect = true,
     };
 

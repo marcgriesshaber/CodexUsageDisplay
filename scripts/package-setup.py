@@ -58,6 +58,7 @@ src/device-payload.mjs
 src/device-response.mjs
 src/display-settings.mjs
 src/github.mjs
+src/clockodo.mjs
 src/github-widgets.mjs
 src/harness-widgets.mjs
 src/system-monitor.mjs

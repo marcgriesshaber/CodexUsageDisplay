@@ -6,7 +6,7 @@
 
 // Positions are stable page IDs. Settings is implicit, never user-supplied.
 #define METER_GITHUB_EXTRA "ahmngctoldx"
-#define METER_WIDGET_KEYS METER_GITHUB_EXTRA "FBHRPMCSATz"
+#define METER_WIDGET_KEYS METER_GITHUB_EXTRA "FBHRPMCSATzDWK"
 #define METER_PAGE_KEYS "rbspvi" METER_WIDGET_KEYS
 #define METER_ORDER_SIZE (sizeof(METER_PAGE_KEYS) - 1)
 

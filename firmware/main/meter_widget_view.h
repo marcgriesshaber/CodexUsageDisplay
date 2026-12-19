@@ -21,6 +21,9 @@ typedef struct {
 } widget_design_t;
 
 static const widget_design_t widget_designs[] = {
+    {'D', "Today", LV_SYMBOL_LIST, "TRACKED TIME  /  H:MM", COLOR_HEALTHY, WV_BARS},
+    {'W', "This week", LV_SYMBOL_IMAGE, "TRACKED TIME  /  H:MM", COLOR_BLUE, WV_BARS},
+    {'K', "Billable time", LV_SYMBOL_OK, "THIS WEEK  /  H:MM", COLOR_ATTENTION, WV_COUNTDOWN},
     {'a', "Actions", LV_SYMBOL_PLAY, "WORKFLOW RUNS", COLOR_BLUE, WV_STEPS},
     {'h', "PR health", LV_SYMBOL_OK, "REVIEW & CHECKS", COLOR_HEALTHY, WV_TRACKS},
     {'m', "Merge ready", LV_SYMBOL_SHUFFLE, "READY TO SHIP", COLOR_HEALTHY, WV_STACK},
@@ -148,7 +151,9 @@ static void widget_plot(const widget_design_t *design, const char *chart)
     }
     widget_text_set(widget_view.legend, mode == WV_HEAT ? "12 weeks  /  columns are weeks" :
         mode == WV_HOURS ? "Rolling 24h rows  /  2 hours per cell" :
-        mode == WV_RESOURCES ? "" :
+        mode == WV_RESOURCES || design->key == 'W' ? "" :
+        design->key == 'D' ? "" :
+        design->key == 'K' ? "Billable share of tracked time" :
         design->key == 'H' ? "Seven days  /  oldest to today" :
         design->key == 'a' ? "Recent runs  /  latest on the right" :
         "Relative intensity  /  low to high");
@@ -191,7 +196,22 @@ static void widget_plot(const widget_design_t *design, const char *chart)
         lv_obj_set_style_bg_opa(cell, v ? (lv_opa_t)(85 + v * 18) : LV_OPA_COVER, 0);
         lv_obj_set_style_radius(cell, mode == WV_PULSE ? LV_RADIUS_CIRCLE : 3, 0);
     }
-    if (mode == WV_RESOURCES) {
+    if (design->key == 'D') {
+        static const char *const times[] = {"00:00", "08:00", "16:00", "24:00"};
+        static const int positions[] = {16, 130, 258, 370};
+        for (unsigned i = 0; i < 4; ++i) {
+            lv_obj_remove_flag(widget_view.axis[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_pos(widget_view.axis[i], positions[i], 95);
+            widget_text_set(widget_view.axis[i], times[i]);
+        }
+    } else if (design->key == 'W') {
+        static const char *const labels[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+        for (unsigned i = 0; i < 7; ++i) {
+            lv_obj_remove_flag(widget_view.axis[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_pos(widget_view.axis[i], 30 + (int)i*54, 95);
+            widget_text_set(widget_view.axis[i], labels[i]);
+        }
+    } else if (mode == WV_RESOURCES) {
         static const char *const labels[] = {"CPU", "RAM", "DISK"};
         for (unsigned i = 0; i < 3; ++i) {
             lv_obj_remove_flag(widget_view.axis[i], LV_OBJ_FLAG_HIDDEN);
@@ -248,7 +268,7 @@ static void widget_render(char key, const meter_widget_data_t *data)
         lv_obj_set_flag(widget_view.mark, LV_OBJ_FLAG_HIDDEN, !github);
         lv_obj_set_pos(widget_view.brand, github ? 76 : 34, 25);
         lv_obj_set_width(widget_view.brand, github ? 156 : 198);
-        widget_text_set(widget_view.brand, github ? "GitHub" : key == 'z' ? "System" : "Harness");
+        widget_text_set(widget_view.brand, github ? "GitHub" : key == 'z' ? "System" : strchr("DWK", key) ? "Clockodo" : "Harness");
         widget_text_set(widget_view.title, design->title);
         widget_text_set(widget_view.eyebrow, design->caption);
         widget_text_set(widget_view.icon, design->symbol);
@@ -314,6 +334,9 @@ static meter_widget_data_t widget_fixture(char key)
     meter_widget_data_t result = {0};
     const char *value = "", *label = "No sample", *detail = "Synthetic simulator fixture", *note = "", *chart = "";
     switch (key) {
+    case 'D': value="6:30"; label="4 entries today"; detail="Tracking since 14:00"; note="5:15 billable today"; chart="000000007999009950000000"; break;
+    case 'W': value="30:00"; label="4 days tracked"; detail="7:30 per active day"; note="6:30 today"; chart="9897000"; break;
+    case 'K': value="24:00"; label="80% of 30:00 tracked"; detail="6:00 non-billable"; note="Includes billed time"; chart="99999999999999990000"; break;
     case 'a': value="184"; label="Workflow runs"; detail="1 active 2 failed"; note="Last 30 / high = success"; chart="99919999999991999995"; break;
     case 'h': value="6"; label="PRs passing CI"; detail="1 conflict  9 reviews"; note="First 8 PRs; reviews max 100"; break;
     case 'm': value="4"; label="Verified merge ready"; detail="8 PRs checked"; note="REST clean; first 8 open PRs"; break;

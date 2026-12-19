@@ -3,6 +3,7 @@ import http from "node:http";
 import { displaySettings } from './display-settings.mjs';
 import { companionStatus } from './companion-status.mjs';
 import { createGitHub } from './github.mjs';
+import { createClockodo } from './clockodo.mjs';
 import { createGitHubWidgets } from './github-widgets.mjs';
 import { createHarnessWidgets } from './harness-widgets.mjs';
 import { createSystemMonitor } from './system-monitor.mjs';
@@ -350,6 +351,7 @@ async function sendStatic(response, fileName, contentType) {
 }
 
 const gitTiles = createGitHubWidgets();
+const clockodo = createClockodo({path:path.join(stateDirectory,'clockodo.json')});
 const harness = createHarnessWidgets({stateDirectory});
 const monitor = createSystemMonitor();
 const github = createGitHub({path: path.join(stateDirectory, 'github.json')});
@@ -364,6 +366,7 @@ const panels = displaySettings(identity.pairingToken, Date.now, github, (g, page
       },
       () => /[AFBRPSHMCT]/.test(pages) ? harness.snapshot({accounts:state.accounts,snapshot:state.snapshot,claude:currentClaude(claude)},pages) : {},
       () => pages.includes('z') ? {z:monitor.snapshot()} : {},
+      () => clockodo.snapshot(pages),
     ]) {
       try { Object.assign(result,read()); } catch { /* Missing tiles render as unavailable. */ }
     }
@@ -402,10 +405,22 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (['/api/display-settings','/api/companion/check'].includes(url.pathname) && request.method === 'POST') {
+  if (['/api/display-settings','/api/companion/check','/api/clockodo'].includes(url.pathname) && request.method === 'POST') {
     // Buttons submit same-origin requests. A site on another loopback port is not the dashboard.
     if (!isTrustedLocalRequest || request.headers.origin !== `http://${request.headers.host}` ||
         request.headers['x-meter-dashboard'] !== '1') return sendLocalOnly(response);
+    if (url.pathname === '/api/clockodo') {
+      if (url.search || request.headers['content-type'] !== 'application/json' ||
+          !(Number(request.headers['content-length']) <= 2048)) return sendJson(response,400,{});
+      try {
+        let body = '';
+        for await (const chunk of request.setEncoding('utf8')) body += chunk;
+        const input = JSON.parse(body);
+        if (input.disconnect === true) clockodo.disconnect();
+        else if (!await clockodo.connect(input.email,input.apiKey)) return sendJson(response,422,{});
+        return sendJson(response,200,{clockodo:clockodo.status()});
+      } catch { return sendJson(response,400,{}); }
+    }
     const status = url.pathname === '/api/companion/check'
       ? (url.search ? 400 : companion.check())
       : panels.enqueue(url.searchParams.get('id'), url.searchParams.get('action') ?? '');
@@ -442,7 +457,9 @@ const server = http.createServer(async (request, response) => {
         release: request.headers['x-meter-release'], proof: request.headers['x-meter-release-proof'] });
       if (release) companion.observe(release);
       const reportHeader = ['x-meter-settings-v6','x-meter-settings-v5','x-meter-settings-v4','x-meter-settings-v3','x-meter-settings-v2','x-meter-settings'].find(name => Object.hasOwn(request.headers,name));
-      panelHeaders = panels.report(nonce, request.headers[reportHeader], request.headers[`${reportHeader}-proof`], remoteAddress, release);
+      const v7 = reportHeader === 'x-meter-settings-v6' && request.headers['x-meter-settings-v7-proof'];
+      panelHeaders = panels.report(nonce, v7 ? request.headers[reportHeader]+'|6' : request.headers[reportHeader],
+        v7 || request.headers[`${reportHeader}-proof`], remoteAddress, release);
       wifiTransportState.lastAuthenticatedAt = new Date().toISOString();
       wifiTransportState.lastAuthenticatedRemoteAddress = remoteAddress;
       authenticatedWifiPeers.delete(remoteAddress);
@@ -542,7 +559,7 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (url.pathname === '/api/display-settings') return sendJson(response, 200, {devices:panels.list(), companion:companion.snapshot()});
+  if (url.pathname === '/api/display-settings') return sendJson(response, 200, {devices:panels.list(), companion:companion.snapshot(),clockodo:clockodo.status()});
   if (url.pathname === '/tiles.webp') {
     if (request.headers['transfer-encoding'] || Number(request.headers['content-length'] || 0) !== 0) {
       return sendJson(response, 400, { error: 'bad_request' });

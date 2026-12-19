@@ -47,8 +47,9 @@ const github = d => d?.github && ['off','username','missing','signin','pending',
 const connected = d => ['connected','cached'].includes(github(d)?.state);
 const githubKeys = 'ahvmnpigtdloxc';
 const harnessKeys = 'rbAFBRPSHMCT';
-const expanded = d => d?.widgets === 5;
-const widgetKeys = d => expanded(d) ? harnessKeys + (github(d) ? githubKeys : '') + 'z' : github(d) ? 'rbpvi' : 'rb';
+const expanded = d => [5,6].includes(d?.widgets);
+const clockKeys = d => d?.widgets === 6 ? 'DWK' : '';
+const widgetKeys = d => expanded(d) ? harnessKeys + (github(d) ? githubKeys : '') + clockKeys(d) + 'z' : github(d) ? 'rbpvi' : 'rb';
 const validPages = d => typeof d?.pages === 'string' && d.pages.length > 0 &&
   [...d.pages].every(key => widgetKeys(d).includes(key)) && new Set(d.pages).size === d.pages.length && /[rb]/.test(d.pages);
 const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull requests', v:'Review requests', i:'Assigned issues',
@@ -56,7 +57,8 @@ const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull reques
   t:'Today activity', o:'Repository stats', l:'Latest release', d:'Dependabot', x:'Code changes',
   A:'Agent status', F:'Quota forecast', B:'Burn rate', R:'Reset countdown', P:'Usage pace', S:'Active sessions',
   H:'Usage history', M:'Multi-account', C:'Provider comparison', T:'Activity heatmap', z:'System monitor'};
-const category = key => githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS';
+Object.assign(tileNames,{D:'Today',W:'This week',K:'Billable time'});
+const category = key => 'DWK'.includes(key) ? 'CLOCKODO' : githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS';
 // Browse the last confirmed layout locally. Previewing never sends a display command.
 let previewLayout = '', previewIndex = 0;
 function previewPage(delta) {
@@ -95,6 +97,7 @@ function icon(tag, cls, glyph, label) {
   n.innerHTML = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${glyphs[glyph]}</svg>`;
   return n;
 }
+Object.assign(tileNotes,{D:'Hours, entries and running timer',W:'Daily totals and average',K:'Billable share of the week'});
 let tileSignature, drag, dragFrame;
 let reorderFocus;
 function makeTile(key, index, pages, ready) {
@@ -220,6 +223,7 @@ function renderWidgets(d, ready) {
     }
     el('widget-hidden').replaceChildren();
     const groups = expanded(d) ? [['GitHub',githubKeys],['Harness',harnessKeys],['System','z']] : [['Harness','rb'],['GitHub','pvi']];
+    if (clockKeys(d)) groups.splice(1,0,['Clockodo',clockKeys(d)]);
     if (pages) for (const [label,keys] of groups) {
       if (label === 'GitHub' && !github(d)) continue;
       const group = node('li','library-group');
@@ -493,6 +497,36 @@ function renderGithub(d, ready) {
 }
 
 el('github-off').onclick = () => sendAction('gh-off');
+let clockState, clockBusy = false;
+function renderClockodo(d) {
+  const section = el('clockodo-settings');
+  section.hidden = phone ? !clockKeys(d) : !clockState;
+  const off = clockState === 'off';
+  el('clockodo-status').textContent = phone ? 'Read only' : ({off:'Not connected',connected:'Connected',loading:'Ready',error:'Check access'})[clockState] || '';
+  el('clockodo-info').textContent = phone ? 'Connect in Account on your computer. Arrange Today, This week and Billable time here under Widgets.' :
+    off ? 'Read only. Your key stays on this computer. CodexMeter reads your own time entries and never changes them.' :
+    clockState === 'error' ? 'Unable to refresh. Check your connection or disconnect to replace the key.' : 'Read only. Add Today, This week and Billable time in the widget library.';
+  el('clockodo-form').hidden = phone || !off;
+  el('clockodo-off').hidden = phone || off;
+}
+async function changeClockodo(disconnect) {
+  if (phone || clockBusy) return;
+  clockBusy = el('clockodo-connect').disabled = el('clockodo-off').disabled = true;
+  const feedback = el('clockodo-feedback');
+  feedback.textContent = disconnect ? 'Disconnecting…' : 'Checking read access…';
+  const body = JSON.stringify(disconnect ? {disconnect:true} : {email:el('clockodo-email').value.trim(),apiKey:el('clockodo-key').value.trim()});
+  el('clockodo-key').value = '';
+  try {
+    const response = await fetch('/api/clockodo',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Meter-Dashboard':'1'},body});
+    if (!response.ok) throw Error();
+    feedback.textContent = '';
+    el('clockodo-form').reset();
+    await refresh();
+  } catch { feedback.textContent = disconnect ? 'Could not disconnect. Try again.' : 'Check the email, API key and network, then try again.'; }
+  finally { clockBusy = el('clockodo-connect').disabled = el('clockodo-off').disabled = false; }
+}
+el('clockodo-form').onsubmit = e => { e.preventDefault(); changeClockodo(false); };
+el('clockodo-off').onclick = () => changeClockodo(true);
 
 function render() {
   const d = current(), draft = layouts.get(d?.id);
@@ -501,6 +535,7 @@ function render() {
   renderAutomation(d, ready);
   renderKey(d, ready);
   renderGithub(d, ready);
+  renderClockodo(d);
   el('picker').hidden = panels.length < 2;
   el('link').textContent = d?.online ? 'Connected' : d ? 'Offline' : 'Waiting';
   el('feedback').textContent = !d ? 'No compatible display yet. Pair over Wi-Fi and update both the companion and display. Firmware 1.2.9 cannot report settings.' : !d.online ? 'Last reported settings. Reconnect your display to make changes.' : d.pending ? 'Waiting for the display to acknowledge the request…' : d.result || 'Settings reported by your paired display.';
@@ -586,6 +621,7 @@ async function refresh() {
     const data = await r.json();
     if (sequence !== refreshSequence || ended) return;
     panels = data.devices;
+    clockState = data.clockodo;
     renderCompanion(data.companion);
     reconcileLayouts();
     if (!current()) { selected = (panels.find(d => d.online) || panels[0])?.id || ''; edited = false; }
