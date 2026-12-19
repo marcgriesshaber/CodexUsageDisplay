@@ -24,9 +24,9 @@ Add, remove or reorder several pages in a row on desktop or phone. The preview c
 
 Update both companion and display. On the companion computer open **Device settings → Account → Clockodo**. Enter the email and personal API key from **Clockodo → Personal data**. The companion verifies access before saving. Under **Widgets → + Add widget → Clockodo** on desktop or phone, add and reorder these pages:
 
-- **Today:** tracked hours and minutes, entries, running timer start and billable time. Bars show minutes tracked per hour.
+- **Today:** tracked time, entry count, first entry and running timer start. Bars show minutes tracked per hour.
 - **This week:** Monday through today, daily bars relative to your busiest day, and the average per day with recorded time.
-- **Billable time:** weekly billable hours including already billed entries, their share of tracked time, and non-billable hours. Unclassified time is separate.
+- **Daily target:** tracked time including a running timer, today's target, and time remaining or over target. This page reads your personal annual user report with day details, retaining only today's target for five minutes. Missing targets or report permissions show “Target unavailable”, not an assumed workday. A zero target is a valid day off.
 
 The companion uses its local calendar and reads your own entries, not approved payroll totals. When a widget is active, it refreshes on display polls about once per minute. Only GET requests go to [Clockodo](https://docs.clockodo.com/). Your personal key may grant more rights than this integration uses. It is saved locally in `clockodo.json` in the companion state folder, not in the browser or on the display. Protect that folder and its backups. The email doubles as the required API contact. All paired displays can show encrypted summaries. **Disconnect Clockodo** removes local credentials without revoking the key or changing entries. Offline displays may retain the last reading until they reconnect.
 

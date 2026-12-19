@@ -57,7 +57,7 @@ const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull reques
   t:'Today activity', o:'Repository stats', l:'Latest release', d:'Dependabot', x:'Code changes',
   A:'Agent status', F:'Quota forecast', B:'Burn rate', R:'Reset countdown', P:'Usage pace', S:'Active sessions',
   H:'Usage history', M:'Multi-account', C:'Provider comparison', T:'Activity heatmap', z:'System monitor'};
-Object.assign(tileNames,{D:'Today',W:'This week',K:'Billable time'});
+Object.assign(tileNames,{D:'Today',W:'This week',K:'Daily target'});
 const category = key => 'DWK'.includes(key) ? 'CLOCKODO' : githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS';
 // Browse the last confirmed layout locally. Previewing never sends a display command.
 let previewLayout = '', previewIndex = 0;
@@ -97,7 +97,7 @@ function icon(tag, cls, glyph, label) {
   n.innerHTML = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${glyphs[glyph]}</svg>`;
   return n;
 }
-Object.assign(tileNotes,{D:'Hours, entries and running timer',W:'Daily totals and average',K:'Billable share of the week'});
+Object.assign(tileNotes,{D:'Hours, entries and running timer',W:'Daily totals and average',K:'Actual hours vs. today’s target'});
 let tileSignature, drag, dragFrame;
 let reorderFocus;
 function makeTile(key, index, pages, ready) {
@@ -236,6 +236,7 @@ function renderWidgets(d, ready) {
         heading.prepend(document.querySelector('#github-title .github-mark').cloneNode(true));
       }
       container.append(heading);
+      if (label === 'Clockodo') heading.classList.add('clockodo-label');
       const list = node('ul','library-tiles'); list.setAttribute('aria-label',`${label} widgets`);
       list.append(...hidden.filter(key => keys.includes(key)).map(key => makeTile(key,-1,pages,ready)));
       container.append(list);
@@ -503,9 +504,9 @@ function renderClockodo(d) {
   section.hidden = phone ? !clockKeys(d) : !clockState;
   const off = clockState === 'off';
   el('clockodo-status').textContent = phone ? 'Read only' : ({off:'Not connected',connected:'Connected',loading:'Ready',error:'Check access'})[clockState] || '';
-  el('clockodo-info').textContent = phone ? 'Connect in Account on your computer. Arrange Today, This week and Billable time here under Widgets.' :
+  el('clockodo-info').textContent = phone ? 'Connect in Account on your computer. Arrange Today, This week and Daily target here under Widgets.' :
     off ? 'Read only. Your key stays on this computer. CodexMeter reads your own time entries and never changes them.' :
-    clockState === 'error' ? 'Unable to refresh. Check your connection or disconnect to replace the key.' : 'Read only. Add Today, This week and Billable time in the widget library.';
+    clockState === 'error' ? 'Unable to refresh. Check your connection or disconnect to replace the key.' : 'Read only. Add Today, This week and Daily target in the widget library.';
   el('clockodo-form').hidden = phone || !off;
   el('clockodo-off').hidden = phone || off;
 }

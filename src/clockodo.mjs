@@ -15,24 +15,22 @@ function valid(c) {
 }
 
 // Only numeric summaries leave this module. Split at local midnight, not fixed 24-hour intervals.
-export function summarize(entries, now) {
+export function summarize(entries, now, targetSeconds) {
   const edges = week(now), today = edges.findIndex(x=>x>now)-1;
   const hours = Array(24).fill(0), days = Array(7).fill(0);
-  let count=0, running='', billed=0, todayBilled=0, unknown=0;
+  let count=0, running='', first=Infinity;
   for (const e of entries) {
     if ([2,3].includes(e.type)) continue;
     const start=Date.parse(e.time_since), stop=e.time_until === null ? now : Date.parse(e.time_until);
-    if (e.type!==1 || !Number.isFinite(start+stop) || ![-1,0,1,2].includes(e.billable) || stop<start ||
+    if (e.type!==1 || !Number.isFinite(start+stop) || stop<start ||
         (e.time_until===null && e.clocked!==true)) throw Error('Invalid entry');
     for (let i=0;i<=today;i++) {
       const a=Math.max(start,edges[i]), b=Math.min(stop,edges[i+1],now);
       if (b<=a) continue;
       days[i]+=b-a;
-      if (e.billable>0) billed+=b-a;
-      if (e.billable===-1) unknown+=b-a;
       if (i!==today) continue;
       count++;
-      if (e.billable>0) todayBilled+=b-a;
+      first=Math.min(first,a);
       if (e.time_until===null) running=localTime(new Date(start));
       for (let t=a;t<b;) {
         const d=new Date(t), end=Math.min(b,t+3600000-d.getMinutes()*60000-d.getSeconds()*1000-d.getMilliseconds());
@@ -42,18 +40,24 @@ export function summarize(entries, now) {
     }
   }
   const total=days.reduce((a,b)=>a+b), active=days.filter(Boolean).length;
-  const share=total ? billed/total : 0, filled=Math.round(share*20);
+  const actual=Math.floor(days[today]/60000);
+  const known=Number.isFinite(targetSeconds) && targetSeconds>=0 && targetSeconds<=86400;
+  const target=known ? Math.round(targetSeconds/60) : null;
+  const delta=actual-target;
+  const filled=target ? Math.min(20,Math.floor(20*actual/target)) : 0;
   return {
     D:{value:duration(days[today]),label:`${count} ${count===1?'entry':'entries'} today`,
-      detail:running ? `Tracking since ${running}` : 'No running timer',note:`${duration(todayBilled)} billable today`,chart:scale(hours,3600000)},
+      detail:running ? `Tracking since ${running}` : 'No running timer',note:count ? `First entry at ${localTime(new Date(first))}` : '',chart:scale(hours,3600000)},
     W:{value:duration(total),label:`${active} ${active===1?'day':'days'} tracked`,
       detail:active ? `${duration(total/active)} per active day` : 'No time tracked yet',note:`${duration(days[today])} today`,chart:scale(days,Math.max(...days))},
-    K:{value:duration(billed),label:total ? `${Math.round(share*100)}% of ${duration(total)} tracked` : 'No time tracked yet',
-      detail:`${duration(total-billed-unknown)} non-billable`,note:unknown ? `${duration(unknown)} unclassified` : 'Includes billed time',chart:'9'.repeat(filled)+'0'.repeat(20-filled)},
+    K:{value:duration(days[today]),label:known ? `Target today   ${duration(target*60000)}` : 'Tracked today',
+      detail:!known ? 'Target unavailable' : !delta ? (target ? 'Target reached' : 'No hours scheduled') :
+        `${duration(Math.abs(delta)*60000)} ${delta<0?'remaining':'over target'}`,
+      note:running ? `Tracking since ${running}` : '',chart:target ? '9'.repeat(filled)+'0'.repeat(20-filled) : ''},
   };
 }
 
-async function readWeek(c, now, request) {
+async function readWeek(c, now, request, targets) {
   const headers={'X-ClockodoApiUser':c.email,'X-ClockodoApiKey':c.apiKey,'X-Clockodo-External-Application':`CodexMeter;${c.email}`};
   const signal=AbortSignal.timeout(15000);
   async function get(resource) {
@@ -75,7 +79,22 @@ async function readWeek(c, now, request) {
       seen.add(row.id);
       entries.push(row);
     }
-    if (page>=paging.count_pages && entries.length===paging.count_items) return summarize(entries,now);
+    if (page>=paging.count_pages && entries.length===paging.count_items) {
+      const d=new Date(now), year=d.getFullYear();
+      const date=`${year}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+      // The report spans a whole year. Retain only today's adjusted target, never absence details.
+      if (targets && (targets.id!==id || targets.date!==date || now>=targets.until)) {
+        Object.assign(targets,{id,date,seconds:null,until:now+300000});
+        try {
+          const {userreport:r}=await get(`userreports/${id}?year=${year}&type=3`);
+          if (r.users_id===id) {
+            const day=r.month_details.flatMap(m=>m.week_details??[]).flatMap(w=>w.day_details??[]).find(x=>x.date===date);
+            if (Number.isFinite(day?.target)) targets.seconds=day.target;
+          }
+        } catch { /* Missing report permission should not disable the entry widgets. */ }
+      }
+      return summarize(entries,now,targets?.seconds);
+    }
     if (page>=paging.count_pages) break;
   }
   throw Error('Incomplete week');
@@ -83,6 +102,7 @@ async function readWeek(c, now, request) {
 
 export function createClockodo({path,request=fetch,clock=Date.now}) {
   let credentials, data, flight, next=0, state='off', generation=0;
+  let targets={}, wantsTarget=false;
   try {
     const saved=JSON.parse(readFileSync(path,'utf8'));
     if (valid(saved)) { credentials=saved; state='loading'; }
@@ -90,7 +110,8 @@ export function createClockodo({path,request=fetch,clock=Date.now}) {
   } catch (e) { if (e.code!=='ENOENT') state='error'; }
   function update(c,save) {
     const epoch=++generation, now=clock();
-    flight=readWeek(c,now,request).then(result=>{
+    const cache=save ? {} : targets;
+    flight=readWeek(c,now,request,wantsTarget ? cache : null).then(result=>{
       if (epoch!==generation) return false;
       if (save) {
         const tmp=path+'.'+randomUUID();
@@ -99,6 +120,7 @@ export function createClockodo({path,request=fetch,clock=Date.now}) {
           renameSync(tmp,path);
         } finally { rmSync(tmp,{force:true}); }
         credentials=c;
+        targets=cache;
       }
       data=result; state='connected'; next=now+60000;
       return true;
@@ -117,10 +139,12 @@ export function createClockodo({path,request=fetch,clock=Date.now}) {
     disconnect() {
       rmSync(path,{force:true});
       generation++; credentials=data=flight=null; state='off';
+      targets={};
     },
     snapshot(pages) {
+      wantsTarget=pages.includes('K');
       if (!/[DWK]/.test(pages)) return {};
-      if (credentials && !flight && clock()>=next) update(credentials,false);
+      if (credentials && !flight && (clock()>=next || (data && wantsTarget && !targets.date))) update(credentials,false);
       if (data && clock()<next+60000) return data;
       const empty={label:state==='off'?'Connect Clockodo':state==='loading'?'Loading Clockodo':'Clockodo unavailable',detail:'Companion settings',note:'Account / Clockodo'};
       return {D:empty,W:empty,K:empty};

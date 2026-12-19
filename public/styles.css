@@ -471,6 +471,7 @@ footer {
 #clockodo-form:not([hidden]) { display:grid; gap:14px; margin-top:16px; }
 #clockodo-form label { display:grid; gap:6px; font-size:.86rem; }
 #clockodo-form input { width:100%; min-width:0; border-radius:10px; padding:12px; font:inherit; font-size:16px; color:inherit; background:transparent; border:1px solid var(--line); }
+#clockodo-title::before, .settings .clockodo-label::before { content:''; display:inline-block; width:1.35em; height:1.35em; margin-right:.45em; vertical-align:middle; background:url('/tiles.webp') right bottom / 2800% 400% no-repeat; border-radius:50%; }
 #clockodo-status { color:var(--accent); font-size:.84rem; }
 #clockodo-form button { justify-self:start; }
 #clockodo-feedback:not(:empty) { display:block; margin-top:12px; }
