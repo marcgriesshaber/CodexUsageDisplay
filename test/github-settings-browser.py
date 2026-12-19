@@ -158,6 +158,7 @@ def run(browser, screenshots):
     load('account')
     install = page.locator('#github-install')
     connect = page.locator('#github-connect')
+    page.click('#add-toggle'); page.click('#add-github')
     assert not page.locator('#github-user').count()
     expect(install).to_be_hidden()
     expect(connect).to_be_visible()
@@ -176,17 +177,18 @@ def run(browser, screenshots):
     connect_state = 'error'; connect.click()
     expect(page.locator('#github-help')).to_be_hidden()
     expect(page.locator('#github-info')).to_contain_text('permissions')
-    page.locator('#github-off').click()
+    page.locator('#github-back').click()
     expect(page.locator('#github-status')).to_contain_text('Off')
     page.set_viewport_size(dict(width=390, height=844))
     load('account', phone=True)
     capture('phone-account-connect')
+    page.click('#add-toggle'); page.click('#add-github')
     connect_state = 'pending'
     connect.click()
     expect(page.locator('#github-settings')).to_contain_text('ABCD-EFGH')
     expect(page.locator('a[href="https://github.com/login/device"]')).to_be_visible()
     assert actions[-1] == 'gh-connect'
-    page.locator('#github-off').click()
+    page.locator('#github-back').click()
     expect(page.locator('#github-status')).to_have_text('Off')
     assert actions[-1] == 'gh-off'
     load(phone=True)
@@ -227,6 +229,8 @@ def run(browser, screenshots):
     for state in ['cached', 'error', 'denied', 'expired', 'loading']:
         device['github'] = dict(state=state, login='octocat', code='')
         load('account', phone=True)
+        if state != 'cached':
+            page.click('#add-toggle'); page.click('#add-github')
         expect(page.locator('#github-settings')).to_be_visible()
         expect(page.locator('#github-title .github-mark')).to_be_visible()
         assert 'undefined' not in page.locator('#github-settings').inner_text()

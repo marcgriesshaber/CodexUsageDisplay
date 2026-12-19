@@ -82,7 +82,15 @@
     <strong id="account">No account reported.</strong>
     <div class="setting-actions"><button data-action="previous" disabled>← Previous</button><button data-action="next" disabled>Next →</button></div>
   </div>
-  <small id="account-hint">To add an account, sign in to Codex on this computer.</small>
+  <small id="account-hint">Manage Codex accounts on this computer.</small>
+</section>
+<section id="add-account" hidden>
+  <button id="add-toggle" type="button" aria-expanded="false" aria-controls="provider-list"><span aria-hidden="true">＋</span> Account hinzufügen</button>
+  <div id="provider-icons" aria-hidden="true"><span id="available-github"></span><span id="available-clockodo" class="clockodo-badge"></span></div>
+  <div id="provider-list" hidden>
+    <button id="add-github" type="button" aria-haspopup="dialog">GitHub</button>
+    <button id="add-clockodo" type="button" aria-haspopup="dialog"><span class="clockodo-badge" aria-hidden="true"></span>Clockodo</button>
+  </div>
 </section>
 <section id="clockodo-settings" hidden aria-labelledby="clockodo-title">
   <div class="source-row"><h2 id="clockodo-title">Clockodo</h2><strong id="clockodo-status"></strong></div>
@@ -118,6 +126,10 @@
   <h2 id="github-widget-title"></h2>
   <div id="github-slot"></div>
   <button id="github-back" type="button">Cancel</button>
+</dialog>
+<dialog id="clockodo-dialog" aria-labelledby="clockodo-title">
+  <div id="clockodo-slot"></div>
+  <button id="clockodo-back" type="button">Cancel</button>
 </dialog>
 <div data-page="button" hidden>
   <section class="key-intro">

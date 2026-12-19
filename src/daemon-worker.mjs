@@ -405,10 +405,16 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (['/api/display-settings','/api/companion/check','/api/clockodo'].includes(url.pathname) && request.method === 'POST') {
+  if (['/api/display-settings','/api/companion/check','/api/clockodo','/api/github'].includes(url.pathname) && request.method === 'POST') {
     // Buttons submit same-origin requests. A site on another loopback port is not the dashboard.
     if (!isTrustedLocalRequest || request.headers.origin !== `http://${request.headers.host}` ||
         request.headers['x-meter-dashboard'] !== '1') return sendLocalOnly(response);
+    if (url.pathname === '/api/github') {
+      const action = url.searchParams.get('action');
+      if (!['gh-connect','gh-off'].includes(action) || !github.action(action)) return sendJson(response,400,{});
+      gitTiles.snapshot('', '', undefined);
+      return sendJson(response,202,{accepted:true});
+    }
     if (url.pathname === '/api/clockodo') {
       if (url.search || request.headers['content-type'] !== 'application/json' ||
           !(Number(request.headers['content-length']) <= 2048)) return sendJson(response,400,{});
@@ -559,7 +565,10 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (url.pathname === '/api/display-settings') return sendJson(response, 200, {devices:panels.list(), companion:companion.snapshot(),clockodo:clockodo.status()});
+  if (url.pathname === '/api/display-settings') {
+    const {state,login,code,authenticated} = github.snapshot();
+    return sendJson(response,200,{devices:panels.list(),companion:companion.snapshot(),clockodo:clockodo.status(),github:{state,login,code,authenticated}});
+  }
   if (url.pathname === '/tiles.webp') {
     if (request.headers['transfer-encoding'] || Number(request.headers['content-length'] || 0) !== 0) {
       return sendJson(response, 400, { error: 'bad_request' });

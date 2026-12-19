@@ -682,7 +682,24 @@ footer {
 .settings #github-help code { user-select:all; font-size:.95rem; }
 .preferences .settings #github-connect { background:var(--solid); color:var(--on-solid); }
 .settings #github-dialog { width:min(390px,90vw); padding:24px; color:var(--ink); background:var(--inset); border:1px solid var(--line); border-radius:22px; box-shadow:0 20px 70px #0004; }
-.settings #github-dialog::backdrop { background:#09130e80; backdrop-filter:blur(4px); }
+.settings dialog::backdrop { background:#09130e80; backdrop-filter:blur(4px); }
+.settings #clockodo-dialog { width:min(430px,92vw); max-height:90dvh; padding:24px; color:var(--ink); background:var(--inset); border:1px solid var(--line); border-radius:20px; }
+.settings #clockodo-dialog #clockodo-settings { background:none; padding:0; border:0; box-shadow:none; margin:0 0 12px; }
+.settings #clockodo-settings .source-row { background:none; padding:0; margin-bottom:10px; }
+.settings #clockodo-dialog #clockodo-status { display:none; }
+.settings #clockodo-dialog button { width:100%; }
+.settings #add-account { text-align:center; }
+.preferences .settings :is(#add-toggle,#clockodo-connect) { background:var(--solid); color:var(--on-solid); }
+.settings #add-toggle span { display:inline-block; font-size:1.2em; transition:transform .15s; }
+.settings #add-toggle[aria-expanded=true] span { transform:rotate(45deg); }
+.settings #provider-icons { display:flex; justify-content:center; gap:12px; margin-top:16px; }
+.settings #provider-icons span,.settings #add-account .github-mark,.settings .clockodo-badge { display:block; width:26px; height:26px; flex:none; }
+.settings .clockodo-badge { background:url('/tiles.webp') right bottom / 2800% 400% no-repeat; border-radius:50%; }
+.settings #provider-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:12px; margin:20px auto 0; max-width:540px; }
+.preferences .settings #provider-list button { display:flex; align-items:center; gap:13px; padding:16px; background:var(--inset); color:var(--ink); border:1px solid var(--line); }
+.preferences .settings #provider-list button:hover { border-color:var(--accent); }
+.settings #provider-list button::after { content:'›'; margin-left:auto; color:var(--accent); font-size:1.5em; }
+.settings [data-page=account] #github-info, .settings [data-page=account] #clockodo-info { font-size:.86rem; }
 .settings #github-dialog #github-settings { margin:18px 0 10px; padding:16px 0 0; background:none; box-shadow:none; border:none; border-top:1px solid var(--line); border-radius:0; }
 .settings #github-dialog :is(#github-connect,#github-back) { width:100%; }
 
