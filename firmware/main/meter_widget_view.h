@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include <stdio.h>
+#include "clockodo_icons.h"
 
 typedef enum {
     WV_BARS, WV_COLUMNS, WV_HEAT, WV_HOURS, WV_RESOURCES,
@@ -21,6 +22,9 @@ typedef struct {
 } widget_design_t;
 
 static const widget_design_t widget_designs[] = {
+    {'D', "Today", "", "", COLOR_HEALTHY, WV_BARS},
+    {'W', "This week", "", "", COLOR_BLUE, WV_BARS},
+    {'K', "Daily target", "", "", COLOR_ATTENTION, WV_COUNTDOWN},
     {'a', "Actions", LV_SYMBOL_PLAY, "WORKFLOW RUNS", COLOR_BLUE, WV_STEPS},
     {'h', "PR health", LV_SYMBOL_OK, "REVIEW & CHECKS", COLOR_HEALTHY, WV_TRACKS},
     {'m', "Merge ready", LV_SYMBOL_SHUFFLE, "READY TO SHIP", COLOR_HEALTHY, WV_STACK},
@@ -148,7 +152,9 @@ static void widget_plot(const widget_design_t *design, const char *chart)
     }
     widget_text_set(widget_view.legend, mode == WV_HEAT ? "12 weeks  /  columns are weeks" :
         mode == WV_HOURS ? "Rolling 24h rows  /  2 hours per cell" :
-        mode == WV_RESOURCES ? "" :
+        mode == WV_RESOURCES || design->key == 'W' ? "" :
+        design->key == 'D' ? "" :
+        design->key == 'K' ? "" :
         design->key == 'H' ? "Seven days  /  oldest to today" :
         design->key == 'a' ? "Recent runs  /  latest on the right" :
         "Relative intensity  /  low to high");
@@ -178,7 +184,7 @@ static void widget_plot(const widget_design_t *design, const char *chart)
             h = v ? v * 7 + 2 : 2; y = 47 - h / 2;
         } else if (mode == WV_COUNTDOWN) {
             x = 20 + (int)i * (384 / (int)n); w = 384 / (int)n - 4;
-            h = 38; y = 28;
+            h = 38; y = design->key == 'K' ? 43 : 28;
         } else {
             x = 20 + (int)i * (384 / (int)n); w = 384 / (int)n - 5;
             h = v ? v * 7 : 2; y = 83 - h;
@@ -191,7 +197,22 @@ static void widget_plot(const widget_design_t *design, const char *chart)
         lv_obj_set_style_bg_opa(cell, v ? (lv_opa_t)(85 + v * 18) : LV_OPA_COVER, 0);
         lv_obj_set_style_radius(cell, mode == WV_PULSE ? LV_RADIUS_CIRCLE : 3, 0);
     }
-    if (mode == WV_RESOURCES) {
+    if (design->key == 'D') {
+        static const char *const times[] = {"00:00", "08:00", "16:00", "24:00"};
+        static const int positions[] = {16, 130, 258, 370};
+        for (unsigned i = 0; i < 4; ++i) {
+            lv_obj_remove_flag(widget_view.axis[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_pos(widget_view.axis[i], positions[i], 95);
+            widget_text_set(widget_view.axis[i], times[i]);
+        }
+    } else if (design->key == 'W') {
+        static const char *const labels[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+        for (unsigned i = 0; i < 7; ++i) {
+            lv_obj_remove_flag(widget_view.axis[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_pos(widget_view.axis[i], 30 + (int)i*54, 95);
+            widget_text_set(widget_view.axis[i], labels[i]);
+        }
+    } else if (mode == WV_RESOURCES) {
         static const char *const labels[] = {"CPU", "RAM", "DISK"};
         for (unsigned i = 0; i < 3; ++i) {
             lv_obj_remove_flag(widget_view.axis[i], LV_OBJ_FLAG_HIDDEN);
@@ -245,18 +266,22 @@ static void widget_render(char key, const meter_widget_data_t *data)
     if (!changed && !memcmp(&safe, &widget_view.last, sizeof(safe))) return;
     if (changed) {
         bool github = key >= 'a' && key <= 'x';
-        lv_obj_set_flag(widget_view.mark, LV_OBJ_FLAG_HIDDEN, !github);
-        lv_obj_set_pos(widget_view.brand, github ? 76 : 34, 25);
+        bool clockodo = key && strchr("DWK", key);
+        lv_image_set_src(widget_view.mark, clockodo ? &clockodo_mark : &github_mark);
+        lv_obj_set_style_image_recolor_opa(widget_view.mark, clockodo ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+        lv_obj_set_flag(widget_view.mark, LV_OBJ_FLAG_HIDDEN, !github && !clockodo);
+        lv_obj_set_pos(widget_view.brand, github || clockodo ? 76 : 34, 25);
         lv_obj_set_width(widget_view.brand, github ? 156 : 198);
-        widget_text_set(widget_view.brand, github ? "GitHub" : key == 'z' ? "System" : "Harness");
+        widget_text_set(widget_view.brand, github ? "GitHub" : key == 'z' ? "System" : clockodo ? "Clockodo" : "Harness");
         widget_text_set(widget_view.title, design->title);
         widget_text_set(widget_view.eyebrow, design->caption);
         widget_text_set(widget_view.icon, design->symbol);
-        bool pr = key == 'h' || key == 'm';
+        bool pr = key == 'h' || key == 'm' || clockodo;
         lv_obj_set_flag(widget_view.icon, LV_OBJ_FLAG_HIDDEN, pr);
         lv_obj_set_flag(widget_view.pr_icon, LV_OBJ_FLAG_HIDDEN, !pr);
         if (pr) {
-            lv_image_set_src(widget_view.pr_icon, key == 'h' ? &github_p : key == 'm' ? &github_v : &github_i);
+            lv_image_set_src(widget_view.pr_icon, key == 'D' ? &clockodo_day : key == 'W' ? &clockodo_week :
+                             key == 'K' ? &clockodo_target : key == 'h' ? &github_p : &github_v);
             lv_obj_set_style_image_recolor(widget_view.pr_icon, lv_color_hex(design->accent), 0);
             lv_obj_set_style_image_recolor_opa(widget_view.pr_icon, LV_OPA_COVER, 0);
         }
@@ -314,6 +339,9 @@ static meter_widget_data_t widget_fixture(char key)
     meter_widget_data_t result = {0};
     const char *value = "", *label = "No sample", *detail = "Synthetic simulator fixture", *note = "", *chart = "";
     switch (key) {
+    case 'D': value="6:30"; label="4 entries today"; detail="Tracking since 14:00"; note="First entry at 08:00"; chart="000000009999009950000000"; break;
+    case 'W': value="30:00"; label="4 days tracked"; detail="7:30 per active day"; note="6:30 today"; chart="9897000"; break;
+    case 'K': value="6:30"; label="Target today   8:00"; detail="1:30 remaining"; note="Tracking since 14:00"; chart="99999999999999990000"; break;
     case 'a': value="184"; label="Workflow runs"; detail="1 active 2 failed"; note="Last 30 / high = success"; chart="99919999999991999995"; break;
     case 'h': value="6"; label="PRs passing CI"; detail="1 conflict  9 reviews"; note="First 8 PRs; reviews max 100"; break;
     case 'm': value="4"; label="Verified merge ready"; detail="8 PRs checked"; note="REST clean; first 8 open PRs"; break;

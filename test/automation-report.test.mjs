@@ -61,6 +61,7 @@ int main(int argc,char **argv) {mode=argc>1?atoi(argv[1]):0;report_settings(NULL
       assert.ok(v5.endsWith('|r'));
       if(mode===0) assert.equal(headers['X-Meter-Settings-V6'],v5+'|1-1439-1438-100-1561-3600-1-1-1440-100');
       else assert.equal(headers['X-Meter-Settings-V6'],undefined);
+      assert.equal(headers['X-Meter-Settings-V7-Proof'],mode === 0 ? 'a'.repeat(64) : undefined);
       for(const version of ['','-V2','-V3','-V4','-V5',...(mode===0?['-V6']:[])]) {
         assert.ok(headers['X-Meter-Settings'+version]);
         assert.equal(headers['X-Meter-Settings'+version+'-Proof'],'a'.repeat(64));

@@ -82,7 +82,26 @@
     <strong id="account">No account reported.</strong>
     <div class="setting-actions"><button data-action="previous" disabled>← Previous</button><button data-action="next" disabled>Next →</button></div>
   </div>
-  <small id="account-hint">To add an account, sign in to Codex on this computer.</small>
+  <small id="account-hint">Manage Codex accounts on this computer.</small>
+</section>
+<section id="add-account" hidden>
+  <button id="add-toggle" type="button" aria-expanded="false" aria-controls="provider-list"><span aria-hidden="true">＋</span> Account hinzufügen</button>
+  <div id="provider-icons" aria-hidden="true"><span id="available-github"></span><span id="available-clockodo" class="clockodo-badge"></span></div>
+  <div id="provider-list" hidden>
+    <button id="add-github" type="button" aria-haspopup="dialog">GitHub</button>
+    <button id="add-clockodo" type="button" aria-haspopup="dialog"><span class="clockodo-badge" aria-hidden="true"></span>Clockodo</button>
+  </div>
+</section>
+<section id="clockodo-settings" hidden aria-labelledby="clockodo-title">
+  <div class="source-row"><h2 id="clockodo-title">Clockodo</h2><strong id="clockodo-status"></strong></div>
+  <p id="clockodo-info"></p>
+  <form id="clockodo-form" hidden autocomplete="off">
+    <label>Email address<input type="email" required maxlength="254" id="clockodo-email" placeholder="you@example.com"></label>
+    <label>API key<input type="password" required maxlength="256" id="clockodo-key" autocomplete="new-password" placeholder="From Clockodo → Personal data"></label>
+    <button id="clockodo-connect" type="submit">Connect Clockodo</button>
+  </form>
+  <button id="clockodo-off" hidden type="button">Disconnect Clockodo</button>
+  <small role="status" id="clockodo-feedback"></small>
 </section>
 <section id="github-settings" hidden aria-labelledby="github-title">
   <template id="github-icons">
@@ -107,6 +126,10 @@
   <h2 id="github-widget-title"></h2>
   <div id="github-slot"></div>
   <button id="github-back" type="button">Cancel</button>
+</dialog>
+<dialog id="clockodo-dialog" aria-labelledby="clockodo-title">
+  <div id="clockodo-slot"></div>
+  <button id="clockodo-back" type="button">Cancel</button>
 </dialog>
 <div data-page="button" hidden>
   <section class="key-intro">

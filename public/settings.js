@@ -47,8 +47,9 @@ const github = d => d?.github && ['off','username','missing','signin','pending',
 const connected = d => ['connected','cached'].includes(github(d)?.state);
 const githubKeys = 'ahvmnpigtdloxc';
 const harnessKeys = 'rbAFBRPSHMCT';
-const expanded = d => d?.widgets === 5;
-const widgetKeys = d => expanded(d) ? harnessKeys + (github(d) ? githubKeys : '') + 'z' : github(d) ? 'rbpvi' : 'rb';
+const expanded = d => [5,6].includes(d?.widgets);
+const clockKeys = d => d?.widgets === 6 ? 'DWK' : '';
+const widgetKeys = d => expanded(d) ? harnessKeys + (github(d) ? githubKeys : '') + clockKeys(d) + 'z' : github(d) ? 'rbpvi' : 'rb';
 const validPages = d => typeof d?.pages === 'string' && d.pages.length > 0 &&
   [...d.pages].every(key => widgetKeys(d).includes(key)) && new Set(d.pages).size === d.pages.length && /[rb]/.test(d.pages);
 const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull requests', v:'Review requests', i:'Assigned issues',
@@ -56,7 +57,8 @@ const tileNames = {r:'Usage rings', b:'Usage bars', s:'Settings', p:'Pull reques
   t:'Today activity', o:'Repository stats', l:'Latest release', d:'Dependabot', x:'Code changes',
   A:'Agent status', F:'Quota forecast', B:'Burn rate', R:'Reset countdown', P:'Usage pace', S:'Active sessions',
   H:'Usage history', M:'Multi-account', C:'Provider comparison', T:'Activity heatmap', z:'System monitor'};
-const category = key => githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS';
+Object.assign(tileNames,{D:'Today',W:'This week',K:'Daily target'});
+const category = key => 'DWK'.includes(key) ? 'CLOCKODO' : githubKeys.includes(key) ? 'GITHUB' : key === 'z' || key === 's' ? 'SYSTEM' : 'HARNESS';
 // Browse the last confirmed layout locally. Previewing never sends a display command.
 let previewLayout = '', previewIndex = 0;
 function previewPage(delta) {
@@ -95,6 +97,7 @@ function icon(tag, cls, glyph, label) {
   n.innerHTML = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${glyphs[glyph]}</svg>`;
   return n;
 }
+Object.assign(tileNotes,{D:'Hours, entries and running timer',W:'Daily totals and average',K:'Actual hours vs. today’s target'});
 let tileSignature, drag, dragFrame;
 let reorderFocus;
 function makeTile(key, index, pages, ready) {
@@ -220,6 +223,7 @@ function renderWidgets(d, ready) {
     }
     el('widget-hidden').replaceChildren();
     const groups = expanded(d) ? [['GitHub',githubKeys],['Harness',harnessKeys],['System','z']] : [['Harness','rb'],['GitHub','pvi']];
+    if (clockKeys(d)) groups.splice(1,0,['Clockodo',clockKeys(d)]);
     if (pages) for (const [label,keys] of groups) {
       if (label === 'GitHub' && !github(d)) continue;
       const group = node('li','library-group');
@@ -232,6 +236,7 @@ function renderWidgets(d, ready) {
         heading.prepend(document.querySelector('#github-title .github-mark').cloneNode(true));
       }
       container.append(heading);
+      if (label === 'Clockodo') heading.classList.add('clockodo-label');
       const list = node('ul','library-tiles'); list.setAttribute('aria-label',`${label} widgets`);
       list.append(...hidden.filter(key => keys.includes(key)).map(key => makeTile(key,-1,pages,ready)));
       container.append(list);
@@ -417,10 +422,51 @@ for (const kind of ['schedule','carousel','offline']) {
 }
 
 const dialog = el('github-dialog'), githubCard = el('github-settings'), accountPage = githubCard.parentElement;
+const clockDialog = el('clockodo-dialog'), clockCard = el('clockodo-settings');
+// Account setup belongs to the companion, even before a display is paired.
+// Widget actions still require the selected display's capabilities.
+let companionGithub;
+function accountSource(d) {
+  return companionGithub && !wanted?.key ? {github:companionGithub,online:true,id:selected} : d;
+}
+const githubMark = githubCard.querySelector('.github-mark');
+el('available-github').append(githubMark.cloneNode(true));
+el('add-github').prepend(githubMark.cloneNode(true));
+function expandAccounts(open) {
+  el('add-toggle').setAttribute('aria-expanded',String(open));
+  el('provider-list').hidden = !open;
+  el('provider-icons').hidden = open;
+}
+el('add-toggle').onclick = () => expandAccounts(el('provider-list').hidden);
+el('add-github').onclick = () => requestWidget(null);
+el('add-clockodo').onclick = () => {
+  el('clockodo-slot').append(clockCard);
+  clockCard.hidden = false;
+  clockDialog.showModal();
+  el('clockodo-email').focus();
+};
+function closeClockodo() {
+  clockDialog.close();
+  el('clockodo-form').reset();
+  el('clockodo-feedback').textContent = '';
+  accountPage.append(clockCard);
+  renderClockodo(current());
+}
+el('clockodo-back').onclick = closeClockodo;
+clockDialog.oncancel = e => { e.preventDefault(); if (!clockBusy) closeClockodo(); };
+function renderAccounts(d) {
+  const gh = !!github(d) && !connected(d);
+  const clock = !phone && clockState === 'off';
+  el('add-account').hidden = !gh && !clock;
+  el('available-github').hidden = el('add-github').hidden = !gh;
+  el('available-clockodo').hidden = el('add-clockodo').hidden = !clock;
+  el('add-github').disabled = !d?.online || d.stale || d.pending || sending;
+  if (!gh && !clock) expandAccounts(false);
+}
 let wanted = null;
 function requestWidget(key) {
   wanted = {key, id:selected, started:false};
-  el('github-widget-title').textContent = 'Add ' + tileNames[key];
+  el('github-widget-title').textContent = key ? 'Add ' + tileNames[key] : 'Account hinzufügen';
   el('github-slot').append(githubCard);
   render();
   dialog.showModal();
@@ -431,14 +477,18 @@ function closeWidget() {
   accountPage.append(githubCard);
 }
 function cancelWidget() {
-  const stop = wanted?.started && !connected(current());
+  const stop = wanted?.started && !connected(accountSource(current()));
   closeWidget();
+  render();
   if (stop) void sendAction('gh-off');
-  else render();
 }
 dialog.oncancel = event => { event.preventDefault(); cancelWidget(); };
 el('github-back').onclick = cancelWidget;
-window.addEventListener('hashchange', () => { if (wanted) cancelWidget(); });
+window.addEventListener('hashchange', () => {
+  if (wanted) cancelWidget();
+  if (clockDialog.open) closeClockodo();
+  expandAccounts(false);
+});
 async function beginGithub(action) {
   if (wanted) wanted.started = true;
   await sendAction(action);
@@ -459,13 +509,14 @@ const githubMessages = {
 };
 function renderGithub(d, ready) {
   const gh = github(d);
-  if (wanted && (!gh || !d.online || wanted.id !== d.id || !validPages(d))) closeWidget();
-  el('github-settings').hidden = !gh;
+  if (wanted && (!gh || !d.online || wanted.id !== d.id || (wanted.key && !validPages(d)))) closeWidget();
+  githubCard.hidden = !gh || (!wanted && !connected(d));
   if (!gh) return;
   if (wanted && ready && connected(d)) {
     const {key,started} = wanted;
     closeWidget();
-    if (started && !d.pages.includes(key)) {
+    expandAccounts(false);
+    if (started && key && !d.pages.includes(key)) {
       // Re-read the acknowledged layout, not the order at dialog open.
       queueMicrotask(() => {
         if (current() === d && connected(d)) void sendAction('pages-' + d.pages + key);
@@ -476,7 +527,7 @@ function renderGithub(d, ready) {
   el('github-status').textContent = gh.state === 'connected' && gh.login ? `Connected · @${gh.login}` : gh.state === 'cached' && gh.login ? `Cached · @${gh.login}` : gh.state[0].toUpperCase()+gh.state.slice(1);
   el('github-info').textContent = gh.authenticated && gh.state === 'connected'
     ? 'Signed in · Read-only. Includes private and organization repositories you have authorized.'
-    : wanted && gh.state === 'off' ? `Connect GitHub to add ${tileNames[wanted.key]}. ${githubMessages.off}` : githubMessages[gh.state];
+    : wanted?.key && gh.state === 'off' ? `Connect GitHub to add ${tileNames[wanted.key]}. ${githubMessages.off}` : githubMessages[gh.state];
   const pending = gh.state === 'pending';
   el('github-pending').hidden = !pending;
   el('github-code').textContent = typeof gh.code === 'string' && /^[A-Z0-9-]{1,32}$/i.test(gh.code) ? gh.code : 'Waiting for code…';
@@ -493,6 +544,37 @@ function renderGithub(d, ready) {
 }
 
 el('github-off').onclick = () => sendAction('gh-off');
+let clockState, clockBusy = false;
+function renderClockodo(d) {
+  const section = el('clockodo-settings');
+  const off = clockState === 'off';
+  if (clockDialog.open && !off) { closeClockodo(); expandAccounts(false); return; }
+  section.hidden = phone ? !clockKeys(d) : !clockState || (off && !clockDialog.open);
+  el('clockodo-status').textContent = phone ? 'Read only' : ({off:'Not connected',connected:'Connected',loading:'Ready',error:'Check access'})[clockState] || '';
+  el('clockodo-info').textContent = phone ? 'Connect in Account on your computer. Arrange Today, This week and Daily target here under Widgets.' :
+    off ? 'Read only. Your key stays on this computer. CodexMeter reads your own time entries and never changes them.' :
+    clockState === 'error' ? 'Unable to refresh. Check your connection or disconnect to replace the key.' : 'Read only. Add Today, This week and Daily target in the widget library.';
+  el('clockodo-form').hidden = phone || !off;
+  el('clockodo-off').hidden = phone || off;
+}
+async function changeClockodo(disconnect) {
+  if (phone || clockBusy) return;
+  clockBusy = el('clockodo-back').disabled = el('clockodo-connect').disabled = el('clockodo-off').disabled = true;
+  const feedback = el('clockodo-feedback');
+  feedback.textContent = disconnect ? 'Disconnecting…' : 'Checking read access…';
+  const body = JSON.stringify(disconnect ? {disconnect:true} : {email:el('clockodo-email').value.trim(),apiKey:el('clockodo-key').value.trim()});
+  el('clockodo-key').value = '';
+  try {
+    const response = await fetch('/api/clockodo',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Meter-Dashboard':'1'},body});
+    if (!response.ok) throw Error();
+    feedback.textContent = '';
+    el('clockodo-form').reset();
+    await refresh();
+  } catch { feedback.textContent = disconnect ? 'Could not disconnect. Try again.' : 'Check the email, API key and network, then try again.'; }
+  finally { clockBusy = el('clockodo-back').disabled = el('clockodo-connect').disabled = el('clockodo-off').disabled = false; }
+}
+el('clockodo-form').onsubmit = e => { e.preventDefault(); changeClockodo(false); };
+el('clockodo-off').onclick = () => changeClockodo(true);
 
 function render() {
   const d = current(), draft = layouts.get(d?.id);
@@ -500,7 +582,10 @@ function render() {
   renderWidgets(draft ? {...d,pages:draft.desired} : d, ready || !!(draft && d.online));
   renderAutomation(d, ready);
   renderKey(d, ready);
-  renderGithub(d, ready);
+  const source = accountSource(d);
+  renderGithub(source, source===d ? ready : !sending);
+  renderClockodo(d);
+  renderAccounts(source);
   el('picker').hidden = panels.length < 2;
   el('link').textContent = d?.online ? 'Connected' : d ? 'Offline' : 'Waiting';
   el('feedback').textContent = !d ? 'No compatible display yet. Pair over Wi-Fi and update both the companion and display. Firmware 1.2.9 cannot report settings.' : !d.online ? 'Last reported settings. Reconnect your display to make changes.' : d.pending ? 'Waiting for the display to acknowledge the request…' : d.result || 'Settings reported by your paired display.';
@@ -586,12 +671,14 @@ async function refresh() {
     const data = await r.json();
     if (sequence !== refreshSequence || ended) return;
     panels = data.devices;
+    clockState = data.clockodo;
+    companionGithub = !phone && data.github;
     renderCompanion(data.companion);
     reconcileLayouts();
     if (!current()) { selected = (panels.find(d => d.online) || panels[0])?.id || ''; edited = false; }
     el('panel').replaceChildren(...panels.map(d => new Option(`${d.address.replace(/^::ffff:/,'')} · ${d.id.slice(-4)}${d.online?'':' (offline)'}`, d.id, false, d.id === selected)));
     render();
-  } catch { if (sequence !== refreshSequence || ended) return; panels = []; renderCompanion(null); render(); el('feedback').textContent = phone ? 'Display unavailable. Check your Wi-Fi connection.' : 'Companion unavailable. Check that the local service is running.'; }
+  } catch { if (sequence !== refreshSequence || ended) return; panels = []; companionGithub=null; renderCompanion(null); render(); el('feedback').textContent = phone ? 'Display unavailable. Check your Wi-Fi connection.' : 'Companion unavailable. Check that the local service is running.'; }
 }
 el('panel').onchange = e => {selected=e.target.value;edited=false;render();};
 el('brightness').oninput = () => {edited=true;el('level').textContent=`${el('brightness').value}%`;};
@@ -634,6 +721,22 @@ function reconcileLayouts() {
   }
 }
 async function sendAction(a) {
+  if (companionGithub && !wanted?.key && ['gh-connect','gh-off'].includes(a)) {
+    if (sending) return;
+    ++refreshSequence; sending=true; render();
+    let ok=false;
+    try {
+      const r=await fetch('/api/github?'+new URLSearchParams({action:a}),{method:'POST',credentials:'same-origin',headers:{'X-Meter-Dashboard':'1'}});
+      ok=r.ok;
+    } catch { /* Show an inline error after readback. */ }
+    sending=false;
+    await refresh();
+    if (!ok) {
+      if (wanted) wanted.started=false;
+      el('github-info').textContent='Connection request failed. Please try again.';
+    }
+    return;
+  }
   const d=current(); if (!d?.online) return;
   const draft = layouts.get(d.id);
   if (a.startsWith('pages-')) {

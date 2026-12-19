@@ -462,7 +462,19 @@ footer {
 .settings #widget-order, .settings #widget-hidden { display:grid; gap:10px; margin:0; padding:0; list-style:none; }
 .settings .widget-tile { position:relative; display:grid; grid-template-columns:clamp(100px, 26vw, 116px) minmax(0, 1fr) 44px; grid-template-rows:minmax(56px, auto) 44px; column-gap:12px; padding:10px; border:1px solid #38463e; border-radius:14px; background:#1b2420; box-shadow:0 3px 12px #00000018; transition:border-color .15s, background .15s, opacity .15s; }
 .settings .tile-preview { grid-column:1; grid-row:1 / 3; align-self:center; width:100%; aspect-ratio:1; border-radius:11px; background-image:url('/tiles.webp'); background-size:2800% 200%; background-repeat:no-repeat; background-position:left top; border:1px solid var(--line); }
-[data-theme=light] .settings .tile-preview { background-position-y:bottom; }
+.settings .tile-preview { background-size:2800% 400%; }
+[data-theme=light] .settings .tile-preview { background-position-y:33.333333%; }
+.settings [data-key="D"] > .tile-preview { background-position:0 66.666667%; }
+.settings [data-key="W"] > .tile-preview { background-position:3.70370370% 66.666667%; }
+.settings [data-key="K"] > .tile-preview { background-position:7.40740741% 66.666667%; }
+[data-theme=light] .settings :is([data-key="D"],[data-key="W"],[data-key="K"]) > .tile-preview { background-position-y:bottom; }
+#clockodo-form:not([hidden]) { display:grid; gap:14px; margin-top:16px; }
+#clockodo-form label { display:grid; gap:6px; font-size:.86rem; }
+#clockodo-form input { width:100%; min-width:0; border-radius:10px; padding:12px; font:inherit; font-size:16px; color:inherit; background:transparent; border:1px solid var(--line); }
+#clockodo-title::before, .settings .clockodo-label::before { content:''; display:inline-block; width:1.35em; height:1.35em; margin-right:.45em; vertical-align:middle; background:url('/tiles.webp') right bottom / 2800% 400% no-repeat; border-radius:50%; }
+#clockodo-status { color:var(--accent); font-size:.84rem; }
+#clockodo-form button { justify-self:start; }
+#clockodo-feedback:not(:empty) { display:block; margin-top:12px; }
 .settings .tile-copy { grid-column:2; grid-row:1 / 3; align-self:center; min-width:0; display:flex; flex-direction:column; gap:5px; }
 .settings .tile-kicker { color:#9ce2bb; font-size:.58rem; font-weight:700; letter-spacing:.14em; }
 .settings .tile-title { color:#f3efe3; font-size:1rem; line-height:1.2; letter-spacing:-.025em; font-weight:650; }
@@ -670,7 +682,24 @@ footer {
 .settings #github-help code { user-select:all; font-size:.95rem; }
 .preferences .settings #github-connect { background:var(--solid); color:var(--on-solid); }
 .settings #github-dialog { width:min(390px,90vw); padding:24px; color:var(--ink); background:var(--inset); border:1px solid var(--line); border-radius:22px; box-shadow:0 20px 70px #0004; }
-.settings #github-dialog::backdrop { background:#09130e80; backdrop-filter:blur(4px); }
+.settings dialog::backdrop { background:#09130e80; backdrop-filter:blur(4px); }
+.settings #clockodo-dialog { width:min(430px,92vw); max-height:90dvh; padding:24px; color:var(--ink); background:var(--inset); border:1px solid var(--line); border-radius:20px; }
+.settings #clockodo-dialog #clockodo-settings { background:none; padding:0; border:0; box-shadow:none; margin:0 0 12px; }
+.settings #clockodo-settings .source-row { background:none; padding:0; margin-bottom:10px; }
+.settings #clockodo-dialog #clockodo-status { display:none; }
+.settings #clockodo-dialog button { width:100%; }
+.settings #add-account { text-align:center; }
+.preferences .settings :is(#add-toggle,#clockodo-connect) { background:var(--solid); color:var(--on-solid); }
+.settings #add-toggle span { display:inline-block; font-size:1.2em; transition:transform .15s; }
+.settings #add-toggle[aria-expanded=true] span { transform:rotate(45deg); }
+.settings #provider-icons { display:flex; justify-content:center; gap:12px; margin-top:16px; }
+.settings #provider-icons span,.settings #add-account .github-mark,.settings .clockodo-badge { display:block; width:26px; height:26px; flex:none; }
+.settings .clockodo-badge { background:url('/tiles.webp') right bottom / 2800% 400% no-repeat; border-radius:50%; }
+.settings #provider-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:12px; margin:20px auto 0; max-width:540px; }
+.preferences .settings #provider-list button { display:flex; align-items:center; gap:13px; padding:16px; background:var(--inset); color:var(--ink); border:1px solid var(--line); }
+.preferences .settings #provider-list button:hover { border-color:var(--accent); }
+.settings #provider-list button::after { content:'›'; margin-left:auto; color:var(--accent); font-size:1.5em; }
+.settings [data-page=account] #github-info, .settings [data-page=account] #clockodo-info { font-size:.86rem; }
 .settings #github-dialog #github-settings { margin:18px 0 10px; padding:16px 0 0; background:none; box-shadow:none; border:none; border-top:1px solid var(--line); border-radius:0; }
 .settings #github-dialog :is(#github-connect,#github-back) { width:100%; }
 

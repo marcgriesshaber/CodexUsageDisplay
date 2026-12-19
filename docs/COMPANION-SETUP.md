@@ -20,9 +20,23 @@ All three automations are off by default. Turn one on to reveal its fields, then
 
 Add, remove or reorder several pages in a row on desktop or phone. The preview changes immediately. While the display is busy, the editor combines further edits and sends just the latest order after confirmation. Keep the editor open until **Layout saved on display** appears. If the display rejects a change, check the reported order and retry.
 
+### Adding accounts
+
+Open **Account → Account hinzufügen**. The logos below the button show which services are still available. Expand the list and choose a service to open its sign-in dialog. Connected services are listed separately. Once all available services are connected, the button disappears until you disconnect one. Use the companion computer for API keys, not the display's phone editor.
+
+### Clockodo widgets
+
+Update both companion and display. On the companion computer open **Device settings → Account → Account hinzufügen → Clockodo**. Enter the email and personal API key from **Clockodo → Personal data**. The companion verifies access before saving. Under **Widgets → + Add widget → Clockodo** on desktop or phone, add and reorder these pages:
+
+- **Today:** tracked time, entry count, first entry and running timer start. Bars show minutes tracked per hour.
+- **This week:** Monday through today, daily bars relative to your busiest day, and the average per day with recorded time.
+- **Daily target:** tracked time including a running timer, today's target, and time remaining or over target. This page reads your personal annual user report with day details, retaining only today's target for five minutes. Missing targets or report permissions show “Target unavailable”, not an assumed workday. A zero target is a valid day off.
+
+The companion uses its local calendar and reads your own entries, not approved payroll totals. When a widget is active, it refreshes on display polls about once per minute. Only GET requests go to [Clockodo](https://docs.clockodo.com/). Your personal key may grant more rights than this integration uses. It is saved locally in `clockodo.json` in the companion state folder, not in the browser or on the display. Protect that folder and its backups. The email doubles as the required API contact. All paired displays can show encrypted summaries. **Disconnect Clockodo** removes local credentials without revoking the key or changing entries. Offline displays may retain the last reading until they reconnect.
+
 ### GitHub widgets
 
-Update **both** the Wi-Fi display and companion. After the first sync, choose **Account → Connect GitHub** on desktop or in the [phone editor](#from-an-iphone-on-the-same-wi-fi). The companion checks the signed-in account and fetches open PRs, review requests and assigned issues before confirming the connection. Zero results are valid. All paired displays share the account. Previously saved public profiles stay public until you disconnect and reconnect.
+Update **both** the Wi-Fi display and companion. After the first sync, choose **Account → Account hinzufügen → GitHub → Connect GitHub** on desktop or in the [phone editor](#from-an-iphone-on-the-same-wi-fi). The companion checks the signed-in account and fetches open PRs, review requests and assigned issues before confirming the connection. Zero results are valid. All paired displays share the account. Previously saved public profiles stay public until you disconnect and reconnect.
 
 If the companion cannot find GitHub CLI, [install GitHub CLI](https://cli.github.com/) **on the computer running the companion**, not your phone. Sign in to GitHub.com with `gh auth login` under the same user, restart the companion after installation, then choose **Try again**. If the CLI is already installed, check that `gh` is on the companion's PATH. For data access errors, check your connection and GitHub permissions instead of reinstalling.
 
