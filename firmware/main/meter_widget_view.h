@@ -287,18 +287,22 @@ static void widget_render(char key, const meter_widget_data_t *data)
         }
         lv_obj_set_style_text_color(widget_view.icon, lv_color_hex(design->accent), 0);
     }
-    /* Digits-only font must never receive punctuation, units, or missing markers. */
+    /* Only use the numeric subset for counts and valid H:MM through HHH:MM. */
     size_t len = strlen(safe.value);
     bool digits = len > 0 && len <= 6;
     for (size_t i = 0; i < len; ++i) if (safe.value[i] < '0' || safe.value[i] > '9') digits = false;
-    const lv_font_t *font = digits ? &meter_font_digits_84 : len > 9 ? &lv_font_montserrat_28 : &lv_font_montserrat_48;
+    bool duration = (key == 'D' || key == 'W') && len >= 4 && len <= 6 &&
+                    strspn(safe.value, "0123456789") == len - 3 && safe.value[len - 3] == ':' &&
+                    strspn(safe.value + len - 2, "0123456789") == 2;
+    bool week = duration && key == 'W' && safe.chart[0];
+    const lv_font_t *font = digits || duration ? &meter_font_digits_84 : len > 9 ? &lv_font_montserrat_28 : &lv_font_montserrat_48;
     char added[16], deleted[16];
     bool diff = key == 'x' && widget_line_count(added, safe.value, '+') &&
                 widget_line_count(deleted, safe.detail, '-');
     if (diff) font = strlen(added) > 13 || strlen(deleted) > 13 ? &lv_font_montserrat_28 : &lv_font_montserrat_48;
     lv_obj_set_style_text_color(widget_view.value, lv_color_hex(diff ? COLOR_HEALTHY : COLOR_PRIMARY_TEXT), 0);
     lv_obj_set_style_text_color(widget_view.detail, lv_color_hex(diff ? COLOR_CRITICAL : COLOR_PRIMARY_TEXT), 0);
-    lv_obj_set_style_text_font(widget_view.detail, diff ? font : &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_font(widget_view.detail, diff ? font : week ? &lv_font_montserrat_28 : &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_font(widget_view.note, diff ? &lv_font_montserrat_18 : &lv_font_montserrat_14, 0);
     lv_obj_set_flag(widget_view.panel, LV_OBJ_FLAG_HIDDEN, diff);
     lv_obj_set_style_text_font(widget_view.value, font, 0);
@@ -313,8 +317,17 @@ static void widget_render(char key, const meter_widget_data_t *data)
         widget_text_set(widget_view.label, "Lines added");
         widget_text_set(widget_view.detail, deleted);
         widget_text_set(widget_view.note, "Lines deleted");
+    } else if (week) {
+        /* Older companions send day count and average; only surface today's total. */
+        lv_obj_set_pos(widget_view.value, 32, 141);
+        lv_obj_set_y(widget_view.panel, 240);
+        lv_obj_set_pos(widget_view.detail, 34, 388);
+        widget_text_set(widget_view.value, safe.value);
+        widget_text_set(widget_view.label, "");
+        widget_text_set(widget_view.detail, safe.note);
+        widget_text_set(widget_view.note, "");
     } else {
-        lv_obj_set_pos(widget_view.value, 32, (digits ? 125 : 143) + (chart ? 0 : 30));
+        lv_obj_set_pos(widget_view.value, 32, (digits || duration ? 125 : 143) + (chart ? 0 : 30));
         lv_obj_set_pos(widget_view.label, 34, (digits ? 211 : 205) + (chart ? 0 : 36));
         lv_obj_set_y(widget_view.panel, chart ? 240 : 301);
         lv_obj_set_pos(widget_view.detail, chart ? 34 : 48, chart ? 382 : 330);
