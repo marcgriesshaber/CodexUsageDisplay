@@ -335,7 +335,8 @@ static void widget_render(char key, const meter_widget_data_t *data)
         widget_text_set(widget_view.value, len ? safe.value : "--");
         widget_text_set(widget_view.label, safe.label[0] ? safe.label : "No data available");
         widget_text_set(widget_view.detail, safe.detail[0] ? safe.detail : "Waiting for an update");
-        widget_text_set(widget_view.note, safe.note);
+        /* Today needs only the current timer, not the first entry's start. */
+        widget_text_set(widget_view.note, key == 'D' && duration ? "" : safe.note);
     }
     widget_text_set(widget_view.status, !len || !strcmp(safe.value,"--") ? "NO DATA" : safe.stale ? "CACHED  /  waiting for refresh" : diff ? safe.note : "");
     lv_obj_set_style_text_color(widget_view.status, lv_color_hex(safe.stale ? COLOR_ATTENTION : COLOR_TERTIARY_TEXT), 0);
