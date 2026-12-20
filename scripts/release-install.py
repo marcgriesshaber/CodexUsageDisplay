@@ -24,13 +24,12 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 import zipfile
 import zlib
 
-REPO = 'marcgriesshaber/CodexUsageDisplay'
+REPO = 'marcgriesshaber/Glancivo'
 # The signed manifest identity and installed storage remain the v1.4.0 identity.
 DISPLAY_NAME = 'Glancivo'
-RENAMED_REPO = 'marcgriesshaber/Glancivo'
+SIGNED_REPO = 'marcgriesshaber/CodexUsageDisplay'
 REPOSITORY_ID = 1474539039
 REPO_API = f'https://api.github.com/repos/{REPO}'
-RENAMED_API = f'https://api.github.com/repos/{RENAMED_REPO}'
 IMMUTABLE_API = f'https://api.github.com/repositories/{REPOSITORY_ID}'
 API = f'{REPO_API}/releases'
 DOWNLOAD = f'https://github.com/{REPO}/releases/download'
@@ -47,14 +46,14 @@ WINDOWS = os.name == 'nt'
 
 
 def repository_url(url):
-    """Return a repository-scoped resource; accept only the two exact names."""
+    """Trust only Glancivo and its immutable API ID, not the legacy namespace."""
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or parsed.fragment:
         return None
     if parsed.netloc == 'api.github.com':
-        roots = (REPO_API, RENAMED_API, IMMUTABLE_API)
+        roots = (REPO_API, IMMUTABLE_API)
     elif parsed.netloc == 'github.com':
-        roots = tuple(f'https://github.com/{repo}/releases/download' for repo in (REPO, RENAMED_REPO))
+        roots = (DOWNLOAD,)
     else:
         return None
     for root in roots:
@@ -90,7 +89,7 @@ urlopen = build_opener(ReleaseRedirects()).open
 
 
 def open_release(request):
-    """Retry a missing legacy alias only; validation and read failures never retry."""
+    """Retry API lookup by the same repository's ID, never via another repository."""
     url = request.full_url if isinstance(request, Request) else request
     try:
         return urlopen(request, timeout=30)
@@ -100,14 +99,9 @@ def open_release(request):
                 raise
         elif not isinstance(error, (URLError, ConnectionError, TimeoutError, http.client.HTTPException)):
             raise
-        replacement = None
-        for old, new in ((REPO_API, RENAMED_API),
-                         (DOWNLOAD, f'https://github.com/{RENAMED_REPO}/releases/download')):
-            if repository_url(url) and (url == old or url.startswith(old + '/') or url.startswith(old + '?')):
-                replacement = new + url[len(old):]
-                break
-        if replacement is None:
+        if not repository_url(url) or not url.startswith(REPO_API + '/'):
             raise
+        replacement = IMMUTABLE_API + url[len(REPO_API):]
         if isinstance(error, HTTPError):
             error.close()
         if isinstance(request, Request):
@@ -514,7 +508,7 @@ def verify_runtime(node, tag, assets, temp, token):
 
 
 def manifest_bytes(tag, digest, size):
-    return (json.dumps(dict(schema=1, repo=REPO, tag=tag, asset=RUNTIME, size=size, sha256=digest),
+    return (json.dumps(dict(schema=1, repo=SIGNED_REPO, tag=tag, asset=RUNTIME, size=size, sha256=digest),
                        sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
 
 

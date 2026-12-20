@@ -62,7 +62,7 @@ class ReleaseInstallTest(unittest.TestCase):
                                ('/tags?per_page=100&page=2', 'application/vnd.github+json'),
                                ('/releases/assets/123', 'application/octet-stream')):
             request = installer.api_request(installer.REPO_API + suffix, accept, 'fixture_token')
-            for root in (installer.RENAMED_API, installer.IMMUTABLE_API):
+            for root in (installer.REPO_API, installer.IMMUTABLE_API):
                 redirected = redirects.redirect_request(request, None, 301, '', Message(), root + suffix)
                 self.assertEqual(redirected.full_url, root + suffix)
                 self.assertEqual(redirected.get_header('Authorization'), 'Bearer fixture_token')
@@ -72,9 +72,10 @@ class ReleaseInstallTest(unittest.TestCase):
                     self.assertFalse(cdn.has_header('Authorization'))
         suffix = '/v1.4.0/CodexMeter-Setup.zip'
         request = Request(installer.DOWNLOAD + suffix)
-        renamed = f'https://github.com/{installer.RENAMED_REPO}/releases/download' + suffix
-        self.assertEqual(redirects.redirect_request(request, None, 301, '', Message(), renamed).full_url, renamed)
-        for bad in ('marcgriesshaber/Glancivo-evil', 'evil/Glancivo',
+        legacy = f'https://github.com/{installer.SIGNED_REPO}/releases/download' + suffix
+        with self.assertRaises(ValueError):
+            redirects.redirect_request(request, None, 301, '', Message(), legacy)
+        for bad in (installer.SIGNED_REPO, 'marcgriesshaber/Glancivo-evil', 'evil/Glancivo',
                     'marcgriesshaber/glancivo', 'marcgriesshaber/Glancivo.evil'):
             target = f'https://api.github.com/repos/{bad}/releases/tags/v1.4.0'
             with self.subTest(target=target), self.assertRaises(ValueError):
@@ -83,8 +84,8 @@ class ReleaseInstallTest(unittest.TestCase):
                                            None, 301, '', Message(), target)
             with self.assertRaises(ValueError):
                 installer.api_request(target, 'application/vnd.github+json', 'fixture_token')
-        for target in (installer.RENAMED_API + '/releases/tags/v1.4.1',
-                       installer.RENAMED_API + '/releases/tags/v1.4.0#fragment',
+        for target in (installer.IMMUTABLE_API + '/releases/tags/v1.4.1',
+                       installer.IMMUTABLE_API + '/releases/tags/v1.4.0#fragment',
                        'https://api.github.com.evil/repos/marcgriesshaber/Glancivo'):
             with self.assertRaises(ValueError):
                 redirects.redirect_request(Request(installer.API + '/tags/v1.4.0'), None, 301, '', Message(), target)
@@ -99,7 +100,8 @@ class ReleaseInstallTest(unittest.TestCase):
                     result, _ = installer.github_json(installer.REPO_API + suffix, 'fixture_token')
                 self.assertEqual(result, metadata)
                 retried = fetch.call_args_list[1].args[0]
-                self.assertEqual(retried.full_url, installer.RENAMED_API + suffix)
+                self.assertEqual(fetch.call_args_list[0].args[0].full_url, 'https://api.github.com/repos/marcgriesshaber/Glancivo' + suffix)
+                self.assertEqual(retried.full_url, installer.IMMUTABLE_API + suffix)
                 self.assertEqual(retried.get_header('Authorization'), 'Bearer fixture_token')
         args = SimpleNamespace(version='v1.4.0', skip_flash=True, preview=False)
         response = addinfourl(io.BytesIO(json.dumps(metadata).encode()), Message(), '', 200)
@@ -110,10 +112,11 @@ class ReleaseInstallTest(unittest.TestCase):
         payload = b'fixture runtime'
         descriptor = installer.release_asset(release(assets=[asset(installer.RUNTIME, payload)]), installer.RUNTIME)
         with tempfile.TemporaryDirectory() as folder:
-            with patch.object(installer, 'urlopen', side_effect=[URLError('alias missing'), io.BytesIO(payload)]) as fetch:
+            with patch.object(installer, 'urlopen', side_effect=URLError('offline')) as fetch, self.assertRaises(URLError):
                 installer.download('v1.4.0', descriptor, Path(folder))
+            self.assertEqual(fetch.call_count, 1)
             self.assertEqual(fetch.call_args.args[0],
-                             f'https://github.com/{installer.RENAMED_REPO}/releases/download/v1.4.0/{installer.RUNTIME}')
+                             f'https://github.com/marcgriesshaber/Glancivo/releases/download/v1.4.0/{installer.RUNTIME}')
         for failure in (ValueError('invalid signature'), HTTPError(installer.API, 403, 'denied', {}, None)):
             with patch.object(installer, 'urlopen', side_effect=failure) as fetch, self.assertRaises((ValueError, HTTPError)):
                 installer.github_json(installer.API + '/latest')
@@ -136,9 +139,7 @@ class ReleaseInstallTest(unittest.TestCase):
                            for n, v in payloads.items())
             for valid in (True, False):
                 def fetch(url, **kwargs):
-                    if url.startswith(installer.DOWNLOAD + '/'):
-                        raise HTTPError(url, 404, 'alias missing', {}, None)
-                    prefix = f'https://github.com/{installer.RENAMED_REPO}/releases/download/{tag}/'
+                    prefix = f'https://github.com/marcgriesshaber/Glancivo/releases/download/{tag}/'
                     self.assertTrue(url.startswith(prefix))
                     return io.BytesIO(payloads[url[len(prefix):]])
                 with tempfile.TemporaryDirectory() as folder, patch.object(installer, 'urlopen', side_effect=fetch) as network:
@@ -151,7 +152,7 @@ class ReleaseInstallTest(unittest.TestCase):
                     self.assertEqual(verify.call_count, 1)
                     self.assertEqual(verify.call_args.args[0][-2],
                                      installer.LEGACY_PUBLIC_KEY if tag == 'v1.2.3' else installer.PUBLIC_KEY)
-                    self.assertEqual(network.call_count, 6 if valid else 4)
+                    self.assertEqual(network.call_count, 3 if valid else 2)
 
     def test_existing_owner_companion_without_install_record_is_reused_without_quota(self):
         identity = dict(v=1, hostId='fixture-owner', pairingToken='fixture_' * 6)
@@ -539,7 +540,7 @@ class ReleaseInstallTest(unittest.TestCase):
 
         def open_asset(url, *, timeout):
             for name, data in asset_data.items():
-                if url == f'https://github.com/marcgriesshaber/CodexUsageDisplay/releases/download/{TAG}/{name}':
+                if url == f'https://github.com/marcgriesshaber/Glancivo/releases/download/{TAG}/{name}':
                     downloads.append(name)
                     return io.BytesIO(data)
             self.fail(f'Unexpected URL: {url}')
