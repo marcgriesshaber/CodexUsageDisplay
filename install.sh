@@ -2,8 +2,8 @@
 # Parse the whole launcher before doing anything when piped into bash.
 {
     set -eu
-    expected='a024a8045be59e3259610e87a936254f58db8bee6b1ca37b2fc81d753203cfd6'
-    raw='https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
+    expected='a5d44a3377f37862c49bb959ddf7811dce511c18ab2a08a15d92996533e1736c'
+    raw='https://raw.githubusercontent.com/marcgriesshaber/Glancivo'
     fail() { printf '%s\n' "$1" >&2; exit 1; }
 
     [[ $expected =~ ^[0-9a-f]{64}$ ]] || fail 'Installer bootstrap SHA256 has not been pinned.'
@@ -25,7 +25,7 @@
     bootstrap=$tmp/release-install.py
     verified=false
     # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
-    for ref in main 4a2a6c59364f600962c2b98d1096814754c3f879; do
+    for ref in main 45103d9dd7418b204ba9c0cd2261e7836cd1b41c; do
         printf 'Glancivo: downloading the installer (%s, up to 30 seconds)...\n' "$ref" >&2
         if status=$(curl -q --fail --silent --show-error --max-time 30 \
             --output "$bootstrap" --write-out '%{http_code}' "$raw/$ref/scripts/release-install.py") &&
