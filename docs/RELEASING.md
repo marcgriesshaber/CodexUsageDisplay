@@ -9,7 +9,7 @@
 ## Release review checklist
 
 - Confirm CI passed for the exact release commit. Keep GitHub Actions pinned to full commit SHAs and review automated dependency updates as normal pull requests.
-- Check GitHub [security settings](https://github.com/marcgriesshaber/CodexUsageDisplay/settings/security_analysis) for private vulnerability reporting, secret scanning with push protection, and Dependabot alerts. Use the private channel in [SECURITY.md](../SECURITY.md) for sensitive findings.
+- Check GitHub [security settings](https://github.com/marcgriesshaber/Glancivo/settings/security_analysis) for private vulnerability reporting, secret scanning with push protection, and Dependabot alerts. Use the private channel in [SECURITY.md](../SECURITY.md) for sensitive findings.
 - Inspect the binary's exact locked components. Include the applicable license and copyright notices with distributed binaries, not just repository links. Use the [third-party notices](../THIRD_PARTY_NOTICES.md) as a starting point and keep the original MIT attribution.
 
 ## Companion setup asset

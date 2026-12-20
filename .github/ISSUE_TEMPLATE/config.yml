@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/marcgriesshaber/CodexUsageDisplay/security/advisories/new
+    url: https://github.com/marcgriesshaber/Glancivo/security/advisories/new
     about: Report privately through GitHub. Do not include credentials or exploit details in a public issue.
   - name: Documentation
-    url: https://github.com/marcgriesshaber/CodexUsageDisplay/tree/main/docs
+    url: https://github.com/marcgriesshaber/Glancivo/tree/main/docs
     about: See installation, pairing, and troubleshooting guides.

@@ -100,7 +100,7 @@ If the companion is already running under your user account, leave it running. T
 
 For manual pairing, open `http://127.0.0.1:8787/` on the companion computer. In **Device pairing**, copy **Host ID** and **Pairing token** into the matching fields on the display's setup page. These are companion values, not Claude or OpenAI credentials.
 
-Start with the [installation guide on GitHub](https://github.com/marcgriesshaber/CodexUsageDisplay/blob/main/docs/GETTING-STARTED.md). No GitHub login is needed for public releases. The launcher checks the signed companion manifest and release checksums; it does not install a ZIP from a source branch.
+Start with the [installation guide on GitHub](https://github.com/marcgriesshaber/Glancivo/blob/main/docs/GETTING-STARTED.md). No GitHub login is needed for public releases. The launcher checks the signed companion manifest and release checksums; it does not install a ZIP from a source branch.
 
 If you prefer to inspect the official launcher before running it, download `install.sh` or `install.ps1` and start with a dry run. On a remote Linux host, open an interactive terminal as the user who runs the companion, for example `ssh -t owner@companion`; replace the username and host and do not use `sudo`.
 
@@ -118,7 +118,7 @@ Use `--advanced` to choose a release interactively, including betas. `--version 
 
 ## Run setup from an extracted package
 
-Use the release launcher if possible. For manual setup, get `CodexMeter-Setup.zip` and `CodexMeter-Setup.zip.sha256` from the same trusted [release](https://github.com/marcgriesshaber/CodexUsageDisplay/releases), not the source-code ZIP. Verify the SHA-256 with `shasum -a 256 -c CodexMeter-Setup.zip.sha256` or compare `(Get-FileHash .\CodexMeter-Setup.zip -Algorithm SHA256).Hash` with the sidecar in PowerShell. A checksum detects damaged downloads but is not independent proof of authenticity. Extract into a permanent directory; the service uses files from that directory. The setup ZIP contains no firmware.
+Use the release launcher if possible. For manual setup, get `CodexMeter-Setup.zip` and `CodexMeter-Setup.zip.sha256` from the same trusted [release](https://github.com/marcgriesshaber/Glancivo/releases), not the source-code ZIP. Verify the SHA-256 with `shasum -a 256 -c CodexMeter-Setup.zip.sha256` or compare `(Get-FileHash .\CodexMeter-Setup.zip -Algorithm SHA256).Hash` with the sidecar in PowerShell. A checksum detects damaged downloads but is not independent proof of authenticity. Extract into a permanent directory; the service uses files from that directory. The setup ZIP contains no firmware.
 
 Open a terminal there as the user who will run the companion. Node.js 20+ is required. Leave the display unplugged for the dry run:
 

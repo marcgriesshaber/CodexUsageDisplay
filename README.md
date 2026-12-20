@@ -19,13 +19,13 @@ You need a **Waveshare ESP32-S3-Touch-AMOLED-2.16**, a USB data cable for initia
 **Windows (PowerShell 5.1 or 7)**
 
 ```powershell
-irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
+irm https://raw.githubusercontent.com/marcgriesshaber/Glancivo/main/install.ps1 -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
 ```
 
 **Linux, Ubuntu on WSL, and macOS (Bash)**
 
 ```bash
-curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash
+curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Glancivo/main/install.sh | bash
 ```
 
 Choose **Install the companion service only** or **Set up a new display**. New-display setup flashes the board and clears saved Wi-Fi, pairing, and display settings. See the [installation guide](docs/GETTING-STARTED.md) for platform requirements, recovery, and advanced options.
@@ -57,4 +57,4 @@ On the companion computer, open **Device settings → Account**. Choose the quot
 
 Glancivo is an independent project. Codex and Claude Code pages show subscription limits, not API spend.
 
-[Documentation](docs/README.md) · [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)
+[Documentation](docs/README.md) · [Releases](https://github.com/marcgriesshaber/Glancivo/releases) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)

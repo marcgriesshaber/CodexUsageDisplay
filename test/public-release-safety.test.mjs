@@ -11,7 +11,7 @@ async function read(relativePath, encoding = "utf8") {
 }
 
 test("public metadata and private reporting links point to this repository", async () => {
-  const repo = "https://github.com/marcgriesshaber/CodexUsageDisplay";
+  const repo = "https://github.com/marcgriesshaber/Glancivo";
   const reporting = `${repo}/security/advisories/new`;
   const metadata = JSON.parse(await read("package.json"));
   assert.equal(metadata.license, "MIT");

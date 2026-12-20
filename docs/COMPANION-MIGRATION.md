@@ -5,11 +5,11 @@
 Use an interactive terminal under the account that owns the companion, without `sudo`. You need Python 3.10+, Node.js 20+, and a published **signed** companion release:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash -s -- --skip-flash
+curl -fsSL https://raw.githubusercontent.com/marcgriesshaber/Glancivo/main/install.sh | bash -s -- --skip-flash
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1))) --skip-flash
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/marcgriesshaber/Glancivo/main/install.ps1))) --skip-flash
 ```
 
 For an explicit update of a managed companion, replace `--skip-flash` with `--update-companion`. Without a tag the updater uses `releases/latest`, without falling back to an older release. With `--version TAG` it checks that exact release. Adding `--dry-run` verifies and extracts the package but does not install or health-check the service. Updating the companion does not flash, pair or prompt for provider credentials.
