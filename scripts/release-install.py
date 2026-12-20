@@ -18,14 +18,20 @@ import stat
 import subprocess
 import sys
 import tempfile
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import zipfile
 import zlib
 
 REPO = 'marcgriesshaber/CodexUsageDisplay'
+# The signed manifest identity and installed storage remain the v1.4.0 identity.
+DISPLAY_NAME = 'Glancivo'
+RENAMED_REPO = 'marcgriesshaber/Glancivo'
+REPOSITORY_ID = 1474539039
 REPO_API = f'https://api.github.com/repos/{REPO}'
+RENAMED_API = f'https://api.github.com/repos/{RENAMED_REPO}'
+IMMUTABLE_API = f'https://api.github.com/repositories/{REPOSITORY_ID}'
 API = f'{REPO_API}/releases'
 DOWNLOAD = f'https://github.com/{REPO}/releases/download'
 RUNTIME = 'CodexMeter-Setup.zip'
@@ -40,22 +46,80 @@ WINDOWS_DEVICE = re.compile(r'(?i)(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])')
 WINDOWS = os.name == 'nt'
 
 
+def repository_url(url):
+    """Return a repository-scoped resource; accept only the two exact names."""
+    parsed = urlsplit(url)
+    if parsed.scheme != 'https' or parsed.fragment:
+        return None
+    if parsed.netloc == 'api.github.com':
+        roots = (REPO_API, RENAMED_API, IMMUTABLE_API)
+    elif parsed.netloc == 'github.com':
+        roots = tuple(f'https://github.com/{repo}/releases/download' for repo in (REPO, RENAMED_REPO))
+    else:
+        return None
+    for root in roots:
+        if url.startswith(root + '/') or url.startswith(root + '?') or url == root:
+            return parsed.netloc, url[len(root):]
+    return None
+
+
 class ReleaseRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        source = repository_url(req.full_url)
+        target = repository_url(newurl)
         destination = urlsplit(newurl)
-        if (urlsplit(req.full_url).netloc == 'api.github.com' and req.get_header('Accept') != 'application/octet-stream'
-                or destination.scheme != 'https'
-                or destination.netloc not in ('release-assets.githubusercontent.com', 'objects.githubusercontent.com')):
+        # A rename may change only the repository prefix, never the resource.
+        rename = source is not None and target == source
+        cdn = (source is not None or urlsplit(req.full_url).netloc in
+               ('release-assets.githubusercontent.com', 'objects.githubusercontent.com')) and (
+            urlsplit(req.full_url).netloc != 'api.github.com' or
+            req.get_header('Accept') == 'application/octet-stream') and (
+            destination.scheme == 'https' and destination.netloc in
+            ('release-assets.githubusercontent.com', 'objects.githubusercontent.com'))
+        if not (rename or cdn):
             if fp is not None:
                 fp.close()
             raise ValueError('Unexpected GitHub release redirect')
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if rename and req.get_header('Authorization'):
+            redirected.add_unredirected_header('Authorization', req.get_header('Authorization'))
+        return redirected
 
 
 urlopen = build_opener(ReleaseRedirects()).open
 
 
+def open_release(request):
+    """Retry a missing legacy alias only; validation and read failures never retry."""
+    url = request.full_url if isinstance(request, Request) else request
+    try:
+        return urlopen(request, timeout=30)
+    except (OSError, http.client.HTTPException) as error:
+        if isinstance(error, HTTPError):
+            if error.code != 404:
+                raise
+        elif not isinstance(error, (URLError, ConnectionError, TimeoutError, http.client.HTTPException)):
+            raise
+        replacement = None
+        for old, new in ((REPO_API, RENAMED_API),
+                         (DOWNLOAD, f'https://github.com/{RENAMED_REPO}/releases/download')):
+            if repository_url(url) and (url == old or url.startswith(old + '/') or url.startswith(old + '?')):
+                replacement = new + url[len(old):]
+                break
+        if replacement is None:
+            raise
+        if isinstance(error, HTTPError):
+            error.close()
+        if isinstance(request, Request):
+            replacement = api_request(replacement, request.get_header('Accept'), None)
+            if request.get_header('Authorization'):
+                replacement.add_unredirected_header('Authorization', request.get_header('Authorization'))
+        return urlopen(replacement, timeout=30)
+
+
 def api_request(url, accept, token):
+    if not repository_url(url) or urlsplit(url).netloc != 'api.github.com':
+        raise ValueError('Unexpected GitHub API URL')
     request = Request(url, headers={'Accept': accept, 'X-GitHub-Api-Version': '2022-11-28'})
     if token:
         # urllib drops unredirected headers when following GitHub's signed CDN URL.
@@ -65,7 +129,7 @@ def api_request(url, accept, token):
 
 def github_json(url, token=None):
     request = api_request(url, 'application/vnd.github+json', token)
-    with urlopen(request, timeout=30) as response:
+    with open_release(request) as response:
         data = response.read(8 * 1024 * 1024 + 1)
         if len(data) > 8 * 1024 * 1024:
             raise ValueError('GitHub metadata exceeds size limit')
@@ -161,7 +225,7 @@ def select_draft(args, token):
     releases = pages(lambda suffix: github_json(API + suffix, token))
     matches = [release for release in releases if release.get('tag_name') == args.version]
     if len(matches) != 1:
-        raise ValueError(f'No unique release tagged {args.version} at {REPO}. Check the exact tag and draft access.')
+        raise ValueError(f'No unique release tagged {args.version} at {DISPLAY_NAME}. Check the exact tag and draft access.')
     return release_assets(matches[0], args, draft=True)
 
 
@@ -234,7 +298,7 @@ def select_release(args, interactive):
             if error.code != 404:
                 raise
             error.close()
-            raise ValueError(f'No published release tagged {args.version} at {REPO}. Check the exact GitHub release tag.') from None
+            raise ValueError(f'No published release tagged {args.version} at {DISPLAY_NAME}. Check the exact GitHub release tag.') from None
         if release.get('tag_name') != args.version:
             raise ValueError(f'GitHub did not return the exact release tag {args.version}. Check the requested tag.')
         try:
@@ -253,7 +317,7 @@ def select_release(args, interactive):
     if not choices and not interactive:
         channel = 'published' if args.preview else 'stable'
         hint = '' if args.preview else ' To allow prereleases, explicitly rerun with --preview.'
-        raise ValueError(f'No compatible {channel} release at {REPO}. Check GitHub Releases for one with {required} '
+        raise ValueError(f'No compatible {channel} release at {DISPLAY_NAME}. Check GitHub Releases for one with {required} '
                          f'with valid SHA-256 metadata.{hint}')
     if not interactive:
         return (max(choices, key=lambda choice: (choice[0], semver(choice[2][0]))) if args.preview else choices[0])[2]
@@ -278,7 +342,7 @@ def select_release(args, interactive):
             unavailable = '' if tag in eligible else ' (not publicly installable in this mode)'
             print(f'   Latest tag: {tag}{unavailable}')
     if not choices:
-        raise ValueError(f'No compatible published release at {REPO}. Check GitHub Releases for one with {required} '
+        raise ValueError(f'No compatible published release at {DISPLAY_NAME}. Check GitHub Releases for one with {required} '
                          'with valid SHA-256 metadata.')
     if WINDOWS:
         channels: list[tuple[bool | None, str]] = (
@@ -335,7 +399,7 @@ def download(tag, asset, folder, token=None):
         request = f'{DOWNLOAD}/{quote(tag, safe="")}/{quote(name, safe="")}'
     digest = hashlib.sha256()
     remaining = size
-    with urlopen(request, timeout=30) as response, target.open('xb') as output:
+    with open_release(request) as response, target.open('xb') as output:
         while chunk := response.read(min(65536, remaining + 1)):
             remaining -= len(chunk)
             if remaining < 0:
@@ -1165,7 +1229,7 @@ def run(args, token=None):
                 return start_installed_service(owner, state)
             args.update_companion = True
             intent = None  # The update path must not run the setup wizard or touch USB.
-    print('Checking GitHub for a compatible release ...', flush=True)
+    print('Checking GitHub for a compatible Glancivo release ...', flush=True)
     if offered:
         tag, runtime, firmware = offered  # Use exactly the release the user approved.
     elif args.update_companion and not args.version:

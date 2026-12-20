@@ -16,7 +16,7 @@ from threading import Thread
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request
 from urllib.response import addinfourl
 import zipfile
@@ -56,6 +56,103 @@ def zip_bytes(*entries):
 
 
 class ReleaseInstallTest(unittest.TestCase):
+    def test_rename_redirects_preserve_exact_resource_and_strip_cdn_auth(self):
+        redirects = installer.ReleaseRedirects()
+        for suffix, accept in (('/releases/tags/v1.4.0', 'application/vnd.github+json'),
+                               ('/tags?per_page=100&page=2', 'application/vnd.github+json'),
+                               ('/releases/assets/123', 'application/octet-stream')):
+            request = installer.api_request(installer.REPO_API + suffix, accept, 'fixture_token')
+            for root in (installer.RENAMED_API, installer.IMMUTABLE_API):
+                redirected = redirects.redirect_request(request, None, 301, '', Message(), root + suffix)
+                self.assertEqual(redirected.full_url, root + suffix)
+                self.assertEqual(redirected.get_header('Authorization'), 'Bearer fixture_token')
+                if accept == 'application/octet-stream':
+                    cdn = redirects.redirect_request(redirected, None, 302, '', Message(),
+                                                    'https://release-assets.githubusercontent.com/fixture')
+                    self.assertFalse(cdn.has_header('Authorization'))
+        suffix = '/v1.4.0/CodexMeter-Setup.zip'
+        request = Request(installer.DOWNLOAD + suffix)
+        renamed = f'https://github.com/{installer.RENAMED_REPO}/releases/download' + suffix
+        self.assertEqual(redirects.redirect_request(request, None, 301, '', Message(), renamed).full_url, renamed)
+        for bad in ('marcgriesshaber/Glancivo-evil', 'evil/Glancivo',
+                    'marcgriesshaber/glancivo', 'marcgriesshaber/Glancivo.evil'):
+            target = f'https://api.github.com/repos/{bad}/releases/tags/v1.4.0'
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                redirects.redirect_request(installer.api_request(installer.API + '/tags/v1.4.0',
+                                           'application/vnd.github+json', 'fixture_token'),
+                                           None, 301, '', Message(), target)
+            with self.assertRaises(ValueError):
+                installer.api_request(target, 'application/vnd.github+json', 'fixture_token')
+        for target in (installer.RENAMED_API + '/releases/tags/v1.4.1',
+                       installer.RENAMED_API + '/releases/tags/v1.4.0#fragment',
+                       'https://api.github.com.evil/repos/marcgriesshaber/Glancivo'):
+            with self.assertRaises(ValueError):
+                redirects.redirect_request(Request(installer.API + '/tags/v1.4.0'), None, 301, '', Message(), target)
+
+    def test_missing_alias_exact_tag_and_companion_discovery(self):
+        metadata = compatible('v1.4.0', prerelease=False)
+        for suffix in ('/releases/tags/v1.4.0', '/releases/latest', '/tags?per_page=100&page=1'):
+            for failure in (HTTPError(installer.REPO_API + suffix, 404, 'missing alias', {}, None),
+                            URLError('offline')):
+                response = addinfourl(io.BytesIO(json.dumps(metadata).encode()), Message(), '', 200)
+                with patch.object(installer, 'urlopen', side_effect=[failure, response]) as fetch:
+                    result, _ = installer.github_json(installer.REPO_API + suffix, 'fixture_token')
+                self.assertEqual(result, metadata)
+                retried = fetch.call_args_list[1].args[0]
+                self.assertEqual(retried.full_url, installer.RENAMED_API + suffix)
+                self.assertEqual(retried.get_header('Authorization'), 'Bearer fixture_token')
+        args = SimpleNamespace(version='v1.4.0', skip_flash=True, preview=False)
+        response = addinfourl(io.BytesIO(json.dumps(metadata).encode()), Message(), '', 200)
+        with patch.object(installer, 'urlopen', side_effect=[URLError('alias missing'), response]):
+            self.assertEqual(installer.select_release(args, False)[0], 'v1.4.0')
+
+    def test_rename_download_fallback_never_retries_validation(self):
+        payload = b'fixture runtime'
+        descriptor = installer.release_asset(release(assets=[asset(installer.RUNTIME, payload)]), installer.RUNTIME)
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(installer, 'urlopen', side_effect=[URLError('alias missing'), io.BytesIO(payload)]) as fetch:
+                installer.download('v1.4.0', descriptor, Path(folder))
+            self.assertEqual(fetch.call_args.args[0],
+                             f'https://github.com/{installer.RENAMED_REPO}/releases/download/v1.4.0/{installer.RUNTIME}')
+        for failure in (ValueError('invalid signature'), HTTPError(installer.API, 403, 'denied', {}, None)):
+            with patch.object(installer, 'urlopen', side_effect=failure) as fetch, self.assertRaises((ValueError, HTTPError)):
+                installer.github_json(installer.API + '/latest')
+            self.assertEqual(fetch.call_count, 1)
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(installer, 'urlopen', return_value=io.BytesIO(b'bad')) as fetch, self.assertRaises(ValueError):
+                installer.download('v1.4.0', descriptor, Path(folder))
+            self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(json.loads(installer.manifest_bytes('v1.4.0', '0' * 64, 123))['repo'],
+                         'marcgriesshaber/CodexUsageDisplay')
+
+    def test_renamed_legacy_signature_keeps_epoch_and_never_falls_back(self):
+        # Exercise rename transport and the existing verifier without creating keys.
+        for tag in ('v1.2.3', 'v1.4.0'):
+            data = b'legacy runtime fixture'
+            digest = hashlib.sha256(data).hexdigest()
+            payloads = {installer.RUNTIME: data, installer.MANIFEST: installer.manifest_bytes(tag, digest, len(data)),
+                        installer.SIGNATURE: b'fixture signature'}
+            assets = tuple(installer.release_asset(release(assets=[asset(n, v)]), n)
+                           for n, v in payloads.items())
+            for valid in (True, False):
+                def fetch(url, **kwargs):
+                    if url.startswith(installer.DOWNLOAD + '/'):
+                        raise HTTPError(url, 404, 'alias missing', {}, None)
+                    prefix = f'https://github.com/{installer.RENAMED_REPO}/releases/download/{tag}/'
+                    self.assertTrue(url.startswith(prefix))
+                    return io.BytesIO(payloads[url[len(prefix):]])
+                with tempfile.TemporaryDirectory() as folder, patch.object(installer, 'urlopen', side_effect=fetch) as network:
+                    with patch.object(installer.subprocess, 'run', return_value=SimpleNamespace(returncode=0 if valid else 1)) as verify:
+                        if valid:
+                            self.assertEqual(installer.verify_runtime('node', tag, assets, Path(folder), None).read_bytes(), data)
+                        else:
+                            with self.assertRaisesRegex(ValueError, 'Invalid companion release signature'):
+                                installer.verify_runtime('node', tag, assets, Path(folder), None)
+                    self.assertEqual(verify.call_count, 1)
+                    self.assertEqual(verify.call_args.args[0][-2],
+                                     installer.LEGACY_PUBLIC_KEY if tag == 'v1.2.3' else installer.PUBLIC_KEY)
+                    self.assertEqual(network.call_count, 6 if valid else 4)
+
     def test_existing_owner_companion_without_install_record_is_reused_without_quota(self):
         identity = dict(v=1, hostId='fixture-owner', pairingToken='fixture_' * 6)
         peer = dict(identity, v=2, auth='hmac-sha256', devicePath='/api/device')
