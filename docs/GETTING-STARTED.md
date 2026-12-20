@@ -9,14 +9,14 @@ Upgrading from CodexMeter? [Keep your existing installation and pairing](GLANCIV
 - **Display:** Waveshare ESP32-S3-Touch-AMOLED-2.16, a USB data cable, and a 2.4 GHz home Wi-Fi network. Before flashing, save the [manufacturer's recovery image](INSTALLATION.md) for your exact board revision.
 - **Computer:** Python 3.10+ and Node.js 20+. Run setup in an interactive terminal as the same user who runs Codex or [Claude Code](CLAUDE-COMPANION.md), not as an administrator. The computer running the companion must stay awake to refresh quotas.
 
-The launcher verifies the signed companion package from a [GitHub release](https://github.com/marcgriesshaber/CodexUsageDisplay/releases). You do not need to clone the repository. To review the script first, download and inspect [`install.sh`](../install.sh) or [`install.ps1`](../install.ps1), then run it locally.
+The launcher verifies the signed companion package from a [GitHub release](https://github.com/marcgriesshaber/Glancivo/releases). You do not need to clone the repository. To review the script first, download and inspect [`install.sh`](../install.sh) or [`install.ps1`](../install.ps1), then run it locally.
 
 ## Linux, Ubuntu on WSL, and macOS (Bash)
 
 Install `curl` if needed. Linux and WSL need a running systemd user manager to install the service. macOS starts the service at graphical login. To flash from WSL, the display must be available as a serial device inside WSL; otherwise flash from Windows.
 
 ```bash
-curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash
+curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Glancivo/main/install.sh | bash
 ```
 
 ## Windows (PowerShell)
@@ -24,7 +24,7 @@ curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Code
 Open Windows PowerShell 5.1 or PowerShell 7 as your normal user. On first install, approve the Windows administrator prompt to register the native service. The service runs without a terminal, and starts quota collection as your signed-in user. For an existing installation, see [companion migration](COMPANION-MIGRATION.md).
 
 ```powershell
-irm https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1 -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
+irm https://raw.githubusercontent.com/marcgriesshaber/Glancivo/main/install.ps1 -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop | iex
 ```
 
 ## Set up and pair the display
@@ -43,11 +43,11 @@ Once live quotas appear on the display, you can power it from a USB adapter. Kee
 Verify the release and companion package without installing anything or accessing USB:
 
 ```bash
-curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.sh | bash -s -- --service-only --dry-run
+curl -qfsSL --max-time 30 https://raw.githubusercontent.com/marcgriesshaber/Glancivo/main/install.sh | bash -s -- --service-only --dry-run
 ```
 
 ```powershell
-& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop))) --service-only --dry-run
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/marcgriesshaber/Glancivo/main/install.ps1' -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop))) --service-only --dry-run
 ```
 
 | Option | Use it to… |

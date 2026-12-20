@@ -5,12 +5,12 @@
 | Version | Security fixes |
 | --- | --- |
 | `main` | Fixes land here first |
-| [Latest stable release](https://github.com/marcgriesshaber/CodexUsageDisplay/releases/latest) | Update to the latest stable release when a fix ships |
+| [Latest stable release](https://github.com/marcgriesshaber/Glancivo/releases/latest) | Update to the latest stable release when a fix ships |
 | Older releases and previews | Not maintained separately |
 
 ## Report a vulnerability privately
 
-Use [Report a vulnerability](https://github.com/marcgriesshaber/CodexUsageDisplay/security/advisories/new) on this repository. Do not open a public issue or post credentials, pairing tokens, personal quota data, or unredacted logs. For a finding that affects only the original Waveshare project, use its upstream reporting channel instead.
+Use [Report a vulnerability](https://github.com/marcgriesshaber/Glancivo/security/advisories/new) on this repository. Do not open a public issue or post credentials, pairing tokens, personal quota data, or unredacted logs. For a finding that affects only the original Waveshare project, use its upstream reporting channel instead.
 
 Include the affected release or commit, operating system, firmware and board versions, affected component, impact, and the minimum information needed to reproduce the issue. Use synthetic data wherever possible. Maintainers will triage the report and coordinate disclosure and upgrade guidance; no fixed response time is promised.
 

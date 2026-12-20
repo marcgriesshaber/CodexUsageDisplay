@@ -17,5 +17,5 @@
 
 ## Earlier builds and reference material
 
-- **Upstream Windows/BLE baseline:** [Original reference guide](https://github.com/marcgriesshaber/CodexUsageDisplay/blob/99f77d89e15102845f23545c700b2eb0496ea73d/README.md#compatibility-and-validation) · [Transport protocols](transport.md) · [Troubleshooting](troubleshooting.md). The guide preserves hardware validation, resource measurements, and the synthetic protocol example. It describes the older baseline, not the current Wi-Fi-only release firmware.
+- **Upstream Windows/BLE baseline:** [Original reference guide](https://github.com/marcgriesshaber/Glancivo/blob/99f77d89e15102845f23545c700b2eb0496ea73d/README.md#compatibility-and-validation) · [Transport protocols](transport.md) · [Troubleshooting](troubleshooting.md). The guide preserves hardware validation, resource measurements, and the synthetic protocol example. It describes the older baseline, not the current Wi-Fi-only release firmware.
 - **Standalone development:** [Provisioning](PROVISIONING.md) · [Codex account-access limitations](CODEX-PROVIDER.md) · [Device acceptance](OWNER-ACCEPTANCE.md) · [Architecture](ARCHITECTURE.md). These builds do not provide live Codex quotas without a supported account connection. Do not import tokens or use a preview to flash a factory-new board.

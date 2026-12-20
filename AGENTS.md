@@ -1,6 +1,6 @@
 # CodexUsageDisplay
 
-Read [the specification](docs/SPECIFICATION.md), [Gate 0](docs/GATE-0.md) and [the test report](docs/TEST_REPORT.md) before changing firmware. The requested private destination is `marcgriesshaber/CodexUsageDisplay`; Waveshare is `upstream`.
+Read [the specification](docs/SPECIFICATION.md), [Gate 0](docs/GATE-0.md) and [the test report](docs/TEST_REPORT.md) before changing firmware. The development repository is `marcgriesshaber/Glancivo`; `marcgriesshaber/CodexUsageDisplay` is only a legacy update mirror; Waveshare is `upstream`.
 
 - Target: the ESP32-S3-Touch-AMOLED-2.16, 480×480, USB power and 2.4 GHz Wi-Fi only during operation. Show subscription quota, never API costs or guessed data. No host, cloud relay, Claude or history in v1.
 - Keep the production LVGL UI shared with the SDL simulator. Show real fixture-based screenshots before changes. No live UI integration or OTA ahead of the authorized on-device P2 proof.

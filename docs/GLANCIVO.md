@@ -1,10 +1,12 @@
 # Upgrading from CodexMeter to Glancivo
 
-Glancivo is the new name for the same display and companion. The repository name, download filenames and some system service labels still say CodexMeter or CodexUsageDisplay. Do not remove those files, reset the display or delete your accounts.
+Glancivo is the new name for the same display and companion. Some download filenames and service labels still say CodexMeter or CodexUsageDisplay. Do not remove those files, reset the display or delete your accounts.
+
+For source code, issues and the full release history, use [Glancivo](https://github.com/marcgriesshaber/Glancivo). The former address now points to a separate update mirror, not a redirect. If your Git clone uses the old address as `origin`, run `git remote set-url origin https://github.com/marcgriesshaber/Glancivo.git` before fetching or pushing.
 
 ## Existing installations
 
-Until the bridge is published, the installer still selects the current release. Once the bridge is available:
+Version 1.4.1 adds a second update location. No intermediate update to 1.4.0 is required from 1.3.9.
 
 1. Keep the companion computer awake and signed in on the same Wi-Fi. On an OTA-enabled display, open **Settings → System → Software update**. Confirm the offered update and leave power connected through restart.
 2. Check the version on the display. A managed companion can catch up after the first authenticated request from the updated display. Check the running release at `http://127.0.0.1:8787/healthz` on the computer and confirm that fresh data and your existing widgets appear.
@@ -12,7 +14,8 @@ Until the bridge is published, the installer still selects the current release. 
 
 ## Release compatibility contract
 
-- Publish the bridge **first** at `marcgriesshaber/CodexUsageDisplay`. The firmware can try the other production address (`marcgriesshaber/Glancivo`) when the configured feed is unavailable. It stages the image from the feed that provided the verified offer. A bad signature does not trigger a retry with a different source. Custom feeds do not join the migration.
+- Build and sign once from the approved Glancivo commit. Fast-forward the legacy mirror to that commit, copy the same annotated tag and verify both drafts against the same signed files. Publish Glancivo first, then immediately publish the mirror. Verify both Latest feeds and exact-tag downloads anonymously. A stale but reachable mirror can prevent clients from seeing an update.
+- Firmware can try the other production address when the configured feed is unavailable. It stages the image from the feed that provided the verified offer. A bad signature does not trigger a retry with a different source. Custom feeds do not join the migration.
 - Keep `codex_usage_meter` as the firmware project, `codex_usage_meter.bin` as the image, `CodexMeter-Setup.zip` as the runtime and `CodexUsageDisplay-TAG-USB-ota.zip` as the USB filename. Keep the original signed repository identity, verification keys, service names, pairing storage, Wi-Fi settings and account directories. The new name is not a new trust root.
 - **Do not move the release repository just because the bridge works.** The 1.4.0 companion rejects GitHub API redirects and same-site download redirects. An offline user could miss the bridge. Maintain the original distribution endpoints for those installs; if a new source repository is needed, keep the old repository serving the same signed releases and launchers. Never reuse the old path for unrelated content.
 - Before changing distribution, check OTA, API, Raw and exact-tag downloads with both old and new clients, including an installation that skipped the bridge. Verify signed images on hardware, confirm boot, pairing and account retention, and exercise recovery and rollback.
