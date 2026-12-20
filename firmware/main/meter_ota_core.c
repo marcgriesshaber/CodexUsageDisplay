@@ -98,6 +98,19 @@ static void progress_written(uint32_t written)
 #define STAGE_TIMEOUT_US (180LL * 1000000)
 static const char *TAG = "meter_ota_http";
 
+static const char *const production_feeds[] = {
+    "https://github.com/marcgriesshaber/CodexUsageDisplay/releases/latest/download",
+    "https://github.com/marcgriesshaber/Glancivo/releases/latest/download",
+};
+
+/* Exact matches only: custom feeds retain their existing behavior. */
+static unsigned production_feed(const char *base)
+{
+    for (unsigned i = 0; base && i < 2; ++i)
+        if (strcmp(base, production_feeds[i]) == 0) return i + 1;
+    return 0;
+}
+
 typedef struct {
     char url[MAX_URL];
     char location[MAX_URL];
@@ -165,7 +178,7 @@ static int remaining_ms(int64_t deadline)
 }
 
 static esp_err_t http_open(const char *base, const char *asset, int64_t deadline,
-                           esp_http_client_handle_t *out, int64_t *length)
+                           esp_http_client_handle_t *out, int64_t *length, bool *retry_feed)
 {
     size_t origin = base ? https_origin(base) : 0;
     if (!origin || base[strlen(base) - 1] == '/' || strchr(base, '?')) {
@@ -184,8 +197,10 @@ static esp_err_t http_open(const char *base, const char *asset, int64_t deadline
     unsigned hop = 0;
     bool retried = false;
     for (;;) {
+        if (retry_feed) *retry_feed = false;
         int timeout = remaining_ms(deadline);
         if (!timeout) {
+            if (retry_feed) *retry_feed = true;
             err = ESP_ERR_TIMEOUT;
             break;
         }
@@ -210,6 +225,7 @@ static esp_err_t http_open(const char *base, const char *asset, int64_t deadline
             break;
         }
         err = esp_http_client_open(client, 0);
+        if (err != ESP_OK && retry_feed) *retry_feed = true;
         int status = -1;
         if (err == ESP_OK) {
             *length = esp_http_client_fetch_headers(client);
@@ -222,6 +238,7 @@ static esp_err_t http_open(const char *base, const char *asset, int64_t deadline
                 // Trailers may still invoke the handler; detach before freeing its state.
                 esp_http_client_set_event_handler(client, NULL);
                 esp_http_client_set_user_data(client, NULL);
+                if (retry_feed) *retry_feed = false;
                 *out = client;
                 break;
             } else if (hop < MAX_REDIRECTS &&
@@ -233,8 +250,11 @@ static esp_err_t http_open(const char *base, const char *asset, int64_t deadline
                 continue;
             } else {
                 err = ESP_ERR_INVALID_RESPONSE;
+                if (status == 404 && retry_feed) *retry_feed = true;
             }
         }
+        if (retry_feed && (err == ESP_ERR_TIMEOUT || err == ESP_ERR_HTTP_FETCH_HEADER))
+            *retry_feed = true;
         esp_http_client_cleanup(client);
         if (!retried && remaining_ms(deadline) &&
             (err == ESP_ERR_TIMEOUT || err == ESP_ERR_HTTP_FETCH_HEADER)) {
@@ -265,11 +285,11 @@ static esp_err_t http_read(esp_http_client_handle_t client, void *buf, size_t ca
 }
 
 static esp_err_t fetch_small(const char *base, const char *asset, void *buf, size_t limit,
-                             int64_t deadline, int *size)
+                             int64_t deadline, int *size, bool *retry_feed)
 {
     esp_http_client_handle_t client;
     int64_t length;
-    esp_err_t err = http_open(base, asset, deadline, &client, &length);
+    esp_err_t err = http_open(base, asset, deadline, &client, &length, retry_feed);
     if (err != ESP_OK) {
         return err;
     }
@@ -280,7 +300,11 @@ static esp_err_t fetch_small(const char *base, const char *asset, void *buf, siz
         do {
             int n;
             err = http_read(client, (uint8_t *)buf + *size, limit + 1 - *size, deadline, &n);
-            if (err != ESP_OK || n == 0) break;
+            if (err != ESP_OK) {
+                *retry_feed = true;
+                break;
+            }
+            if (n == 0) break;
             *size += n;
         } while (*size <= (int)limit && !esp_http_client_is_complete_data_received(client));
         if (err == ESP_OK && (*size <= 0 || *size > (int)limit ||
@@ -454,8 +478,9 @@ static esp_err_t target_partition(size_t size, const esp_partition_t **target)
     return ESP_OK;
 }
 
-esp_err_t meter_ota_check(const char *base_url, const char *public_key_pem,
-                          const char *current_version, meter_ota_offer_t *offer)
+static esp_err_t check_feed(const char *base_url, const char *public_key_pem,
+                            const char *current_version, meter_ota_offer_t *offer,
+                            bool *retry_feed)
 {
     if (!offer || !public_key_pem || !*public_key_pem || !current_version) {
         return ESP_ERR_INVALID_ARG;
@@ -471,11 +496,11 @@ esp_err_t meter_ota_check(const char *base_url, const char *public_key_pem,
     uint8_t sig[MAX_SIGNATURE + 1];
     int manifest_size, sig_size;
     esp_err_t err = fetch_small(base_url, "ota-manifest.json", manifest, MAX_MANIFEST, deadline,
-                                &manifest_size);
+                                &manifest_size, retry_feed);
     if (err != ESP_OK) {
         return err;
     }
-    err = fetch_small(base_url, "ota-manifest.sig", sig, MAX_SIGNATURE, deadline, &sig_size);
+    err = fetch_small(base_url, "ota-manifest.sig", sig, MAX_SIGNATURE, deadline, &sig_size, retry_feed);
     if (err != ESP_OK) {
         return err;
     }
@@ -492,6 +517,22 @@ esp_err_t meter_ota_check(const char *base_url, const char *public_key_pem,
             *offer = checked;
         }
     }
+    return err;
+}
+
+esp_err_t meter_ota_check(const char *base_url, const char *public_key_pem,
+                          const char *current_version, meter_ota_offer_t *offer)
+{
+    unsigned feed = production_feed(base_url);
+    bool retry_feed = false;
+    esp_err_t err = check_feed(base_url, public_key_pem, current_version, offer, &retry_feed);
+    if (err != ESP_OK && feed && retry_feed) {
+        feed = 3 - feed;
+        retry_feed = false;
+        err = check_feed(production_feeds[feed - 1], public_key_pem, current_version,
+                         offer, &retry_feed);
+    }
+    if (err == ESP_OK) offer->production_feed = feed;
     return err;
 }
 
@@ -525,7 +566,7 @@ static esp_err_t stage(const char *base_url, const meter_ota_offer_t *offer)
     int64_t deadline = esp_timer_get_time() + STAGE_TIMEOUT_US;
     esp_http_client_handle_t client;
     int64_t length;
-    err = http_open(base_url, IMAGE, deadline, &client, &length);
+    err = http_open(base_url, IMAGE, deadline, &client, &length, NULL);
     if (err != ESP_OK) {
         return err;
     }
@@ -613,6 +654,11 @@ done:
 
 esp_err_t meter_ota_stage(const char *base_url, const meter_ota_offer_t *offer)
 {
+    if (offer && offer->production_feed) {
+        if (!production_feed(base_url) || offer->production_feed > 2)
+            return ESP_ERR_INVALID_ARG;
+        base_url = production_feeds[offer->production_feed - 1];
+    }
     esp_err_t err = stage(base_url, offer);
     if (err != ESP_OK) meter_ota_progress_reset(METER_OTA_NONE);
     return err;

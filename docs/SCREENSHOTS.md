@@ -1,4 +1,6 @@
-# CodexMeter screenshots
+# Glancivo screenshots
+
+Some earlier captures show the former CodexMeter name.
 
 [Project overview](../README.md) · [Installation](GETTING-STARTED.md) · [Documentation](README.md)
 
@@ -51,6 +53,8 @@ On the computer, [filter and preview Grafana metrics](GRAFANA.md). On your phone
 The simulator uses sample deadlines and budgets. [Trello](TRELLO.md) uses the companion computer’s time zone. [Cloud cost](CLOUD-COSTS.md) widgets use the provider’s billing currency.
 
 ## Software update
+
+<img src="assets/companion/glancivo-system.png" width="280" alt="Glancivo system menu with the software update button in the simulator">
 
 <img src="assets/companion/ota-writing-dark.png" width="240" alt="Firmware transfer at 64 percent with speed and estimated time remaining"> <img src="assets/companion/ota-writing-light.png" width="240" alt="The same transfer in light mode"> <img src="assets/companion/ota-verifying-dark.png" width="240" alt="All bytes written, firmware verification in progress">
 

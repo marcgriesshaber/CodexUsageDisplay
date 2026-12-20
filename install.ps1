@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$expected = '2300481cd5ae4a34f7128cdde5b33961959b2fc93ef3af27d6ca9060308de8e7'
+$expected = 'a024a8045be59e3259610e87a936254f58db8bee6b1ca37b2fc81d753203cfd6'
 $raw = 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
 
 if ($expected -cnotmatch '^[0-9a-f]{64}$') {
@@ -9,7 +9,7 @@ if ($expected -cnotmatch '^[0-9a-f]{64}$') {
 }
 
 # Python's Windows launchers can otherwise install a runtime during discovery.
-Write-Host 'CodexMeter: checking for Python 3.10+...'
+Write-Host 'Glancivo: checking for Python 3.10+...'
 $autoInstall = $env:PYTHON_MANAGER_AUTOMATIC_INSTALL
 $allowInstall = $env:PYLAUNCHER_ALLOW_INSTALL
 $alwaysInstall = $env:PYLAUNCHER_ALWAYS_INSTALL
@@ -21,7 +21,7 @@ try {
     foreach ($candidate in 'py', 'python3', 'python') {
         $command = Get-Command $candidate -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $command) { continue }
-        Write-Host "CodexMeter: probing $candidate (up to 5 seconds)..."
+        Write-Host "Glancivo: probing $candidate (up to 5 seconds)..."
         $start = New-Object Diagnostics.ProcessStartInfo
         $start.FileName = $command.Source
         $start.Arguments = '-I -X utf8 -c "import sys; sys.exit(1) if sys.version_info < (3, 10) else print(sys.executable)"'
@@ -77,8 +77,8 @@ try {
     $bootstrap = [IO.Path]::GetTempFileName()
     $verified = $false
     # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
-    foreach ($ref in 'main', 'c26b52123faf03677614c9c133e3dbfc9c8676c1') {
-        Write-Host "CodexMeter: downloading the installer bootstrap ($ref, up to 30 seconds)..."
+    foreach ($ref in 'main', '4a2a6c59364f600962c2b98d1096814754c3f879') {
+        Write-Host "Glancivo: downloading the installer bootstrap ($ref, up to 30 seconds)..."
         try {
             $download = $client.GetByteArrayAsync("$raw/$ref/scripts/release-install.py")
             if (-not $download.Wait(30000)) { throw 'Download timed out (30 seconds).' }
@@ -96,7 +96,7 @@ try {
     }
     if (-not $verified) { throw 'Could not download an installer bootstrap matching the pinned SHA256.' }
 
-    Write-Host 'CodexMeter: bootstrap verified; starting release setup...'
+    Write-Host 'Glancivo: bootstrap verified; starting release setup...'
     # Keep the terminal attached for the release picker; flush output even when redirected.
     & $python -I -u $bootstrap @args
     # As a file, propagate the process exit code. Inline (irm | iex), leave the host open.

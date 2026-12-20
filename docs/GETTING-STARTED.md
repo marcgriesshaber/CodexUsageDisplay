@@ -1,4 +1,6 @@
-# Install CodexMeter
+# Install Glancivo
+
+Upgrading from CodexMeter? [Keep your existing installation and pairing](GLANCIVO.md).
 
 [Project overview](../README.md) · [Screenshots](SCREENSHOTS.md) · [Documentation](README.md)
 

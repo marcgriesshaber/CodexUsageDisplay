@@ -7,6 +7,10 @@ static size_t manifest_n, signature_n, image_n, written;
 static unsigned gets, begins, aborts, ends, selects;
 static int mode, redirects;
 static bool boot_selected;
+static const char *failed_base, *failed_asset;
+static int feed_failure; /* 404/403/500, -1 open failure, or -2 read failure. */
+static unsigned old_gets, new_gets;
+static char last_url[2048];
 static const char *base = "https://github.com/owner/repo/releases/latest/download";
 static esp_app_desc_t running = {.version = "1.9.9"};
 static esp_partition_t running_slot = {.address = 1, .size = MAX_IMAGE};
@@ -25,6 +29,9 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cf
     assert(h);
     h->cfg = *cfg;
     ++gets;
+    snprintf(last_url, sizeof(last_url), "%s", cfg->url);
+    if (strstr(cfg->url, "/CodexUsageDisplay/")) ++old_gets;
+    if (strstr(cfg->url, "/Glancivo/")) ++new_gets;
     h->status = 200;
     const char *url = cfg->url;
     const char *name = strrchr(url, '/') + 1;
@@ -54,9 +61,12 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *cf
         h->size = mode == 6 ? image_n - 1 : (mode == 7 ? image_n + 1 : image_n);
         h->unknown_length = mode == 6 || mode == 7;
     }
+    if (failed_base && strncmp(url, failed_base, strlen(failed_base)) == 0 &&
+        (!failed_asset || !strcmp(asset, failed_asset)))
+        h->status = feed_failure;
     return h;
 }
-esp_err_t esp_http_client_open(esp_http_client_handle_t h, int n) { (void)h; assert(n == 0); return ESP_OK; }
+esp_err_t esp_http_client_open(esp_http_client_handle_t h, int n) { assert(n == 0); return h->status == -1 ? ESP_FAIL : ESP_OK; }
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t h) { free(h); return ESP_OK; }
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
 {
@@ -67,12 +77,13 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
     }
     return h->unknown_length ? 0 : (int64_t)h->size;
 }
-int esp_http_client_get_status_code(esp_http_client_handle_t h) { return h->status; }
+int esp_http_client_get_status_code(esp_http_client_handle_t h) { return h->status == -2 ? 200 : h->status; }
 esp_err_t esp_http_client_set_event_handler(esp_http_client_handle_t h, http_event_handle_cb cb) { h->cfg.event_handler = cb; return ESP_OK; }
 esp_err_t esp_http_client_set_user_data(esp_http_client_handle_t h, void *p) { h->cfg.user_data = p; return ESP_OK; }
 esp_err_t esp_http_client_set_timeout_ms(esp_http_client_handle_t h, int ms) { (void)h; assert(ms > 0); return ESP_OK; }
 int esp_http_client_read(esp_http_client_handle_t h, char *buf, int len)
 {
+    if (h->status == -2) return -1;
     if (mode == 8 && h->offset >= 1024) return -ESP_ERR_HTTP_EAGAIN;
     size_t n = h->size - h->offset;
     if (mode == 12 && n > 7) n = 7;
@@ -196,9 +207,90 @@ int main(void)
     assert(meter_ota_progress().phase == METER_OTA_RESTARTING);
     assert(meter_ota_progress().written == image_n && !meter_ota_progress().bytes_per_sec);
     TEST(meter_ota_stage(base, &offer) == ESP_ERR_INVALID_STATE && begins == 10 && selects == 1);
+    /* Exercise real signed checks and staging in both migration directions. */
+    boot_selected = false;
+    mode = 0;
+    for (unsigned first = 0; first < 2; ++first) {
+        const char *configured = production_feeds[first];
+        const char *alternate = production_feeds[1 - first];
+        for (unsigned failure = 0; failure < 4; ++failure) {
+            failed_base = configured;
+            failed_asset = failure == 2 ? "ota-manifest.sig" : NULL;
+            feed_failure = failure == 1 ? -1 : (failure == 3 ? -2 : 404);
+            old_gets = new_gets = 0;
+            TEST(meter_ota_check(configured, pem_fixture, "1.9.9", &offer) == ESP_OK);
+            assert(old_gets && new_gets && offer.production_feed == 2 - first);
+            meter_ota_offer_t cached = offer;
+            /* Even after the configured feed recovers, use the cached selection. */
+            failed_base = NULL;
+            old_gets = new_gets = 0;
+            TEST(meter_ota_stage(configured, &cached) == ESP_OK);
+            assert(strncmp(last_url, alternate, strlen(alternate)) == 0);
+            assert(old_gets + new_gets == 1);
+            boot_selected = false;
+            /* Staging never switches feeds, even for an HTTP 404. */
+            failed_base = alternate;
+            feed_failure = 404;
+            failed_asset = NULL;
+            old_gets = new_gets = 0;
+            TEST(meter_ota_stage(configured, &cached) == ESP_ERR_INVALID_RESPONSE);
+            assert(old_gets + new_gets == 1 && !boot_selected);
+        }
+        failed_base = NULL;
+        old_gets = new_gets = 0;
+        TEST(meter_ota_check(configured, pem_fixture, "1.9.9", &offer) == ESP_OK);
+        assert(offer.production_feed == first + 1 && old_gets + new_gets == 2);
+        for (int status = 403; status <= 500; status += 97) {
+            failed_base = configured;
+            feed_failure = status;
+            old_gets = new_gets = 0;
+            TEST(meter_ota_check(configured, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_RESPONSE);
+            assert(old_gets + new_gets == 1 && !offer.size);
+        }
+        failed_base = NULL;
+        manifest_fixture[0] ^= 1;
+        old_gets = new_gets = 0;
+        TEST(meter_ota_check(configured, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_CRC);
+        assert(old_gets + new_gets == 2 && !offer.size);
+        /* A fallback response still has to pass the same signature trust. */
+        failed_base = configured;
+        feed_failure = 404;
+        old_gets = new_gets = 0;
+        TEST(meter_ota_check(configured, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_CRC);
+        assert(old_gets + new_gets == 3 && !offer.size && !offer.production_feed);
+        failed_base = NULL;
+        manifest_fixture[0] ^= 1;
+        old_gets = new_gets = 0;
+        TEST(meter_ota_check(configured, pem_fixture, "1.10.0", &offer) == ESP_ERR_NOT_FOUND);
+        assert(old_gets + new_gets == 2 && !offer.size);
+        mode = 4;
+        old_gets = new_gets = 0;
+        TEST(meter_ota_check(configured, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_SIZE);
+        assert(old_gets + new_gets == 1 && !offer.size);
+        mode = 0;
+    }
+    /* Both feeds failing cannot leave a previous offer installable. */
+    mode = 15; gets = old_gets = new_gets = 0;
+    TEST(meter_ota_check(production_feeds[0], pem_fixture, "1.9.9", &offer) == ESP_ERR_TIMEOUT);
+    assert(old_gets == 2 && new_gets == 2 && !offer.size && !offer.production_feed);
+    mode = 0; failed_base = base; feed_failure = 404;
+    gets = old_gets = new_gets = 0;
+    TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_RESPONSE);
+    assert(gets == 1 && !old_gets && !new_gets);
+    /* Similar-looking production URLs remain custom feeds. */
+    const char *custom = "https://github.com/marcgriesshaber/Glancivo/releases/download/v1";
+    failed_base = custom; gets = old_gets = new_gets = 0;
+    TEST(meter_ota_check(custom, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_RESPONSE);
+    assert(gets == 1 && !old_gets && new_gets == 1);
+    failed_base = NULL;
     manifest_n = load("protected/ota-manifest.json", manifest_fixture, sizeof(manifest_fixture));
     signature_n = load("protected/ota-manifest.sig", signature_fixture, sizeof(signature_fixture));
     mode = 0;
     TEST(meter_ota_check(base, pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_RESPONSE);
+    for (unsigned first = 0; first < 2; ++first) {
+        old_gets = new_gets = 0;
+        TEST(meter_ota_check(production_feeds[first], pem_fixture, "1.9.9", &offer) == ESP_ERR_INVALID_RESPONSE);
+        assert(old_gets + new_gets == 2 && !offer.size && !offer.production_feed);
+    }
     return 0;
 }

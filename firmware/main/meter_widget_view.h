@@ -496,7 +496,7 @@ static meter_widget_data_t widget_fixture(char key)
     case 'V': value="15:30"; label="Today"; detail="In 1h 20m"; break;
     case 'N': value="284.63"; label="EUR"; detail="Budget 500.00 EUR"; note="56.9% used"; chart="99999999999000000000"; break;
     case 'O': value="196.42"; label="USD"; detail="Budget 250.00 USD"; note="78.6% used (estimated)"; chart="99999999999999900000"; break;
-    case 'D': value="6:30"; label="Current task"; detail="2h 30m"; note="CodexMeter Companion"; chart="000000009999009950000000"; break;
+    case 'D': value="6:30"; label="Current task"; detail="2h 30m"; note="Glancivo Companion"; chart="000000009999009950000000"; break;
     case 'W': value="30:00"; label="4 days tracked"; detail="7:30 per active day"; note="6:30 today"; chart="9897000"; break;
     case 'K': value="6:30"; label="Target today   8:00"; detail="1:30 remaining"; note="Tracking since 14:00"; chart="99999999999999990000"; break;
     case 'a': value="184"; label="Workflow runs"; detail="1 active 2 failed"; note="Last 30 / high = success"; chart="99919999999991999995"; break;

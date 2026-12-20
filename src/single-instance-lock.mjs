@@ -17,7 +17,7 @@ export async function acquireSingleInstanceLock({
 } = {}) {
   if (!stateDirectory) throw new Error("Single-instance lock needs a state directory");
   if (platform !== "win32") {
-    throw new Error("The CodexMeter single-instance lock requires Windows");
+    throw new Error("The Glancivo single-instance lock requires Windows");
   }
 
   await mkdir(stateDirectory, { recursive: true });
@@ -28,7 +28,7 @@ export async function acquireSingleInstanceLock({
   await new Promise((resolve, reject) => {
     const onError = (error) => {
       if (error.code === "EADDRINUSE") {
-        const lockError = new Error("CodexMeter is already running");
+        const lockError = new Error("Glancivo is already running");
         lockError.code = "EALREADYRUNNING";
         lockError.cause = error;
         reject(lockError);

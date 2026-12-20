@@ -2,13 +2,13 @@
 # Parse the whole launcher before doing anything when piped into bash.
 {
     set -eu
-    expected='2300481cd5ae4a34f7128cdde5b33961959b2fc93ef3af27d6ca9060308de8e7'
+    expected='a024a8045be59e3259610e87a936254f58db8bee6b1ca37b2fc81d753203cfd6'
     raw='https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
     fail() { printf '%s\n' "$1" >&2; exit 1; }
 
     [[ $expected =~ ^[0-9a-f]{64}$ ]] || fail 'Installer bootstrap SHA256 has not been pinned.'
     command -v curl >/dev/null || fail 'curl is required. Install it and run this launcher again.'
-    printf '%s\n' 'CodexMeter: checking for Python 3.10+...' >&2
+    printf '%s\n' 'Glancivo: checking for Python 3.10+...' >&2
     python=''
     for candidate in python3 python; do
         if "$candidate" -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' </dev/null 2>/dev/null; then
@@ -25,8 +25,8 @@
     bootstrap=$tmp/release-install.py
     verified=false
     # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
-    for ref in main c26b52123faf03677614c9c133e3dbfc9c8676c1; do
-        printf 'CodexMeter: downloading the installer (%s, up to 30 seconds)...\n' "$ref" >&2
+    for ref in main 4a2a6c59364f600962c2b98d1096814754c3f879; do
+        printf 'Glancivo: downloading the installer (%s, up to 30 seconds)...\n' "$ref" >&2
         if status=$(curl -q --fail --silent --show-error --max-time 30 \
             --output "$bootstrap" --write-out '%{http_code}' "$raw/$ref/scripts/release-install.py") &&
             [[ $status == 200 ]] &&
@@ -37,7 +37,7 @@
         fi
     done
     "$verified" || fail 'Could not download an installer bootstrap matching the pinned SHA256. Run the same command again; do not bypass the check.'
-    printf '%s\n' 'CodexMeter: bootstrap verified; starting release setup...' >&2
+    printf '%s\n' 'Glancivo: bootstrap verified; starting release setup...' >&2
 
     # In bash -s the launcher itself occupies stdin; prompts need the terminal instead.
     if [[ -z ${BASH_SOURCE[0]:-} && ! -t 0 ]]; then

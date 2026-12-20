@@ -2,7 +2,7 @@
   "name": "codex-meter-host",
   "private": true,
   "type": "module",
-  "description": "Local companion host for the Codex Meter display",
+  "description": "Local companion host for the Glancivo display",
   "license": "MIT",
   "repository": {
     "type": "git",

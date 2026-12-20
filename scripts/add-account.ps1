@@ -63,7 +63,7 @@ $registered = @(
         Where-Object { $_.Name -match '^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$' }
 )
 if ($registered.Count -ge 4) {
-    throw 'CodexMeter supports at most four registered account profiles.'
+    throw 'Glancivo supports at most four registered account profiles.'
 }
 
 if (-not $CodexExecutable) {
@@ -104,7 +104,7 @@ try {
     [void](New-Item -ItemType Directory -Path $codexHome -Force)
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $configText = @(
-        '# Isolated CodexMeter profile. Credentials remain inside this CODEX_HOME.'
+        '# Isolated Glancivo profile. Credentials remain inside this CODEX_HOME.'
         'cli_auth_credentials_store = "file"'
     ) -join [Environment]::NewLine
     [IO.File]::WriteAllText(
@@ -161,5 +161,5 @@ finally {
     }
 }
 
-Write-Host "Registered CodexMeter account profile '$Name'."
+Write-Host "Registered Glancivo account profile '$Name'."
 Write-Host "The host service will discover it automatically at its next scheduling tick."

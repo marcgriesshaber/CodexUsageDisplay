@@ -9,7 +9,7 @@ function navigate() {
     else link.removeAttribute('aria-current');
   }
   for (const panel of document.querySelectorAll('[data-page]')) panel.hidden = panel.dataset.page !== active.hash.slice(1);
-  document.title = `${active.textContent} · Device settings · CodexMeter`;
+  document.title = `${active.textContent} · Device settings · Glancivo`;
   el('page-title').textContent = active.textContent;
   window.scrollTo(0, 0);
 }
@@ -572,7 +572,7 @@ function renderClockodo(d) {
   section.hidden = phone ? !clockKeys(d) : !clockState || (off && !clockDialog.open);
   el('clockodo-status').textContent = phone ? 'Read only' : ({off:'Not connected',connected:'Connected',loading:'Ready',error:'Check access'})[clockState] || '';
   el('clockodo-info').textContent = phone ? 'Connect in Account on your computer. Arrange Today, This week and Daily target here under Widgets.' :
-    off ? 'Read only. Your key stays on this computer. CodexMeter reads your own time entries and never changes them.' :
+    off ? 'Read only. Your key stays on this computer. Glancivo reads your own time entries and never changes them.' :
     clockState === 'error' ? 'Unable to refresh. Check your connection or disconnect to replace the key.' : 'Read only. Add Today, This week and Daily target in the widget library.';
   el('clockodo-form').hidden = phone || !off;
   el('clockodo-off').hidden = phone || off;

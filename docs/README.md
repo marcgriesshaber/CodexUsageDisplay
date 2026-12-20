@@ -1,10 +1,11 @@
-# CodexMeter documentation
+# Glancivo documentation
 
 [Project overview](../README.md) · [Screenshots](SCREENSHOTS.md)
 
 ## Set up and use
 
-- [Install CodexMeter](GETTING-STARTED.md) — Windows, macOS, Linux and installer options.
+- [Install Glancivo](GETTING-STARTED.md) — Windows, macOS, Linux and installer options.
+- [Upgrading from CodexMeter](GLANCIVO.md) — existing installations and update compatibility.
 - [Configure and verify the companion](COMPANION-SETUP.md) · [Connect Claude Code](CLAUDE-COMPANION.md).
 - [Pair a display](PAIR-DISPLAY.md) · [Display controls](DISPLAY-UI.md).
 - [USB firmware and recovery](INSTALLATION.md) · [Migrate an existing companion](COMPANION-MIGRATION.md).

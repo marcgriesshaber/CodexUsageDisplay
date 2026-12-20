@@ -142,7 +142,7 @@ as a runtime input by default.
 ## 🧵 Duplicate host instance or occupied port
 
 The host uses a Windows named-pipe lock for its state directory. A second copy reports
-`CodexMeter is already running` before it can issue another quota read. Inspect
+`Glancivo is already running` (`CodexMeter` on older versions) before it can issue another quota read. Inspect
 the existing process and listener:
 
 ```powershell

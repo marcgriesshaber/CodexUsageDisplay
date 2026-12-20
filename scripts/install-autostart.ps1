@@ -32,7 +32,7 @@ if ($DryRun) {
 
 if ($Uninstall -and -not $OwnerAuthOnly) {
     Remove-ItemProperty -LiteralPath $runKey -Name $valueName -ErrorAction SilentlyContinue
-    Write-Output "CodexMeter autostart removed."
+    Write-Output "Glancivo autostart removed."
     exit 0
 }
 
@@ -145,9 +145,9 @@ if ($OwnerAuthOnly) {
         if ($task.Actions[0].Arguments -cne $arguments) { throw "Task registration verification failed." }
     }
     if ($StartNow -and $task.State -ne "Running") { Start-ScheduledTask -InputObject $task }
-    Write-Output "CodexMeter companion starts at Windows sign-in for this user."
+    Write-Output "Glancivo companion starts at Windows sign-in for this user."
     exit 0
 }
 
 New-ItemProperty -LiteralPath $runKey -Name $valueName -Value $command -PropertyType String -Force | Out-Null
-Write-Output "CodexMeter will start after Windows sign-in."
+Write-Output "Glancivo will start after Windows sign-in."
