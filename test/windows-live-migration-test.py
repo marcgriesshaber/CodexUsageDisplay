@@ -30,7 +30,7 @@ class Migration(unittest.TestCase):
         node = shutil.which('node.exe')
         assert node
         package = Path(os.environ['METER_TEST_SETUP_ZIP'])
-        with urlopen(f'https://github.com/marcgriesshaber/CodexUsageDisplay/releases/download/{TAG}/CodexMeter-Setup.zip', timeout=30) as response:
+        with urlopen(f'https://github.com/marcgriesshaber/Glancivo/releases/download/{TAG}/CodexMeter-Setup.zip', timeout=30) as response:
             data = response.read(2_000_001)
         self.assertEqual(hashlib.sha256(data).hexdigest(), DIGEST)
         with tempfile.TemporaryDirectory(prefix='migration fixture ', dir=os.environ['RUNNER_TEMP']) as directory:
