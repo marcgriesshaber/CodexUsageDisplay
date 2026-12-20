@@ -529,8 +529,12 @@ footer {
 .settings aside { position:sticky; top:24px; min-width:0; }
 .settings .brand,.settings .page-title,.settings .system-row,.settings .source-row,.preview-controls { display:flex; align-items:center; gap:14px; justify-content:space-between; }
 .settings .brand { font-size:1.26rem; font-weight:750; letter-spacing:-.05em; gap:10px; }
-.brand svg { width:32px; fill:none; stroke:var(--accent); stroke-width:4; stroke-linecap:round; transform:rotate(-90deg); }
-.brand circle + circle { stroke:#55a5ef; }
+svg.glancivo-mark { width:32px; height:32px; flex:none; overflow:visible; fill:none; stroke:var(--accent, #5cdb9b); stroke-linecap:round; stroke-linejoin:round; }
+.glancivo-mark .glancivo-orbit { stroke:#55a5ef; stroke-width:1.2; opacity:.65; }
+.glancivo-mark .glancivo-g { stroke-width:3.2; }
+.glancivo-mark .glancivo-satellite { fill:var(--accent, #5cdb9b); stroke:none; }
+.glancivo-lockup { display:flex; align-items:center; gap:9px; }
+.glancivo-lockup svg.glancivo-mark { width:24px; height:24px; }
 .settings .rail-title { color:var(--sub); text-transform:uppercase; font-weight:700; font-size:.7rem; letter-spacing:.13em; padding:13px 15px 20px; }
 .settings .page-title { margin-bottom:18px; }
 .settings .page-title h1 { font-size:2rem; line-height:1.3; letter-spacing:-.045em; }
@@ -640,7 +644,7 @@ footer {
   .settings aside { position:static; }
   .settings #preview,.rail-title { display:none; }
   .settings .brand { font-size:1rem; gap:6px; }
-  .brand svg { width:24px; }
+  .brand svg.glancivo-mark { width:24px; height:24px; }
   .settings .page-title { margin:0 3px 14px; }
   .settings .page-title h1 { font-size:1.5rem; }
   .settings .workspace { grid-template-columns:minmax(0,1fr); gap:16px; }

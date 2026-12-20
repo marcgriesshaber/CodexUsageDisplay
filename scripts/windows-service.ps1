@@ -286,7 +286,7 @@ public sealed class CompanionRecovery : IDisposable {
                 "/r:$(Join-Path $runtime 'System.ServiceProcess.dll')" $src
             if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($exe)) { throw 'Native service compilation failed.' }
         } finally { Pop-Location; [IO.File]::Delete($src) }
-        New-Service -Name $d.name -DisplayName "CodexUsageDisplay Companion ($($d.sid))" `
+        New-Service -Name $d.name -DisplayName "Glancivo Companion ($($d.sid))" `
             -BinaryPathName $d.image -StartupType Automatic | Out-Null
         $registered = $true
         $sddl = (Scm @('sdshow', $d.name) | Where-Object { $_ -match '^D:' } | Select-Object -First 1).Trim()

@@ -13,6 +13,7 @@ import { resolveCodexCommand } from "../src/resolve-codex.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const unit = "codex-meter-host.service";
 const label = "io.codex-meter.host";
+// Ownership marker shared with existing CodexMeter installations.
 const marker = "Managed by CodexMeter host-service.mjs";
 const port = 8787;
 const healthURL = `http://127.0.0.1:${port}/healthz`;
@@ -48,7 +49,7 @@ export function serviceDefinition({ linux, home, node, codex, claude, environmen
   if (linux) {
     return `# ${marker}
 [Unit]
-Description=CodexMeter Wi-Fi host
+Description=Glancivo Wi-Fi host
 
 [Service]
 Type=exec

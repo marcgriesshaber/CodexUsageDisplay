@@ -51,7 +51,7 @@ static const char *TAG = "meter_setup";
 static const char PHONE_PAGE[] =
     "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
     "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-    "<title>Codex Meter Wi-Fi setup</title><style>"
+    "<title>Glancivo Wi-Fi setup</title><style>"
     "body{font:18px system-ui;margin:2rem auto;padding:0 1rem;max-width:28rem}"
     "select,input,button{box-sizing:border-box;font:inherit;width:100%;padding:.7rem;margin:.4rem 0 1rem}"
     "</style><main><h1>Connect to Wi-Fi</h1>";
@@ -59,7 +59,7 @@ static const char PHONE_PAGE[] =
 static const char SETUP_PAGE[] =
     "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
     "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-    "<title>Codex Meter Setup</title><style>"
+    "<title>Glancivo Setup</title><style>"
     "*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:28px 18px;"
     "font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;"
     "color:#1d1d1f;background:#f5f5f7}"

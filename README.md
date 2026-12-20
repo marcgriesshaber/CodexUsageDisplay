@@ -1,6 +1,8 @@
-# 📟 CodexMeter
+# Glancivo
 
-CodexMeter puts Codex and Claude Code quotas on a small Wi-Fi desk display. Add the pages you need, from GitHub reviews and running agents to API latency, deadlines and cloud costs.
+Glancivo puts Codex and Claude Code quotas on a small Wi-Fi desk display. Add the pages you need, from GitHub reviews and running agents to API latency, deadlines and cloud costs.
+
+**Already using CodexMeter?** This is the same project. Keep your pairing and accounts. Use [the upgrade instructions](docs/GLANCIVO.md) rather than setting up a new display. The old repository and package names are intentional.
 
 <img src="docs/assets/companion/parallel.png" width="32%" alt="Remaining Codex and Claude Code quotas and reset times"> <img src="docs/assets/companion/github-reviews-dark.png" width="32%" alt="GitHub pull requests waiting for your review"> <img src="docs/assets/companion/active-agents.png" width="32%" alt="Active Hermes agents and requests for input">
 
@@ -53,6 +55,6 @@ On the companion computer, open **Device settings → Account**. Choose the quot
 
 *Browser screenshots use sample accounts and a test Grafana instance.* [Connected accounts and more screenshots](docs/SCREENSHOTS.md#accounts-and-widgets) · [Setup and permissions](docs/COMPANION-SETUP.md) · [Usage history](docs/HARNESS-WIDGETS.md)
 
-CodexMeter is an independent project. Codex and Claude Code pages show subscription limits, not API spend.
+Glancivo is an independent project. Codex and Claude Code pages show subscription limits, not API spend.
 
 [Documentation](docs/README.md) · [Releases](https://github.com/marcgriesshaber/CodexUsageDisplay/releases) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE)

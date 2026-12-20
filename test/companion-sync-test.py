@@ -26,7 +26,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which('node')
 assert NODE is not None, 'Node must be on PATH'
-OLD, NEW = '2.0.0', '2.0.1'
+PREDECESSOR = os.environ.get('METER_TEST_CODEX_140_ZIP')
+OLD, NEW = ('1.4.0', '1.4.1') if PREDECESSOR else ('2.0.0', '2.0.1')
 TOKEN = 'synthetic-companion-test-token-' * 2
 TAG_PATH = f'/releases/tags/{NEW}'
 ASSETS = ('CodexMeter-Setup.zip', 'companion-manifest.json', 'companion-manifest.sig')
@@ -80,8 +81,13 @@ class SyncTest(unittest.TestCase):
                         archive.write(entry, entry.relative_to(ROOT).as_posix())
                 package = buf.getvalue()
             slot = home/'slot-anchor'
+            anchor = Path(PREDECESSOR).read_bytes() if PREDECESSOR else package
+            if PREDECESSOR:
+                self.assertEqual(hashlib.sha256(anchor).hexdigest(),
+                                 'c0409b99a8d13030268465fb2ae9b1ab8cb046aad6aebc3640b1655726fe54cc')
+            with zipfile.ZipFile(io.BytesIO(anchor)) as installed:
+                installed.extractall(slot)
             with zipfile.ZipFile(io.BytesIO(package)) as archive:
-                archive.extractall(slot)
                 candidate = io.BytesIO()
                 with zipfile.ZipFile(candidate, 'w') as out:
                     for name in archive.namelist():
@@ -133,8 +139,17 @@ class SyncTest(unittest.TestCase):
             lan = sock.getsockname()[0]
         bootstrap = slot/'scripts/release-install.py'
         source = bootstrap.read_text(encoding='utf-8')
-        source = source.replace("API = f'{REPO_API}/releases'", f"API = 'http://127.0.0.1:{mirror}/releases'")
-        source = source.replace("DOWNLOAD = f'https://github.com/{REPO}/releases/download'", f"DOWNLOAD = 'http://127.0.0.1:{mirror}/downloads'")
+        # Route only the transport to the fixture. Keep both versions' real URL checks.
+        fixture = f'''
+_open = urlopen
+def urlopen(request, timeout):
+    url = request.full_url if isinstance(request, Request) else request
+    for prefix, route in ((API, '/releases'), (DOWNLOAD, '/downloads')):
+        if url.startswith(prefix + '/'):
+            return _open('http://127.0.0.1:{mirror}' + route + url[len(prefix):], timeout=timeout)
+    raise AssertionError('Unexpected URL in companion sync fixture')
+'''
+        source = source.replace("if __name__ == '__main__':", fixture + "\nif __name__ == '__main__':")
         source = source.replace('port=8787', f'port={port}').replace('seconds=15', 'seconds=2')
         # The service remains a foreground child of this test, so no user manager is touched.
         source = source.replace("if __name__ == '__main__':", f"PUBLIC_KEY = {key!r}\nowner_directory = lambda create=True: Path({str(home)!r})\nif __name__ == '__main__':")
@@ -164,7 +179,7 @@ class SyncTest(unittest.TestCase):
                 self.assertEqual(display_request(lan, port, NEW, nonce=nonce), 401)  # consumed quota nonce
                 self.assertEqual(display_request(lan, port, NEW, authenticated=False), 401)
                 self.assertIn(display_request('127.0.0.1', port, NEW), (200, 503))
-                self.assertIn(display_request(lan, port, '1.9.9'), (200, 503))
+                self.assertIn(display_request(lan, port, '1.3.9'), (200, 503))
                 time.sleep(.3)
                 self.assertEqual(calls, [])
                 self.assertIn(display_request(lan, port, NEW), (200, 503))

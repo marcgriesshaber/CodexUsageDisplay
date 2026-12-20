@@ -2345,7 +2345,7 @@ static void show_settings(int section)
         break;
 #endif
     case SETTINGS_SYSTEM:
-        settings_text("Waveshare AMOLED 2.16", 72);
+        settings_text("Glancivo / AMOLED 2.16", 72);
         lv_label_set_text_fmt(settings_text("", 105), "Firmware: %s", firmware_version);
         settings_button(settings_page, 44, 148, 392, 60, "Wi-Fi", SETTINGS_WIFI);
         settings_button(settings_page, 44, 218, 392, 60, "Software update", SETTINGS_UPDATE);
