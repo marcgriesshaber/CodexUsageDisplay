@@ -12,6 +12,8 @@ NAME = 'CodexMeter-Setup.zip'
 FILES = sorted('''
 LICENSE
 LICENSE-Octicons
+LICENSE-Devicon
+LICENSE-Hermes
 THIRD_PARTY_NOTICES.md
 ble/bridge.py
 ble/protocol.py
@@ -51,6 +53,8 @@ src/background-process.mjs
 src/ble-helper-supervisor.mjs
 src/claude-usage.mjs
 scripts/claude-statusline.mjs
+scripts/hermes-meter.py
+scripts/hermes-meter.yaml
 src/companion-status.mjs
 src/daemon.mjs
 src/daemon-worker.mjs
@@ -59,6 +63,11 @@ src/device-response.mjs
 src/display-settings.mjs
 src/github.mjs
 src/clockodo.mjs
+src/sources.mjs
+src/agents.mjs
+src/grafana.mjs
+src/trello.mjs
+src/cloud-costs.mjs
 src/github-widgets.mjs
 src/harness-widgets.mjs
 src/system-monitor.mjs
