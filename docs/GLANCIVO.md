@@ -6,7 +6,9 @@ For source code, issues and the full release history, use [Glancivo](https://git
 
 ## Existing installations
 
-Version 1.4.1 adds a second update location. No intermediate update to 1.4.0 is required from 1.3.9.
+Version 1.4.1 adds a second update location. No intermediate update to 1.4.0 is required from 1.3.9. Starting with 1.4.2, the stable firmware checks Glancivo first. Launchers and the companion use Glancivo directly. The old name in signed manifests is an identifier, not a download address.
+
+Update both the display and the companion before the old mirror is retired. Versions through 1.4.0 may no longer update automatically without it. Use the current Glancivo launcher for a companion-only update; follow [USB recovery](INSTALLATION.md) if the display cannot reach a supported feed.
 
 1. Keep the companion computer awake and signed in on the same Wi-Fi. On an OTA-enabled display, open **Settings → System → Software update**. Confirm the offered update and leave power connected through restart.
 2. Check the version on the display. A managed companion can catch up after the first authenticated request from the updated display. Check the running release at `http://127.0.0.1:8787/healthz` on the computer and confirm that fresh data and your existing widgets appear.

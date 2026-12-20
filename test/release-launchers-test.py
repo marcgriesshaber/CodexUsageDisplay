@@ -18,7 +18,7 @@ from typing import cast
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-RAW = "https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay"
+RAW = "https://raw.githubusercontent.com/marcgriesshaber/Glancivo"
 MAIN = "/main/scripts/release-install.py"
 BASH_FALLBACK = re.search(r'(?m)^\s*for ref in main ([0-9a-f]{40}); do$', (ROOT / 'install.sh').read_text())
 assert BASH_FALLBACK is not None, 'Expected a commit-pinned fallback in install.sh'

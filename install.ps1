@@ -1,8 +1,8 @@
 #Requires -Version 5.1
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$expected = 'a024a8045be59e3259610e87a936254f58db8bee6b1ca37b2fc81d753203cfd6'
-$raw = 'https://raw.githubusercontent.com/marcgriesshaber/CodexUsageDisplay'
+$expected = 'a5d44a3377f37862c49bb959ddf7811dce511c18ab2a08a15d92996533e1736c'
+$raw = 'https://raw.githubusercontent.com/marcgriesshaber/Glancivo'
 
 if ($expected -cnotmatch '^[0-9a-f]{64}$') {
     throw 'Installer bootstrap SHA256 has not been pinned.'
@@ -77,7 +77,7 @@ try {
     $bootstrap = [IO.Path]::GetTempFileName()
     $verified = $false
     # Keep a commit with the pinned bytes available before merge and during raw-cache skew.
-    foreach ($ref in 'main', '4a2a6c59364f600962c2b98d1096814754c3f879') {
+    foreach ($ref in 'main', '45103d9dd7418b204ba9c0cd2261e7836cd1b41c') {
         Write-Host "Glancivo: downloading the installer bootstrap ($ref, up to 30 seconds)..."
         try {
             $download = $client.GetByteArrayAsync("$raw/$ref/scripts/release-install.py")
